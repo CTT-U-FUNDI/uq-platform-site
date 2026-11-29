@@ -1,39 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import './styles/v2.css';
-import { Icon, type IconName } from './components/Icon';
-import { Loader, ToastHost } from './components/Ui';
-import { VideoFeed } from './components/VideoFeed';
-import { BoutiqueSite } from './components/BoutiqueSite';
-import { ConnexionBoutique } from './components/ConnexionBoutique';
-import { CartSheet } from './components/CartSheet';
-import { ZandoItemSheet } from './components/ZandoItemSheet';
+import './styles/v3.css';
+import { Icon, type IconName } from '../app/_hors_v3/components/Icon';
+import { Loader, ToastHost } from '../app/_hors_v3/components/Ui';
+import { VideoFeed } from '../app/_hors_v3/components/VideoFeed';
+import { BoutiqueSite } from '../app/_hors_v3/components/BoutiqueSite';
+import { ConnexionBoutique } from '../app/_hors_v3/components/ConnexionBoutique';
+import { CartSheet } from '../app/_hors_v3/components/CartSheet';
+import { ZandoItemSheet } from '../app/_hors_v3/components/ZandoItemSheet';
 import { SessionProvider, useSession } from './lib/session';
 import { NotificationsProvider, useNotifications } from './lib/notifications';
 import { HelpHost, HelpProvider } from './lib/help';
 import { getZandoItem, BOUTIQUE_SYSTEME_ID, type ZandoItem } from './lib/api';
 import { parseMediaUrls } from './lib/format';
 import { useLearningSync } from './lib/learning';
-import { MobileLoginScreen } from './screens/MobileLoginScreen';
-import { CreateAccountScreen } from './screens/CreateAccountScreen';
-import { FeedScreen } from './screens/FeedScreen';
-import { MarketScreen } from './screens/MarketScreen';
-import { WalletScreen } from './screens/WalletScreen';
-import { ChatScreen } from './screens/ChatScreen';
-import { ProfileScreen } from './screens/ProfileScreen';
-import { TradingScreen } from './screens/TradingScreen';
-import { StudioScreen } from './screens/StudioScreen';
-import { SoloSaleFlow, type SoloDraft } from './components/SoloSaleFlow';
-import { SiteEditor } from './components/SiteEditor';
-import { PlayerScreen } from './screens/PlayerScreen';
-import { KycScreen } from './screens/KycScreen';
-import { OwnerVaultScreen } from './screens/OwnerVaultScreen';
-import { ProfileAnalyticsScreen } from './screens/ProfileAnalyticsScreen';
-import { PolitiquesScreen } from './screens/PolitiquesScreen';
-import { PublicPages } from './screens/PublicPages';
-import { RevenezBientotScreen } from './screens/RevenezBientotScreen';
-import { MailScreen } from './screens/MailScreen';
-import { SmsScreen } from './screens/SmsScreen';
+import { MobileLoginScreen } from '../app/_hors_v3/screens/MobileLoginScreen';
+import { CreateAccountScreen } from '../app/_hors_v3/screens/CreateAccountScreen';
+import { FeedScreen } from '../app/_hors_v3/screens/FeedScreen';
+import { MarketScreen } from '../app/_hors_v3/screens/MarketScreen';
+import { WalletScreen } from '../app/_hors_v3/screens/WalletScreen';
+import { ChatScreen } from '../app/_hors_v3/screens/ChatScreen';
+import { ProfileScreen } from '../app/_hors_v3/screens/ProfileScreen';
+import { TradingScreen } from '../app/_hors_v3/screens/TradingScreen';
+import { StudioScreen } from '../app/_hors_v3/screens/StudioScreen';
+import { SoloSaleFlow, type SoloDraft } from '../app/_hors_v3/components/SoloSaleFlow';
+import { StudioScreen as NewStudioScreen } from '../app/screens/StudioScreen';
+import { NotificationsSheet } from '../app/_hors_v3/components/NotificationsSheet';
+import { SiteEditor } from '../app/_hors_v3/components/SiteEditor';
+import { PlayerScreen } from '../app/_hors_v3/screens/PlayerScreen';
+import { KycScreen } from '../app/_hors_v3/screens/KycScreen';
+import { OwnerVaultScreen } from '../app/_hors_v3/screens/OwnerVaultScreen';
+import { ProfileAnalyticsScreen } from '../app/_hors_v3/screens/ProfileAnalyticsScreen';
+import { PolitiquesScreen } from '../app/_hors_v3/screens/PolitiquesScreen';
+import { PublicPages } from '../app/_hors_v3/screens/PublicPages';
+import { RevenezBientotScreen } from '../app/_hors_v3/screens/RevenezBientotScreen';
+import { MailScreen } from '../app/_hors_v3/screens/MailScreen';
+import { SmsScreen } from '../app/_hors_v3/screens/SmsScreen';
 
 /** Un « monde » de l'app : le flux Zando est la racine, les autres onglets s'y ajoutent. */
 type Tab = 'feed' | 'wallet' | 'trading' | 'chat' | 'profile';
@@ -80,6 +83,8 @@ function Shell() {
   const [tab, setTab] = useState<Tab>('feed');
   const [horsLigne, setHorsLigne] = useState(!navigator.onLine);
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const [previewV3, setPreviewV3] = useState(true);
+  const [v3StudioOpen, setV3StudioOpen] = useState(false);
   const [creating, setCreating] = useState(
     () => new URLSearchParams(window.location.search).get('ecran') === 'creation',
   );
@@ -124,6 +129,7 @@ function Shell() {
   /** Appuis successifs sur « + » : 1 = flux, 2 = publier, 3 = boutique. */
   const plusTaps = useRef(0);
   const [soloSaleOpen, setSoloSaleOpen] = useState(false);
+  const [notifSheetOpen, setNotifSheetOpen] = useState(false);
   const [soloSaleInitial, setSoloSaleInitial] = useState<SoloDraft | null>(null);
   const [soloSaleItemId, setSoloSaleItemId] = useState<string | null>(null);
   const [siteEditorOpen, setSiteEditorOpen] = useState(false);
@@ -195,6 +201,8 @@ function Shell() {
   const goTab = (target: Tab) => {
     setOverlay(null);
     setWalletView('auto');
+    // Le studio se ferme et son brouillon est deja sauvegarde en local.
+    setSoloSaleOpen(false);
     // Re-toucher l'onglet actif ramene au flux, comme sur une app de contenu.
     setTab(tab === target && target !== 'feed' ? 'feed' : target);
   };
@@ -281,6 +289,7 @@ function Shell() {
       prix: item.price_borb || 0,
       devise: 'CDF',
       position: null,
+      type_produit: item.type_produit || 'physique',
       etat: 'stock',
     };
     setSoloSaleInitial(draft);
@@ -409,6 +418,7 @@ function Shell() {
           onGoPolitiques={() => setOverlay('politiques')}
           onGoMail={() => setOverlay('mail')}
           onGoSms={() => setOverlay('sms')}
+          onGoWallet={() => goTab('wallet')}
           onEditZando={handleEditZando}
           onCreateZando={handleCreateZando}
         />
@@ -432,6 +442,14 @@ function Shell() {
         onGoMarket={() => setOverlay('market')}
         onPlay={playContent}
         onOpenBoutiqueSysteme={ouvrirBoutiqueSysteme}
+        onOpenBoutique={ouvrirBoutique}
+        presentation={previewV3 ? 'list' : 'immersive'}
+        onOpenStudioChooser={() => setV3StudioOpen(true)}
+        onToggleV3={!previewV3 ? () => setPreviewV3(true) : undefined}
+        notifCount={notifications.counts.zando || 0}
+        onOpenProfile={() => goTab('profile')}
+        onOpenNotifications={() => setNotifSheetOpen(true)}
+        onGoTrading={() => goTab('trading')}
       />
     );
   })();
@@ -439,7 +457,7 @@ function Shell() {
   const onFeed = !overlay && tab === 'feed';
 
   return (
-    <div className="v2-root" data-theme={theme} data-fontsize={fontScale}>
+    <div className={`v2-root${previewV3 ? ' v3-root' : ''}`} data-theme={theme} data-fontsize={fontScale}>
       <div className="v2-frame">
         {horsLigne && (
           <div className="uq-offline-banner">Mode hors-ligne — lecture seule, synchro au retour réseau</div>
@@ -480,6 +498,27 @@ function Shell() {
           )
         ) : (
           <>
+            {previewV3 && (
+              <header className="v3-preview-bar">
+                <div className="v3-preview-brand">
+                  <span className="v3-brand-mark">UQZ</span>
+                  <div>
+                    <strong>APERÇU V3</strong>
+                    <span>Version expérimentale</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="v3-exit-button"
+                  onClick={() => {
+                    setPreviewV3(false);
+                    setV3StudioOpen(false);
+                  }}
+                >
+                  Retour à V2
+                </button>
+              </header>
+            )}
             <div
               className={`v2-body ${onFeed ? 'v2-body--flush' : 'v2-with-tabbar'}`}
               ref={bodyRef}
@@ -488,7 +527,7 @@ function Shell() {
               {content}
             </div>
 
-            {!overlay && (
+            {!overlay && !soloSaleOpen && (
               <nav className="v2-tabbar" data-over-feed={onFeed} aria-label="Navigation principale">
                 {NAV.slice(0, 2).map((entry) => (
                   <button
@@ -538,7 +577,17 @@ function Shell() {
               </nav>
             )}
 
-            {soloSaleOpen && (
+            {soloSaleOpen && !soloSaleItemId && !soloSaleInitial && (
+              <NewStudioScreen
+                onClose={() => setSoloSaleOpen(false)}
+                onPublish={() => {
+                  setSoloSaleOpen(false);
+                  setSoloSaleInitial(null);
+                  setSoloSaleItemId(null);
+                }}
+              />
+            )}
+            {soloSaleOpen && (soloSaleItemId || soloSaleInitial) && (
               <SoloSaleFlow
                 onClose={() => {
                   setSoloSaleOpen(false);
@@ -554,6 +603,75 @@ function Shell() {
                 itemId={soloSaleItemId}
               />
             )}
+            {previewV3 && v3StudioOpen && (
+              <div className="v3-studio-backdrop" onClick={() => setV3StudioOpen(false)}>
+                <section
+                  className="v3-studio-picker"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="v3-studio-title"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <div className="v3-studio-picker-head">
+                    <div>
+                      <span className="v3-eyebrow">STUDIO UQZ</span>
+                      <h2 id="v3-studio-title">Que veux-tu créer ?</h2>
+                      <p>Choisis une action, sans geste caché.</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="v3-studio-close"
+                      aria-label="Fermer le Studio"
+                      onClick={() => setV3StudioOpen(false)}
+                    >
+                      <Icon name="close" size={18} />
+                    </button>
+                  </div>
+                  <div className="v3-studio-options">
+                    <button
+                      type="button"
+                      className="v3-studio-option"
+                      data-kind="offer"
+                      onClick={() => {
+                        setV3StudioOpen(false);
+                        handleCreateZando();
+                      }}
+                    >
+                      <span className="v3-studio-option-icon"><Icon name="camera" size={19} /></span>
+                      <span className="v3-studio-option-copy">
+                        <strong>Annonce solo</strong>
+                        <span>Publier un article ou un service avec le parcours de création existant.</span>
+                      </span>
+                      <Icon name="forward" size={17} />
+                    </button>
+                    <button
+                      type="button"
+                      className="v3-studio-option"
+                      data-kind="shop"
+                      onClick={() => {
+                        setV3StudioOpen(false);
+                        ouvrirStudio('shop');
+                      }}
+                    >
+                      <span className="v3-studio-option-icon"><Icon name="market" size={19} /></span>
+                      <span className="v3-studio-option-copy">
+                        <strong>Mini-site / boutique</strong>
+                        <span>Créer une vitrine avec le Studio boutique déjà disponible.</span>
+                      </span>
+                      <Icon name="forward" size={17} />
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
+            <NotificationsSheet
+              open={notifSheetOpen}
+              onClose={() => setNotifSheetOpen(false)}
+              onNavigate={(scope) => {
+                setNotifSheetOpen(false);
+                if (scope === 'zando') goTab('feed');
+              }}
+            />
           </>
         )}
 
