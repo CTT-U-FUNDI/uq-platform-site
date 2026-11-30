@@ -214,7 +214,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
 
       {error && <p style={{ color: '#f43f5e', fontSize: 12.5, marginTop: 14, textAlign: 'center' }}>{error}</p>}
       {info && <p style={{ color: '#8CD4FF', fontSize: 12.5, marginTop: 14, textAlign: 'center' }}>{info}</p>}
-      <p style={{ color: '#5a5a6a', fontSize: 11, marginTop: 30, textAlign: 'center' }}>UQ · Argent local, confiance globale</p>
+      <p style={{ color: '#5a5a6a', fontSize: 11, marginTop: 30, textAlign: 'center' }}>UQZ · ton marché de poche</p>
 
       {/* Menu 3 points : options d'accès centrées */}
 

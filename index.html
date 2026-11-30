@@ -3,15 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#0F0D0A" />
+    <meta name="theme-color" content="#0e0a23" />
     <title>UQZ</title>
     <link rel="icon" type="image/svg+xml" href="/assets/uq-mark.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&family=Roboto+Mono:wght@400;500;700&family=Inter:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
+    <style>
+      /* Couche de stabilisation : fond sombre immediat, avant React,
+         pour eviter le flash blanc et le reflow des polices web. */
+      html, body, #root { height: 100%; margin: 0; background: #0e0a23; }
+      body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif; }
+      img { -webkit-user-drag: none; user-select: none; }
+    </style>
   </head>
   <body>
     <div id="root"></div>

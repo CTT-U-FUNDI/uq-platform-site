@@ -4,8 +4,9 @@ const API_BASE = (() => {
   const envUrl = (import.meta as any).env?.VITE_API_URL;
   if (envUrl) return envUrl;
   if ((import.meta as any).env?.DEV) return '';
-  // Domaine officiel UQ : l'API est servie sur api.uqplatform.com (HTTPS).
-  return 'https://api.uqplatform.com';
+  // API officielle : service Render uq-platform-api (api.uqplatform.com
+  // n'est pas encore rattaché en DNS — ne pas l'utiliser).
+  return 'https://uq-platform-api.onrender.com';
 })();
 
 export function apiUrl(path: string): string {

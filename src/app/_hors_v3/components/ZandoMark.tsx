@@ -1,4 +1,4 @@
-import zandoIcon from '../../../../assets/icons/newzandoicon.jpeg';
+import zandoIcon from '../../../../assets/icons/uqicozando.jpeg';
 
 /**
  * Marque Zando officielle : l'icône image validée pour l'app et l'APK.
@@ -36,6 +36,8 @@ export function ZandoMark({
       <img
         src={zandoIcon}
         alt=""
+        decoding="async"
+        draggable={false}
         style={{
           width: '100%',
           height: '100%',
