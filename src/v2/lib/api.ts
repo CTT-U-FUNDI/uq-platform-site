@@ -1886,6 +1886,25 @@ export interface ZandoCustomType {
   created_at?: number;
 }
 
+// ==================== Demandes « je cherche » ====================
+// POST /api/demandes {recherche} — publie une demande anonyme : le backend
+// notifie D'ABORD les profils dont le domaine correspond, PUIS le flux public.
+export const createDemande = (recherche: string) =>
+  apiClient
+    .post<{ status?: string; id?: string; notifies_domaine?: number; message?: string }>(
+      '/api/demandes',
+      { recherche },
+    )
+    .then(unwrap);
+
+/** GET /api/demandes — demandes actives anonymisées (flux public). */
+export const listDemandes = () =>
+  apiClient
+    .get<{ status?: string; demandes?: { id: string; recherche: string; domaine: string; created_at: number }[] }>(
+      '/api/demandes',
+    )
+    .then(unwrap);
+
 /** GET /api/zando/custom-types — categories definies par les utilisateurs. */
 export const listZandoCustomTypes = () =>
   apiClient.get<{ types?: ZandoCustomType[]; total?: number }>('/api/zando/custom-types').then(unwrap);

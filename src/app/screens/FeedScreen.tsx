@@ -10,6 +10,8 @@ import {
   followUser,
   unfollowUser,
   interactZando,
+  createDemande,
+  listDemandes,
   type ZandoItem,
 } from '../../v2/lib/api';
 import {
@@ -57,6 +59,31 @@ const CAT_EMOJI: Record<string, string> = {
 const catEmoji = (c?: string) => CAT_EMOJI[String(c || '').toLowerCase()] || '📦';
 const catLabel = (c?: string) => (c || 'Général').replace(/_/g, ' ');
 
+/* Catégories de la référence (maquette) — libellés d'affichage du
+ * popover « Ce que je cherche ». La correspondance vendeur se fait
+ * côté backend sur le texte de la demande, pas sur ces ids. */
+const CATEGORIES = [
+  { id: 'tech', name: 'Tech & Services', emoji: '📱' },
+  { id: 'food', name: 'Gastronomie', emoji: '🍲' },
+  { id: 'mode', name: 'Mode & Textile', emoji: '🧵' },
+  { id: 'maison', name: 'Maison', emoji: '🪑' },
+  { id: 'transport', name: 'Voyage & Transport', emoji: '🛵' },
+  { id: 'sante', name: 'Santé & Beauté', emoji: '🌿' },
+  { id: 'sport', name: 'Sport & Loisirs', emoji: '⚽' },
+  { id: 'services', name: 'Cours & Métiers', emoji: '🎸' },
+];
+const SUBS: Record<string, string[]> = {
+  tech: ['Téléphones', 'Ordinateurs', 'Accessoires', 'Réparation'],
+  food: ['Plats cuisinés', 'Poisson frais frit', 'Boissons', 'Pâtisserie'],
+  mode: ['Pagne wax', 'Couture sur mesure', 'Chaussures', 'Sacs'],
+  maison: ['Meubles', 'Électroménager', 'Décoration', 'Bricolage'],
+  transport: ['Motos', 'Vélos', 'Pièces', 'Livraison'],
+  sante: ['Soins visage', 'Massage', 'Pharmacie', 'Bien-être'],
+  sport: ['Football', 'Musculation', 'Tenues', 'Coaching'],
+  services: ['Guitare', 'Anglais', 'Informatique', 'Photo & vidéo'],
+};
+const subsOf = (id: string) => SUBS[id] || ['Général'];
+
 const GRADS: [string, string][] = [
   ['#7c3aed', '#ec4899'], ['#0ea5e9', '#6366f1'], ['#f59e0b', '#ef4444'],
   ['#10b981', '#0ea5e9'], ['#ec4899', '#8b5cf6'], ['#f97316', '#eab308'],
@@ -83,6 +110,12 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
   const [shopItems, setShopItems] = useState<ZandoItem[]>([]);
   const [askText, setAskText] = useState('');
   const [activity, setActivity] = useState<{ followers: number; following: number; pubs: number } | null>(null);
+  const [checkedCats, setCheckedCats] = useState<Set<string>>(new Set());
+  const [openCat, setOpenCat] = useState<string | null>(null);
+  const [subSel, setSubSel] = useState<Record<string, string>>({});
+  const [budget, setBudget] = useState<Record<string, string>>({});
+  const [note, setNote] = useState<Record<string, string>>({});
+  const [demandes, setDemandes] = useState<{ id: string; recherche: string; created_at: number }[]>([]);
   const feedRef = useRef<HTMLDivElement>(null);
   const toastId = useRef(0);
 
@@ -175,6 +208,9 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
 
   const openPop = (kind: 'cats' | 'tune' | 'bell', e: React.MouseEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
+    if (kind === 'bell') {
+      listDemandes().then((d) => setDemandes(d?.demandes || [])).catch(() => {});
+    }
     setPop((p) => (p?.kind === kind ? null : { kind, anchor: r }));
   };
 
@@ -205,14 +241,70 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
   const zandoIsMine = (i: ZandoItem) =>
     Boolean(uq && (i.seller_id === uq || i.shop_id === uq));
 
-  const publishSearch = () => {
-    const q = askText.trim();
-    if (!q) { toast('Décris ce que tu cherches'); return; }
-    try { localStorage.setItem('uq_recherche', JSON.stringify({ q, at: Date.now() })); } catch {}
-    setRecherche(q);
-    setSheet(null);
-    load(q);
-    toast('Recherche enregistrée · résultats filtrés');
+  /* « Publier ma recherche » — POST /api/demandes : le backend notifie
+   * d'abord les profils du domaine, puis le flux public anonymisé.
+   * Le texte envoyé = champ libre + catégories cochées (sous-type,
+   * budget, précision) — exactement comme la maquette. */
+  const publishSearch = async () => {
+    const parts: string[] = [];
+    const free = askText.trim();
+    if (free) parts.push(free);
+    checkedCats.forEach((cid) => {
+      const c = CATEGORIES.find((x) => x.id === cid);
+      if (!c) return;
+      let s = c.name;
+      if (subSel[cid]) s += ' — ' + subSel[cid];
+      if (note[cid]?.trim()) s += ' (' + note[cid].trim() + ')';
+      if (budget[cid]?.trim()) s += ' · budget ' + budget[cid].trim() + ' $';
+      parts.push(s);
+    });
+    const recherche = parts.join(' ; ').slice(0, 200);
+    if (!recherche) { toast('Coche au moins une catégorie ou décris ta recherche'); return; }
+    try {
+      const r = await createDemande(recherche);
+      listDemandes().then((d) => setDemandes(d?.demandes || [])).catch(() => {});
+      setCheckedCats(new Set()); setSubSel({}); setBudget({}); setNote({}); setAskText(''); setOpenCat(null);
+      setPop(null); setSheet(null);
+      const n = r?.notifies_domaine ?? 0;
+      toast(n > 0
+        ? `${n} vendeur(s) du domaine notifié(s) en premier · demande anonyme publiée`
+        : 'Demande publiée · visible dans le flux public');
+      // le moteur de recommandation utilise aussi ce texte pour le flux
+      setRecherche(free || parts[0]);
+      load(free || parts[0]);
+    } catch {
+      toast('Publication impossible — réessaie');
+    }
+  };
+
+  /* Estimation IA locale (mêmes mots-clés que la maquette) :
+   * pré-coche la catégorie sans rien envoyer au serveur. */
+  const aiGuess = () => {
+    const q = askText.toLowerCase();
+    const guesses: [string, string[]][] = [
+      ['food', ['poisson', 'plat', 'repas', 'manger', 'frit', 'riz', 'boisson']],
+      ['tech', ['iphone', 'téléphone', 'pc', 'ordinateur', 'écran', 'carte']],
+      ['mode', ['pagne', 'wax', 'robe', 'couture', 'chaussure']],
+      ['transport', ['moto', 'vélo', 'voiture', 'tesla', 'livraison']],
+      ['sante', ['soin', 'massage', 'beauté', 'pharmacie']],
+      ['sport', ['ballon', 'foot', 'maillot', 'salle']],
+      ['services', ['cours', 'guitare', 'anglais', 'photo']],
+      ['maison', ['meuble', 'tv', 'frigo', 'bricolage']],
+    ];
+    const hit = guesses.find(([, words]) => words.some((w) => q.includes(w)));
+    if (!hit) { toast('Précise un mot-clé (poisson, iPhone…)'); return; }
+    setCheckedCats((s) => { const n = new Set(s); n.add(hit[0]); return n; });
+    setOpenCat(hit[0]);
+    toast('IA : ' + (CATEGORIES.find((c) => c.id === hit[0])?.name || '') + ' coché');
+  };
+
+  const toggleCat = (cid: string) => {
+    setCheckedCats((s) => {
+      const n = new Set(s);
+      if (n.has(cid)) { n.delete(cid); setOpenCat((o) => (o === cid ? null : o)); }
+      else { n.add(cid); setOpenCat(cid); }
+      return n;
+    });
   };
 
   /* ---------- rendu ---------- */
@@ -284,6 +376,16 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
       {pop?.kind === 'bell' && (
         <Pop anchor={pop.anchor} onClose={() => setPop(null)}>
           <div className="ph"><b>Activité</b><button className="x" onClick={() => setPop(null)}><RefIcon name="close" /></button></div>
+          {demandes.length > 0 && (
+            <>
+              <div className="tiny" style={{ margin: '0 0 4px', fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase' }}>Demandes anonymes</div>
+              {demandes.slice(0, 3).map((d) => (
+                <div key={d.id} className="pl" style={{ cursor: 'default' }}>
+                  <span className="e">🔎</span><span className="t">{d.recherche}</span>
+                </div>
+              ))}
+            </>
+          )}
           <button className="pl" onClick={() => { setPop(null); openActivity(); }}>
             <span className="e">⚡</span><span className="t">Mon réseau & publications</span>
           </button>
@@ -293,14 +395,44 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
         </Pop>
       )}
 
+      {/* « Ce que je cherche » — reproduction exacte de openRecherche() de la
+          maquette : catégories cochables, sous-type + budget + précision,
+          champ libre, bouton IA, publication anonyme vers /api/demandes. */}
       {pop?.kind === 'tune' && (
         <Pop anchor={pop.anchor} onClose={() => setPop(null)}>
           <div className="ph"><b>Ce que je cherche</b><button className="x" onClick={() => setPop(null)}><RefIcon name="close" /></button></div>
           <p className="tiny" style={{ margin: '0 0 8px', lineHeight: 1.5 }}>
-            ✦ Décris ton besoin — le moteur de recommandation filtre le flux pour toi.
+            ✦ L'IA coche la catégorie pour toi. Ta demande part anonymement chez les vendeurs concernés — les profils du domaine sont notifiés en premier.
           </p>
-          <input className="inp" placeholder="poisson frais, iPhone, pagne wax…" value={askText} onChange={(e) => setAskText(e.target.value)} />
-          <button className="btn" style={{ width: '100%', marginTop: 10 }} onClick={publishSearch}>Appliquer la recherche</button>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+            <input className="inp" placeholder="poisson frais frit, iPhone…" style={{ flex: 1 }} value={askText} onChange={(e) => setAskText(e.target.value)} />
+            <button className="btn sm" onClick={aiGuess} aria-label="Analyser"><RefIcon name="sparkle" /></button>
+          </div>
+          <div className="rlist" style={{ maxHeight: '36vh', overflow: 'auto' }}>
+            {CATEGORIES.map((c) => (
+              <div className="rrow" key={c.id}>
+                <label className="pl" style={{ padding: '6px 4px' }}>
+                  <input type="checkbox" checked={checkedCats.has(c.id)} onChange={() => toggleCat(c.id)} />
+                  <span className="e">{c.emoji}</span><span className="t">{c.name}</span>
+                </label>
+                {checkedCats.has(c.id) && (
+                  <div className="rsub" style={{ display: 'block', padding: '0 4px 8px' }}>
+                    <select className="inp" style={{ marginBottom: 6 }} value={subSel[c.id] || subsOf(c.id)[0]}
+                      onChange={(e) => setSubSel((m) => ({ ...m, [c.id]: e.target.value }))}>
+                      {subsOf(c.id).map((s) => <option key={s}>{s}</option>)}
+                    </select>
+                    <div className="row2">
+                      <input className="inp" placeholder="Budget max $" inputMode="decimal" value={budget[c.id] || ''}
+                        onChange={(e) => setBudget((m) => ({ ...m, [c.id]: e.target.value }))} />
+                      <input className="inp" placeholder="Précisez…" value={note[c.id] || ''}
+                        onChange={(e) => setNote((m) => ({ ...m, [c.id]: e.target.value }))} />
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <button className="btn" style={{ width: '100%', marginTop: 10 }} onClick={publishSearch}>Publier ma recherche</button>
         </Pop>
       )}
 
