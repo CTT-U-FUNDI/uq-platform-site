@@ -4,7 +4,6 @@ import {
   listZandoItems,
   listZandoCustomTypes,
   listShops,
-  listShopItems,
   listFollowers,
   listFollowing,
   followUser,
@@ -12,8 +11,10 @@ import {
   interactZando,
   createDemande,
   listDemandes,
+  zandoOwner,
   type ZandoItem,
 } from '../../v2/lib/api';
+import { BoutiqueSite } from '../_hors_v3/components/BoutiqueSite';
 import {
   parseMediaUrls,
   firstImageUrl,
@@ -106,8 +107,9 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
   const [follows, setFollows] = useState<Set<string>>(new Set());
   const [toasts, setToasts] = useState<{ id: number; msg: string }[]>([]);
   const [pop, setPop] = useState<null | { kind: 'cats' | 'tune' | 'bell'; anchor: DOMRect }>(null);
-  const [sheet, setSheet] = useState<null | { kind: 'shop'; shop: ShopLite } | { kind: 'activity' } | { kind: 'search' }>(null);
-  const [shopItems, setShopItems] = useState<ZandoItem[]>([]);
+  const [sheet, setSheet] = useState<null | { kind: 'activity' } | { kind: 'search' }>(null);
+  /** Boutique/mini-site ouvert comme sous-appli dans le feed (seller = owner technique). */
+  const [openSeller, setOpenSeller] = useState<string | null>(null);
   const [askText, setAskText] = useState('');
   const [activity, setActivity] = useState<{ followers: number; following: number; pubs: number } | null>(null);
   const [checkedCats, setCheckedCats] = useState<Set<string>>(new Set());
@@ -214,13 +216,9 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
     setPop((p) => (p?.kind === kind ? null : { kind, anchor: r }));
   };
 
-  const openShop = async (shop: ShopLite) => {
-    setSheet({ kind: 'shop', shop });
-    try {
-      const r = await listShopItems(shop.id);
-      setShopItems(r?.items || []);
-    } catch { setShopItems([]); }
-  };
+  /* Ouvre la boutique comme sous-appli dans le feed : BoutiqueSite
+   * (catalogue, vitrine, galerie, contact, panier) sans quitter Zando. */
+  const openShop = (seller: string) => setOpenSeller(seller);
 
   const openActivity = async () => {
     setSheet({ kind: 'activity' });
@@ -346,9 +344,9 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
         <div className="feed" ref={feedRef}>
           {slides.map((s, i) =>
             s.kind === 'shop' ? (
-              <ShopSlide key={`shop-${s.shop.id}-${i}`} shop={s.shop} onOpen={() => openShop(s.shop)} onShare={() => share(s.shop.id, s.shop.name)} />
+              <ShopSlide key={`shop-${s.shop.id}-${i}`} shop={s.shop} onOpen={() => openShop(s.shop.owner)} onShare={() => share(s.shop.id, s.shop.name)} />
             ) : estVitrine(s) ? (
-              <VitrineSlide key={s.item.id} item={s.item} onOpen={() => onOpenItem(s.item.id)} onLike={() => toggleLike(s.item)} liked={likes.has(s.item.id)} onShare={() => share(s.item.id, s.item.title)} />
+              <VitrineSlide key={s.item.id} item={s.item} onOpen={() => openShop(zandoOwner(s.item))} onLike={() => toggleLike(s.item)} liked={likes.has(s.item.id)} onShare={() => share(s.item.id, s.item.title)} />
             ) : (
               <ItemSlide key={s.item.id} item={s.item} onOpen={() => onOpenItem(s.item.id)} onLike={() => toggleLike(s.item)} liked={likes.has(s.item.id)} onFollow={toggleFollow} following={follows} onShare={() => share(s.item.id, s.item.title)} />
             ),
@@ -436,30 +434,16 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
         </Pop>
       )}
 
-      {/* feuille boutique */}
-      {sheet?.kind === 'shop' && (
-        <Sheet title={sheet.shop.name} lead={sheet.shop.description || sheet.shop.category || 'Boutique UQ'} onClose={() => setSheet(null)}>
-          {shopItems.length === 0 ? (
-            <p className="tiny">Chargement des produits de la boutique…</p>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              {shopItems.slice(0, 12).map((it) => {
-                const media = parseMediaUrls(it.media_urls);
-                const img = firstImageUrl(media);
-                return (
-                  <button key={it.id} onClick={() => { setSheet(null); onOpenItem(it.id); }}
-                    style={{ border: '1px solid var(--line2)', borderRadius: 12, overflow: 'hidden', background: 'var(--card2)', textAlign: 'left' }}>
-                    {img ? <img src={img} alt="" style={{ width: '100%', height: 90, objectFit: 'cover', display: 'block' }} /> : <div style={{ height: 90, display: 'grid', placeItems: 'center', fontSize: 26 }}>{catEmoji(it.category)}</div>}
-                    <div style={{ padding: '8px 10px' }}>
-                      <div style={{ fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.title}</div>
-                      <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 2 }}>{priceOf(it)}</div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </Sheet>
+      {/* sous-appli boutique / mini-site — s'exécute dans le feed sans quitter Zando */}
+      {openSeller && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 200, background: '#0a0e18' }}>
+          <BoutiqueSite
+            seller={openSeller}
+            onClose={() => setOpenSeller(null)}
+            onContact={() => { setOpenSeller(null); setTabChat?.(); }}
+            onOpenItem={(item) => { setOpenSeller(null); onOpenItem(item.id); }}
+          />
+        </div>
       )}
 
       {/* feuille activité */}
