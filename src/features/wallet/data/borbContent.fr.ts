@@ -1221,7 +1221,118 @@ export const KNOWLEDGE_FR: KnowledgeEntry[] = [
       content: 'UQ est une INNOVATION MONDIALE.\n\nCE QUI REND UQ UNIQUE :\n1. 6 Cases economiques\n2. Compteur central\n3. Precision infinie\n4. Autonomie 75%\n5. Anti-inflation/deflation\n6. Taux dynamique\n7. Invariant simple\n8. Organisme vivant\n\nAucune autre blockchain n a ca.',
       suggestions: ['Comparaison', 'Le Compteur', 'L organisme vivant'],
     },
-  },];
+  },
+  {
+    id: 'zando_feed',
+    keywords: ['fil zando', 'flux zando', 'feed', 'publications', 'annonces', 'items', 'decouvrir'],
+    category: 'faq',
+    icon: 'Z',
+    response: {
+      title: 'Le fil Zando',
+      content: 'Le fil Zando est le cœur du marché :\n\n🎬 Publications en plein écran (vidéo ou photo)\n❤️ Like, commentaire, partage sur chaque item\n🛒 Items solo (produit/service) et mini-sites\n🔍 Recherche et catégories en haut\n\nTape une publication pour ouvrir sa fiche : vendeur, prix, description, localisation et actions.',
+      suggestions: ['Publier une annonce', 'Acheter en escrow', 'Mes publications'],
+    },
+  },
+  {
+    id: 'studio_solo',
+    keywords: ['studio', 'publier', 'creer annonce', 'vendre produit', 'vendre service', 'metre en vente'],
+    category: 'guide',
+    icon: 'S',
+    response: {
+      title: 'Le Studio — publier une offre',
+      content: 'Le Studio crée ton annonce en 7 étapes :\n\n1️⃣ Produit ou service\n2️⃣ Photo/vidéo (caméra réelle)\n3️⃣ Catégorie\n4️⃣ Titre et description\n5️⃣ Prix en BORB\n6️⃣ Lieu de remise (GPS)\n7️⃣ Aperçu et publication\n\nTon brouillon est sauvegardé automatiquement — tu peux quitter et reprendre.',
+      suggestions: ['Vendre sur Zando', 'Fixer un prix', 'Activer le GPS'],
+    },
+  },
+  {
+    id: 'reseau_integrer',
+    keywords: ['reseau', 'integrer au reseau', 'ajouter contact', 'demande reseau', 'contact uq', 'se connecter'],
+    category: 'faq',
+    icon: 'R',
+    response: {
+      title: 'Intégrer au réseau',
+      content: '« + Intégrer au réseau » envoie une demande de contact à l\'autre membre :\n\n🔐 Ton PIN est demandé pour sécuriser l\'action\n⏳ L\'autre doit accepter (ou refuser)\n✅ Une fois accepté : chat direct + proximité\n\nTu peux aussi gérer tes demandes dans l\'onglet Réseau.',
+      suggestions: ['Envoyer une demande', 'Voir mes contacts', 'Quitter le réseau'],
+    },
+  },
+  {
+    id: 'achat_escrow',
+    keywords: ['acheter', 'achat', 'commander', 'escrow achat', 'sequestre', 'payer vendeur', 'commander item'],
+    category: 'faq',
+    icon: 'E',
+    response: {
+      title: 'Acheter avec séquestre',
+      content: 'Sur un item solo, « Acheter » crée une transaction :\n\n💳 Ton paiement part en séquestre (bloqué, pas encore au vendeur)\n📍 GPS activé : positions acheteur/vendeur/livreur en direct\n🔢 Code de livraison à usage unique pour confirmer\n✅ Fonds libérés au vendeur seulement après confirmation\n⚖️ Litige possible si problème\n\nLe séquestre protège les deux parties.',
+      suggestions: ['Suivre ma commande', 'Code de livraison', 'Ouvrir un litige'],
+    },
+  },
+  {
+    id: 'livraison_gps',
+    keywords: ['livreur', 'livraison', 'gps live', 'suivre livraison', 'position vendeur', 'itineraire'],
+    category: 'faq',
+    icon: 'L',
+    response: {
+      title: 'Livraison et suivi GPS',
+      content: 'Pendant une transaction :\n\n🚗 Un livreur peut être assigné\n📍 Positions live des 3 rôles (acheteur, vendeur, livreur)\n🗺️ Carte avec points colorés par rôle\n🔒 Code à usage unique à la remise\n\nLe suivi s\'arrête à la confirmation de livraison.',
+      suggestions: ['Devenir livreur', 'Code de livraison', 'Signaler un problème'],
+    },
+  },
+  {
+    id: 'notifications_uq',
+    keywords: ['notifications', 'notif', 'cloche', 'alertes', 'messages non lus'],
+    category: 'faq',
+    icon: 'N',
+    response: {
+      title: 'Notifications',
+      content: 'La cloche 🔔 en haut du fil affiche :\n\n💬 Messages et demandes réseau\n🛒 Transactions (paiement, livraison, litige)\n❤️ Interactions sur tes publications\n📢 Annonces système\n\nLe badge rouge = nombre d\'éléments non lus. Tout se gère dans l\'écran Notifications.',
+      suggestions: ['Voir mes notifications', 'Réglages notifications', 'Marquer lu'],
+    },
+  },
+  {
+    id: 'vendre_connexion',
+    keywords: ['vendre connexion', 'partager connexion', 'starlink', '4g', 'internet', 'vendre ma connexion'],
+    category: 'guide',
+    icon: 'I',
+    response: {
+      title: 'Vendre sa connexion Internet',
+      content: 'Tu peux monétiser ta connexion (Starlink, 4G, fibre) :\n\n📡 Crée une offre « connexion » dans le Studio\n📍 Ton GPS indique ta zone de couverture\n💰 Prix libre en BORB\n🤝 L\'acheteur paie en escrow comme un item\n\nC\'est l\'offre « Connexion Internet » visible dans le fil.',
+      suggestions: ['Créer une offre connexion', 'Zone de couverture', 'Tarifs'],
+    },
+  },
+  {
+    id: 'kyc_verification',
+    keywords: ['kyc', 'verification identite', 'verifier compte', 'documents', 'selfie', 'verification'],
+    category: 'security',
+    icon: 'K',
+    response: {
+      title: 'Vérification KYC',
+      content: 'Le KYC prouve ton identité pour débloquer toutes les fonctions :\n\n📄 Document d\'identité (photo recto/verso)\n🤳 Selfie + challenge (clignement, mouvement)\n🔍 Analyse automatique + validation\n\nSans KYC : compte limité (pas d\'escrow, pas de retraits). Statut visible dans Profil.',
+      suggestions: ['Soumettre mes documents', 'Statut KYC', 'Problème de vérification'],
+    },
+  },
+  {
+    id: 'profil_public',
+    keywords: ['profil', 'ma page', 'visiter profil', 'vitrine', 'ma boutique', 'stats vendeur'],
+    category: 'faq',
+    icon: 'P',
+    response: {
+      title: 'Ton profil et ta vitrine',
+      content: 'Ton profil public montre :\n\n👤 Avatar, pseudo, bio\n⭐ Réputation et avis\n🛍️ Tes publications et mini-sites\n📊 Statistiques vendeur (vues, ventes)\n\n« Espace vendeur » sur tes items : vues, likes, marquer vendu, supprimer.',
+      suggestions: ['Modifier mon profil', 'Ma réputation', 'Mes statistiques'],
+    },
+  },
+  {
+    id: 'chat_uq',
+    keywords: ['chat', 'messages', 'discussion', 'parler vendeur', 'contacter', 'messagerie'],
+    category: 'faq',
+    icon: 'C',
+    response: {
+      title: 'Le Chat',
+      content: 'Le chat UQ permet :\n\n💬 Discussions privées avec les membres du réseau\n👥 Groupes de discussion\n📎 Partage de contacts et médias\n🚨 Signalement et blocage\n\n« Contacter » sur un item ouvre directement la discussion avec le vendeur.',
+      suggestions: ['Ouvrir une discussion', 'Créer un groupe', 'Signaler un message'],
+    },
+  },
+];
 
 export default KNOWLEDGE_FR;
 

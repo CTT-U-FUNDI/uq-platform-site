@@ -120,6 +120,12 @@ export interface ZandoItem {
   like_count?: number;
   commission_enabled?: boolean;
   commission_rate?: number;
+  /** Position de l'article (captée au Studio, la plus récente fait foi). */
+  latitude?: number | null;
+  longitude?: number | null;
+  /** Type marketplace parmi les 7 : physique, numerique, transport, sport,
+   *  en_ligne, domicile, service. Absent = déduit du type d'annonce. */
+  type_produit?: string | null;
 }
 
 /** Proprietaire d'un element Zando (shop_id cote backend, seller_id en secours). */
@@ -727,6 +733,15 @@ export interface CreateAccountPayload {
   /** Email externe : jamais une identite, uniquement un contact de recuperation. */
   recovery_email?: string;
   recovery_phone?: string;
+  nationalite?: string;
+  pays_residence?: string;
+  pays_naissance?: string;
+  region_naissance_id?: number;
+  /** Alias maintenu pour les clients qui envoient province_naissance_id. */
+  province_naissance_id?: number;
+  ville_naissance_id?: number;
+  ne_etranger?: boolean;
+  consentement_conditions?: boolean;
   /** Jeton livre par /api/verify/confirm : prouve que le numero a recu le code. */
   verification_telephone?: string;
   /** Pass emis par /api/human/verify : preuve humaine obligatoire, usage unique. */
@@ -751,6 +766,72 @@ export interface CreateAccountResponse {
 
 export const createAccount = (payload: CreateAccountPayload) =>
   pinnedPost<CreateAccountResponse>('/api/account/create', payload);
+
+export interface GeoCountry {
+  code: string;
+  code2: string;
+  nom: string;
+  enabled: boolean;
+  age_majority: number;
+  age_min: number;
+  documents: string[];
+  phone_prefix: string;
+  is_fcfa: boolean;
+  fcfa_zone: string | null;
+  region_level: string;
+  region_label_fr: string;
+}
+
+export interface GeoEntry {
+  id: number;
+  code: string;
+  nom: string;
+}
+
+export async function getGeoCountries(): Promise<GeoCountry[]> {
+  const { data } = await apiClient.get<{ status: string; pays?: GeoCountry[] }>(
+    '/api/geo/countries',
+  );
+  if (data.status !== 'success' || !Array.isArray(data.pays)) {
+    throw new Error('Impossible de charger les pays disponibles.');
+  }
+  return data.pays;
+}
+
+export async function getGeoRegions(
+  country: string,
+): Promise<{ regionLevel: string; regionLabel: string; regions: GeoEntry[] }> {
+  const { data } = await apiClient.get<{
+    status: string;
+    region_level?: string;
+    region_label_fr?: string;
+    regions?: GeoEntry[];
+  }>('/api/geo/regions', { params: { country } });
+  if (
+    data.status !== 'success' ||
+    !data.region_level ||
+    !data.region_label_fr ||
+    !Array.isArray(data.regions)
+  ) {
+    throw new Error('Impossible de charger les régions de ce pays.');
+  }
+  return {
+    regionLevel: data.region_level,
+    regionLabel: data.region_label_fr,
+    regions: data.regions,
+  };
+}
+
+export async function getGeoCities(regionId: number): Promise<GeoEntry[]> {
+  const { data } = await apiClient.get<{ status: string; villes?: GeoEntry[] }>(
+    '/api/geo/cities',
+    { params: { region_id: regionId } },
+  );
+  if (data.status !== 'success' || !Array.isArray(data.villes)) {
+    throw new Error('Impossible de charger les villes de cette région.');
+  }
+  return data.villes;
+}
 
 // ====================
 // Vérification du téléphone, codes à usage unique, porte anti-robot
@@ -790,6 +871,15 @@ export interface OtpChallengeResponse {
 export const requestOtp = (portee: 'telephone' | 'email', valeur: string) =>
   apiClient
     .post<OtpChallengeResponse>('/api/verify/challenge', { portee, valeur }, { validateStatus: () => true })
+    .then((r) => ({ ...r.data, httpStatus: r.status }));
+
+export const requestSignupOtp = (telephone: string, paysResidence: string) =>
+  apiClient
+    .post<OtpChallengeResponse>(
+      '/api/otp/send',
+      { telephone, pays_residence: paysResidence },
+      { validateStatus: () => true },
+    )
     .then((r) => ({ ...r.data, httpStatus: r.status }));
 
 export interface OtpConfirmResponse {
@@ -1488,6 +1578,30 @@ export const getGoldSpot = () =>
 export const listZandoItems = () =>
   apiClient.get<{ items?: ZandoItem[] }>('/api/zando/items').then(unwrap);
 
+/**
+ * Flux recommandé : le moteur backend filtre d'abord par les
+ * critères de la recherche enregistrée, puis trie par intérêt,
+ * qualité, prix et proximité — avec explication par carte.
+ */
+export const listRecommendedItems = (opts?: {
+  lat?: number;
+  lon?: number;
+  limite?: number;
+  recherche?: string;
+}) => {
+  const params = new URLSearchParams();
+  if (opts?.lat != null) params.set('lat', String(opts.lat));
+  if (opts?.lon != null) params.set('lon', String(opts.lon));
+  if (opts?.limite != null) params.set('limite', String(opts.limite));
+  if (opts?.recherche) params.set('recherche', opts.recherche);
+  const qs = params.toString();
+  return apiClient
+    .get<{ items?: ZandoItem[]; elargi?: string; explication?: string; criteres?: unknown }>(
+      `/api/zando/items/recommandes${qs ? `?${qs}` : ''}`,
+    )
+    .then(unwrap);
+};
+
 export const listShopItems = (shopId: string) =>
   apiClient.get<{ items?: ZandoItem[] }>(`/api/zando/items/${encodeURIComponent(shopId)}`).then(unwrap);
 
@@ -1510,6 +1624,7 @@ export const createZandoItem = (payload: Record<string, unknown>) =>
   apiClient.post<{ status?: string; item_id?: string; message?: string }>(
     '/api/zando/item/create',
     payload,
+    { timeout: 30000 },
   ).then(unwrap);
 
 // ==================== Reseau (demandes d'amitie) ====================
@@ -1546,7 +1661,7 @@ export const listNetwork = () =>
   }>('/api/network/list').then(unwrap);
 
 export const publishZandoItem = (id: string) =>
-  apiClient.post(`/api/zando/item/${encodeURIComponent(id)}/publish`).then(unwrap);
+  apiClient.post(`/api/zando/item/${encodeURIComponent(id)}/publish`, undefined, { timeout: 30000 }).then(unwrap);
 
 /** POST /api/zando/item/{id}/sold — l'objet quitte le flux, l'historique reste. */
 export const marquerZandoVendu = (id: string) =>
@@ -2094,6 +2209,9 @@ export interface ShopRecord {
   regle_points?: number;
   /** Boutique tenue par le système, annexée au compte owner. */
   systeme?: boolean;
+  /** Position de la boutique (dernière connue, captée au Studio). */
+  latitude?: number;
+  longitude?: number;
   /** Le profil affiche la mention de confiance système. */
   confiance_systeme?: boolean;
   /** Le libellé de cette mention, porté par la fiche : « TrustUnder ». */
@@ -2367,7 +2485,7 @@ export const sendChatMessage = async (
   zando?: { id?: string | null; title?: string | null },
   image?: string | null,
 ) => {
-  // Texte simple : relais Firestore (E2E à venir — transport d'abord).
+  // Texte simple : relais Firestore E2E.
   // Photo ou lien Zando : REST Render (champs non couverts par les règles FS).
   if (!image && !zando?.id) {
     try {
@@ -3321,6 +3439,27 @@ export const marketplaceAction = (
 export const marketplaceGps = (id: number, lat: number, lng: number) =>
   apiClient
     .post<{ enregistre: boolean }>(`/api/marketplace/${id}/gps`, { lat, lng })
+    .then(unwrap);
+
+/** GET /api/marketplace/{id}/positions — positions live (distances recalculées serveur). */
+export interface MarketplacePositions {
+  transaction_id: number;
+  statut: string;
+  rayon_m: number;
+  positions: Array<{
+    uq: string;
+    role: 'acheteur' | 'vendeur' | 'livreur';
+    lat: number | null;
+    lng: number | null;
+    maj: number | null;
+  }>;
+  distance_acheteur_vendeur_m: number | null;
+  distance_acheteur_livreur_m: number | null;
+  proche: boolean;
+}
+export const marketplacePositions = (id: number) =>
+  apiClient
+    .get<MarketplacePositions>(`/api/marketplace/${id}/positions`)
     .then(unwrap);
 
 // --- Q18 : paiement hors UQ (déclaré, 1 % par partie, sans garantie UQ) ---

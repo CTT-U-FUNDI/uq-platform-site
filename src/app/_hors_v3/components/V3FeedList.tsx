@@ -1,4 +1,5 @@
 import { Icon } from './Icon';
+import { ZandoMark } from './ZandoMark';
 import { sqlStamp, zandoOwner, type ZandoItem } from '../../../v2/lib/api';
 import { estVitrineBoutique, firstContentUrl, firstImageUrl, formatDureeRestante, formatInt, parseMediaUrls } from '../../../v2/lib/format';
 
@@ -74,7 +75,9 @@ export function V3FeedList({
     <div className="v3-feed-page">
       <header className="v3-feed-header">
         <div>
-          <span className="v3-eyebrow">UQZ · ZANDO</span>
+          <span className="v3-eyebrow" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+            <ZandoMark size={18} /> UQZ · ZANDO
+          </span>
           <h1>Le marché vivant</h1>
         </div>
         <div className="v3-header-actions">

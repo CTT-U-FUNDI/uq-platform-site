@@ -16,11 +16,10 @@ import { MesClients } from './features/escrow/MesClients';
 import { EscrowChat } from './features/escrow/EscrowChat';
 import { EscrowFollow } from './features/escrow/EscrowFollow';
 import { Navigation } from './components/ui/Navigation';
-import V2App from './v2/V2App';
+import V3App from './app/App';
 import { Icon } from './components/ui/Icon';
 
-// Bascule d'interface : true = refonte v2 (src/v2), false = ancienne interface.
-const USE_V2_UI = true;
+const USE_V3_UI = true;
 
 // ====================
 // TYPES
@@ -365,7 +364,7 @@ function AppInner() {
 // ====================
 
 export default function App() {
-  if (USE_V2_UI) return <V2App />;
+  if (USE_V3_UI) return <ScreenProvider><V3App /></ScreenProvider>;
 
   return (
     <ThemeProvider>

@@ -8,6 +8,7 @@ import {
   YAxis,
 } from 'recharts';
 import { Icon } from '../components/Icon';
+import { ZandoMark } from '../components/ZandoMark';
 import { PublicProfileSheet } from '../components/PublicProfileSheet';
 import { V3FeedList } from '../components/V3FeedList';
 import {
@@ -380,6 +381,7 @@ export function FeedScreen({
       <>
         <div className="v2-feed-head" style={{ position: 'relative' }}>
           <span className="v2-feed-pill" style={{ fontWeight: 800, letterSpacing: '0.12em' }}>
+            <ZandoMark size={18} />
             ZANDO
           </span>
           <div style={{ flex: 1 }} />

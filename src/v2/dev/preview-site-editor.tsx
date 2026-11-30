@@ -2,7 +2,7 @@
 // complet, sans session ni backend. À supprimer une fois les 22 panneaux finis.
 import { createRoot } from 'react-dom/client';
 import '../styles/v2.css';
-import { SiteEditor } from '../components/SiteEditor';
+import { SiteEditor } from '../../app/_hors_v3/components/SiteEditor';
 import { creerMiniSiteVide } from '../lib/site-model';
 
 const vide = new URLSearchParams(location.search).has('vide');

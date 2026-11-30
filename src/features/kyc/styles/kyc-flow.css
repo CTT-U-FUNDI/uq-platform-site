@@ -1,40 +1,40 @@
-﻿/* ====================
+/* ====================
    KYC FLOW — Thème Sombre Élégant Rouge + Bleu
    Auto-adaptatif (clair/sombre selon système)
    ═══════════════════════════════════════════════════════════════ */
 
 :root {
   /* Fonds */
-  --kyc-bg-primary:   #0A0E1A;
-  --kyc-bg-secondary: #131825;
-  --kyc-bg-card:      #1A2035;
+  --kyc-bg-primary:   #0e0a23;
+  --kyc-bg-secondary: rgba(20,20,25,0.75);
+  --kyc-bg-card:      rgba(255,255,255,0.06);
   --kyc-bg-overlay:   rgba(10, 14, 26, 0.85);
   
   /* Bleus */
-  --kyc-blue-500:     #2563EB;
-  --kyc-blue-400:     #3B82F6;
-  --kyc-blue-300:     #60A5FA;
+  --kyc-blue-500:     #007AFF;
+  --kyc-blue-400:     #3395FF;
+  --kyc-blue-300:     #8CD4FF;
   --kyc-blue-glow:    rgba(37, 99, 235, 0.5);
   
   /* Rouges */
-  --kyc-red-500:      #DC2626;
-  --kyc-red-400:      #EF4444;
-  --kyc-red-300:      #F87171;
+  --kyc-red-500:      #f43f5e;
+  --kyc-red-400:      #fb7185;
+  --kyc-red-300:      #fda4af;
   --kyc-red-glow:     rgba(220, 38, 38, 0.5);
   
   /* États */
-  --kyc-success:      #10B981;
-  --kyc-warning:      #F59E0B;
-  --kyc-danger:       #EF4444;
+  --kyc-success:      #10b981;
+  --kyc-warning:      #f5b544;
+  --kyc-danger:       #f43f5e;
   
   /* Texte */
-  --kyc-text:         #F1F5F9;
-  --kyc-text-muted:   #94A3B8;
-  --kyc-text-dim:     #64748B;
+  --kyc-text:         #ffffff;
+  --kyc-text-muted:   #9aa0aa;
+  --kyc-text-dim:     #797775;
   
   /* Dégradés */
-  --kyc-gradient:     linear-gradient(135deg, #DC2626 0%, #2563EB 100%);
-  --kyc-gradient-soft: linear-gradient(135deg, rgba(220,38,38,0.15) 0%, rgba(37,99,235,0.15) 100%);
+  --kyc-gradient:     linear-gradient(135deg, #007AFF 0%, #10b981 100%);
+  --kyc-gradient-soft: linear-gradient(135deg, rgba(0,122,255,0.15) 0%, rgba(16,185,129,0.15) 100%);
 }
 
 /* Mode clair (auto via prefers-color-scheme) */

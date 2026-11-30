@@ -1,6 +1,6 @@
 // ============================================================
 // UQ Platform — Règles Firestore (plan Spark gratuit)
-// Principe : public = lecture seule, écriture = authentifié
+// Principe : données publiques en lecture seule, accès privés limités au propriétaire/membres.
 // ============================================================
 rules_version = '2';
 service cloud.firestore {
@@ -10,6 +10,29 @@ service cloud.firestore {
     function estConnecte() { return request.auth != null; }
     function estProprio(uid) { return estConnecte() && request.auth.uid == uid; }
     function tailleOk(max) { return request.resource.data.size() <= max; }
+    function estMembre(chatId) {
+      return estConnecte()
+        && exists(/databases/$(db)/documents/chats/$(chatId))
+        && get(/databases/$(db)/documents/chats/$(chatId)).data.members.hasAny([request.auth.uid]);
+    }
+    function membresValides(chatId) {
+      return request.resource.data.keys().hasOnly(['members'])
+        && request.resource.data.members is list
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] is string
+        && request.resource.data.members[1] is string
+        && request.resource.data.members[0] < request.resource.data.members[1]
+        && chatId == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+        && request.resource.data.members.hasAny([request.auth.uid]);
+    }
+    function clePubliqueValide(pub) {
+      return pub is map
+        && pub.keys().hasOnly(['key_ops', 'ext', 'kty', 'x', 'y', 'crv'])
+        && pub.kty == 'EC'
+        && pub.crv == 'P-256'
+        && pub.x is string
+        && pub.y is string;
+    }
 
     // ==========================================================
     // PROFILS PUBLICS — lu par tous, édité par soi-même
@@ -28,31 +51,55 @@ service cloud.firestore {
     // UQ CHAT — salons + messages (temps réel)
     // ==========================================================
     match /chats/{chatId} {
-      // Métadonnées du salon : membres uniquement
-      allow read: if estConnecte();
-      allow create: if estConnecte() && tailleOk(20);
-      allow update, delete: if false; // salons gérés par le backend
+      allow read: if estMembre(chatId)
+                  || (estConnecte() && !exists(/databases/$(db)/documents/chats/$(chatId)));
+      allow create: if estConnecte() && membresValides(chatId);
+      allow update: if estMembre(chatId)
+                    && request.resource.data.keys().hasOnly(['members'])
+                    && request.resource.data.members == resource.data.members
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']);
+      allow delete: if false;
 
       match /messages/{msgId} {
-        allow read: if estConnecte();
-        // Anti-spam : max 2000 chars, pas de champs parasites
-        allow create: if estConnecte()
-                      && request.resource.data.keys().hasOnly(['text','sender','senderName','createdAt','replyTo'])
-                      && request.resource.data.text.size() <= 2000
-                      && request.resource.data.sender == request.auth.uid;
-        allow update, delete: if false; // pas d'édition/suppression pour l'instant
+        allow read: if estMembre(chatId);
+        allow create: if estMembre(chatId)
+                      && request.resource.data.keys().hasOnly(['text', 'sender', 'senderName', 'createdAt', 'pub', 'replyTo'])
+                      && request.resource.data.text is string
+                      && request.resource.data.text.size() <= 11000
+                      && request.resource.data.text.matches('^v2:[A-Za-z0-9+/]+:[A-Za-z0-9+/=]+$')
+                      && request.resource.data.sender == request.auth.uid
+                      && request.resource.data.senderName == request.auth.uid
+                      && request.resource.data.createdAt == request.time
+                      && clePubliqueValide(request.resource.data.pub)
+                      && request.resource.data.pub
+                         == get(/databases/$(db)/documents/keys/$(request.auth.uid)).data.pub;
+        allow update, delete: if false;
       }
+    }
+
+    // ==========================================================
+    // CLÉS PUBLIQUES E2E — lecture publique authentifiée,
+    // écriture limitée au compte UQ correspondant au custom token.
+    // ==========================================================
+    match /keys/{uid} {
+      allow read: if estConnecte();
+      allow create, update: if estProprio(uid)
+                            && request.resource.data.keys().hasOnly(['pub', 'updatedAt'])
+                            && clePubliqueValide(request.resource.data.pub)
+                            && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
     }
 
     // ==========================================================
     // ZANDO — annonces/boutiques publiques
     // ==========================================================
+    // ZANDO — vitrine publique en LECTURE SEULE.
+    // La source de vérité est le backend SQLite : il projette les items
+    // ici via Admin SDK (qui contourne les règles). Interdire l'écriture
+    // client empêche tout contournement de la logique métier.
     match /zando_items/{itemId} {
       allow read: if true; // marketplace publique
-      allow create: if estConnecte()
-                    && request.resource.data.seller == request.auth.uid
-                    && tailleOk(30);
-      allow update, delete: if estConnecte() && resource.data.seller == request.auth.uid;
+      allow write: if false; // backend uniquement
     }
 
     // ==========================================================
@@ -73,9 +120,12 @@ service cloud.firestore {
     // ==========================================================
     // RÉPUTATION — publique en lecture, écrite par propriétaire
     // ==========================================================
+    // RÉPUTATION — lecture publique, écriture backend uniquement.
+    // La logique (couleurs, blocages, sanctions) vit dans SQLite ;
+    // ce doc n'est qu'un miroir public projeté par le backend.
     match /reputation/{uid} {
       allow read: if true;
-      allow write: if estProprio(uid) && tailleOk(30);
+      allow write: if false; // backend Admin SDK uniquement
     }
 
     // ==========================================================
@@ -92,7 +142,14 @@ service cloud.firestore {
     }
 
     // ==========================================================
-    // INTERDIT PAR DÉFAUT — wallet, KYC, PIN, clés : JAMAIS ici
+    // BORB NODE — miroir du ledger : backend Admin SDK uniquement.
+    // ==========================================================
+    match /borb_node/etat {
+      allow read, write: if false;
+    }
+
+    // ==========================================================
+    // INTERDIT PAR DÉFAUT — wallet, KYC, PIN et clés privées : jamais ici.
     // ==========================================================
     match /{document=**} {
       allow read, write: if false;

@@ -385,19 +385,40 @@ export function MobileLoginScreen({ onCreateAccount }: Props) {
         {etape === 'numero' && (
           <>
             
-            <input
-              value={uq}
-              onChange={(e) => {
-                // Prefixe UQ- impose : le client ne tape que les chiffres.
-                const digits = e.target.value.replace(/[^0-9]/g, '');
-                setUq('UQ-' + digits);
+            <div
+              style={{
+                ...inputStyle,
+                ...glassInput,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 12px 6px 18px',
               }}
-              placeholder="UQ-00000000"
-              inputMode="numeric"
-              autoComplete="username"
-              style={{ ...inputStyle, ...(glassInput), textAlign: 'center', letterSpacing: 1 }}
-              onKeyDown={(e) => e.key === 'Enter' && soumettreNumero()}
-            />
+            >
+              <span style={{ fontWeight: 800, color: '#8CD4FF', letterSpacing: 1, flex: 'none' }}>
+                UQ-
+              </span>
+              <input
+                value={uq.replace(/^UQ-/i, '')}
+                onChange={(e) => setUq('UQ-' + e.target.value.replace(/\D/g, ''))}
+                placeholder="00000000"
+                inputMode="numeric"
+                autoComplete="username"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  border: 'none',
+                  background: 'transparent',
+                  color: '#f3f6fb',
+                  fontSize: 16,
+                  fontWeight: 600,
+                  letterSpacing: 1,
+                  outline: 'none',
+                  textAlign: 'center',
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && soumettreNumero()}
+              />
+            </div>
             <button
               type="button"
               onClick={soumettreNumero}

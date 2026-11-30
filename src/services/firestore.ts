@@ -1,7 +1,7 @@
 // ============================================================
 // UQ Platform — Service Firestore (chat, zando, publications)
-// Plan Spark gratuit — NE JAMAIS y mettre : wallet, KYC, PIN,
-// clés, données chiffrées. Ces données restent sur Render/local.
+// Plan Spark gratuit — seuls les messages chiffrés E2E et les clés publiques
+// sont stockés ici. Wallet, KYC, PIN et clés privées restent côté backend/appareil.
 // ============================================================
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, collection, doc, addDoc, onSnapshot,
@@ -106,8 +106,7 @@ export async function lireMessages(chatId: string): Promise<MsgUQ[]> {
 }
 
 // ---------- Annuaire de clés publiques (keys/{pseudo}) ----------
-// TOFU : la première clé vue est acceptée. La liaison pseudo<->compte
-// sera renforcée quand UQ Auth émettra des custom tokens Firebase.
+// La règle Firestore lie chaque clé publique à l'UID UQ du custom token.
 export async function publierCle(pseudo: string): Promise<JsonWebKey> {
   const pub = await maClePublique();
   await setDoc(doc(db, 'keys', pseudo), { pub, updatedAt: serverTimestamp() });
@@ -134,10 +133,31 @@ export async function ecrireProfil(p: ProfilUQ) {
 
 // Envoi message — chiffré E2E avant Firestore (règles : sender == auth.uid)
 export async function envoyerMessage(chatId: string, sender: string, senderName: string, destinataire: string, text: string) {
+  const uid = await attendreAuth();
+  if (sender !== uid || senderName !== uid) {
+    throw new Error('Firebase UID must match the authenticated UQ account');
+  }
+  if (!destinataire || destinataire === senderName || chatId !== chatIdEntre(senderName, destinataire)) {
+    throw new Error('Invalid direct-message participants');
+  }
+
   const pub = await publierCle(senderName);
-  let contenu = text.slice(0, 2000);
   const pubDest = await clePubliqueDe(destinataire);
-  if (pubDest) contenu = await chiffrer(contenu, pubDest);
+  if (!pubDest) throw new Error('Recipient public key is unavailable');
+  const contenu = await chiffrer(text.slice(0, 2000), pubDest);
+  const membres = [senderName, destinataire].sort();
+  const chatRef = doc(db, 'chats', chatId);
+  const chat = await getDoc(chatRef);
+  if (!chat.exists()) {
+    await setDoc(chatRef, { members: membres });
+  } else {
+    const membresExistants = chat.data().members;
+    if (!Array.isArray(membresExistants)
+        || membresExistants[0] !== membres[0]
+        || membresExistants[1] !== membres[1]) {
+      throw new Error('Direct-message membership does not match the chat ID');
+    }
+  }
   await addDoc(collection(db, 'chats', chatId, 'messages'), {
     text: contenu,
     sender,

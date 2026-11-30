@@ -1,4 +1,4 @@
-import type { IconName } from '../components/Icon';
+import type { IconName } from '../../app/_hors_v3/components/Icon';
 
 /**
  * Contenu des guides.

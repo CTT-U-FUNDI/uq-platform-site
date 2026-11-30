@@ -95,11 +95,11 @@ const systemTheme = (): ThemeMode =>
     : 'light';
 
 const resolveTheme = (preference: ThemePreference): ThemeMode =>
-  preference === 'auto' ? systemTheme() : preference;
+  preference === 'light' ? 'light' : 'dark';
 
 const readThemePreference = (): ThemePreference => {
   const stored = localStorage.getItem(STORAGE.theme);
-  return stored === 'light' || stored === 'dark' || stored === 'auto' ? stored : 'auto';
+  return stored === 'light' || stored === 'dark' || stored === 'auto' ? stored : 'dark';
 };
 
 const clearStoredSession = () => {

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { HelpSheet } from '../components/HelpSheet';
+import { HelpSheet } from '../../app/_hors_v3/components/HelpSheet';
 import type { GuideTopic } from './guides';
 
 /**

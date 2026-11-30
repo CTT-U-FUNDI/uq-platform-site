@@ -9,6 +9,7 @@ import { BoutiqueSite } from '../app/_hors_v3/components/BoutiqueSite';
 import { ConnexionBoutique } from '../app/_hors_v3/components/ConnexionBoutique';
 import { CartSheet } from '../app/_hors_v3/components/CartSheet';
 import { ZandoItemSheet } from '../app/_hors_v3/components/ZandoItemSheet';
+import { ZandoMark } from '../app/_hors_v3/components/ZandoMark';
 import { SessionProvider, useSession } from './lib/session';
 import { NotificationsProvider, useNotifications } from './lib/notifications';
 import { HelpHost, HelpProvider } from './lib/help';
@@ -553,7 +554,7 @@ function Shell() {
                   onClick={onPlus}
                 >
                   <span className="v2-tab-plus">
-                    <Icon name="plus" size={26} />
+                    <ZandoMark size={30} />
                     <TabBadge count={notifications.counts.zando || 0} />
                   </span>
                   <span>ZANDO</span>
