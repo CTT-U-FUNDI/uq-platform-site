@@ -15,6 +15,7 @@ import {
   type ZandoItem,
 } from '../../v2/lib/api';
 import { BoutiqueSite } from '../_hors_v3/components/BoutiqueSite';
+import { PublicProfileSheet } from '../_hors_v3/components/PublicProfileSheet';
 import {
   parseMediaUrls,
   firstImageUrl,
@@ -45,6 +46,13 @@ interface ShopLite {
   description?: string;
   category?: string;
   photo?: string;
+  video?: string;
+  /** Boutique tenue par le système : toujours en ligne dans le flux. */
+  systeme?: boolean;
+  /** Secondes : fin de présence payée (robinet). */
+  en_ligne_jusqu_a?: number;
+  /** Le robinet de présence est ouvert par un geste PIN. */
+  robinet?: boolean;
 }
 
 const usd = (n?: number) =>
@@ -95,7 +103,10 @@ const gradOf = (id: string) => {
   return GRADS[h % GRADS.length];
 };
 
-export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void }) {
+export function FeedScreen({ onOpenItem, refreshSignal = 0 }: {
+  onOpenItem: (id: string) => void;
+  refreshSignal?: number;
+}) {
   const { uq, pseudo } = useSession();
   const [items, setItems] = useState<ZandoItem[]>([]);
   const [shops, setShops] = useState<ShopLite[]>([]);
@@ -118,6 +129,8 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
   const [budget, setBudget] = useState<Record<string, string>>({});
   const [note, setNote] = useState<Record<string, string>>({});
   const [demandes, setDemandes] = useState<{ id: string; recherche: string; created_at: number }[]>([]);
+  /** Profil public d'un vendeur, ouvert depuis sa fiche dans le flux. */
+  const [profilePseudo, setProfilePseudo] = useState<string | null>(null);
   const feedRef = useRef<HTMLDivElement>(null);
   const toastId = useRef(0);
 
@@ -144,11 +157,18 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  /* Geste ZANDO : 1 clic = actualiser le flux et remonter en haut. */
+  useEffect(() => {
+    if (refreshSignal === 0) return;
+    load();
+    feedRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [refreshSignal, load]);
   useEffect(() => {
     listShops().then((s) =>
       setShops(s.slice(0, 12).map((x) => ({
         id: x.id, owner: x.owner, name: x.name, description: x.description,
-        category: x.category, photo: x.presentation_photo,
+        category: x.category, photo: x.presentation_photo, video: x.presentation_video,
+        systeme: x.systeme, en_ligne_jusqu_a: x.en_ligne_jusqu_a, robinet: x.robinet,
       }))),
     ).catch(() => {});
     listZandoCustomTypes().then((r) =>
@@ -348,7 +368,7 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
             ) : estVitrine(s) ? (
               <VitrineSlide key={s.item.id} item={s.item} onOpen={() => openShop(zandoOwner(s.item))} onLike={() => toggleLike(s.item)} liked={likes.has(s.item.id)} onShare={() => share(s.item.id, s.item.title)} />
             ) : (
-              <ItemSlide key={s.item.id} item={s.item} onOpen={() => onOpenItem(s.item.id)} onLike={() => toggleLike(s.item)} liked={likes.has(s.item.id)} onFollow={toggleFollow} following={follows} onShare={() => share(s.item.id, s.item.title)} />
+              <ItemSlide key={s.item.id} item={s.item} onOpen={() => onOpenItem(s.item.id)} onLike={() => toggleLike(s.item)} liked={likes.has(s.item.id)} onFollow={toggleFollow} following={follows} onShare={() => share(s.item.id, s.item.title)} onContact={() => setTabChat?.(s.item.seller_pseudo || s.item.seller_id, s.item)} onProfile={() => setProfilePseudo(s.item.seller_pseudo || s.item.seller_id || '')} />
             ),
           )}
         </div>
@@ -434,13 +454,22 @@ export function FeedScreen({ onOpenItem }: { onOpenItem: (id: string) => void })
         </Pop>
       )}
 
+      {/* profil public du vendeur — consultable depuis le flux */}
+      {profilePseudo && (
+        <PublicProfileSheet
+          pseudo={profilePseudo}
+          onClose={() => setProfilePseudo(null)}
+          onContact={(pseudo) => { setProfilePseudo(null); setTabChat?.(pseudo); }}
+        />
+      )}
+
       {/* sous-appli boutique / mini-site — s'exécute dans le feed sans quitter Zando */}
       {openSeller && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 200, background: '#0a0e18' }}>
           <BoutiqueSite
             seller={openSeller}
             onClose={() => setOpenSeller(null)}
-            onContact={() => { setOpenSeller(null); setTabChat?.(); }}
+            onContact={() => { setOpenSeller(null); setTabChat?.(openSeller); }}
             onOpenItem={(item) => { setOpenSeller(null); onOpenItem(item.id); }}
           />
         </div>
@@ -535,9 +564,10 @@ function SellerRow({
   );
 }
 
-function ItemSlide({ item, onOpen, onLike, liked, onFollow, following, onShare }: {
+function ItemSlide({ item, onOpen, onLike, liked, onFollow, following, onShare, onContact, onProfile }: {
   item: ZandoItem; onOpen: () => void; onLike: () => void; liked: boolean;
   onFollow: (who: string) => void; following: Set<string>; onShare: () => void;
+  onContact: () => void; onProfile: () => void;
 }) {
   const media = parseMediaUrls(item.media_urls);
   const img = firstImageUrl(media);
@@ -555,7 +585,7 @@ function ItemSlide({ item, onOpen, onLike, liked, onFollow, following, onShare }
         {isVid ? <button className="play-fab" onClick={onOpen} aria-label="Regarder"><RefIcon name="play" /></button> : null}
       </div>
       <div className="panel">
-        <SellerRow pseudo={who} onFollow={() => onFollow(who)} following={following.has(who)} />
+        <SellerRow pseudo={who} onFollow={() => onFollow(who)} following={following.has(who)} onProfile={onProfile} />
         <div className="prow">
           <span className="tag">{catLabel(item.category)}</span>
           <h2 className="title">{item.title}</h2>
@@ -568,6 +598,7 @@ function ItemSlide({ item, onOpen, onLike, liked, onFollow, following, onShare }
           <div className="acts">
             <button className={`act ${liked ? 'on' : ''}`} onClick={onLike} aria-label="J'aime"><RefIcon name="heart" /></button>
             <button className="act" onClick={onShare} aria-label="Partager"><RefIcon name="share" /></button>
+            <button className="act" onClick={onContact} aria-label="Contacter le vendeur"><RefIcon name="chat" /></button>
             <button className="act" onClick={onOpen} aria-label="Acheter"><RefIcon name="cart" /></button>
           </div>
         </div>
@@ -607,7 +638,18 @@ function VitrineSlide({ item, onOpen, onLike, liked, onShare }: {
   );
 }
 
+/** Une boutique est en ligne dans le flux si sa présence court
+ * (robinet ouvert + échéance payée non dépassée). Les boutiques
+ * système restent toujours en ligne. */
+function boutiqueEnLigne(shop: ShopLite): boolean {
+  if (shop.systeme) return true;
+  const maintenant = Math.floor(Date.now() / 1000);
+  const presence = (shop.en_ligne_jusqu_a || 0) > maintenant;
+  return shop.robinet === false ? false : presence;
+}
+
 function ShopSlide({ shop, onOpen, onShare }: { shop: ShopLite; onOpen: () => void; onShare: () => void }) {
+  const enLigne = boutiqueEnLigne(shop);
   const [g1, g2] = shop.photo ? ['#7c3aed', '#ec4899'] : gradOf(shop.id);
   return (
     <div className="slide">
@@ -615,7 +657,7 @@ function ShopSlide({ shop, onOpen, onShare }: { shop: ShopLite; onOpen: () => vo
         <div className="media"><span className="orb" style={{ '--g1': g1 } as React.CSSProperties} /><div className="hero-grid" />
           {shop.photo ? <img className="hero-photo" src={shop.photo} alt={shop.name} /> : <span className="hero-emoji">{catEmoji(shop.category)}</span>}
         </div>
-        <span className="mediabadge"><b>● BOUTIQUE</b> · UQZ</span>
+        <span className="mediabadge"><b>{enLigne ? '● BOUTIQUE OUVERTE' : '● BOUTIQUE FERMÉE'}</b> · UQZ</span>
       </div>
       <div className="panel">
         <SellerRow pseudo={shop.name} isShop following={false} onShop={onOpen} />
@@ -623,18 +665,23 @@ function ShopSlide({ shop, onOpen, onShare }: { shop: ShopLite; onOpen: () => vo
           <h2 className="title">{shop.name}</h2>
         </div>
         <div className="sub">{shop.description || catLabel(shop.category)}</div>
+        {!enLigne && !shop.systeme && (
+          <div className="sub" style={{ fontStyle: 'italic' }}>
+            Hors ligne — elle rouvre pendant ses heures de travail.
+          </div>
+        )}
         <div className="rowacts">
           <div className="acts">
             <button className="act" onClick={onShare} aria-label="Partager"><RefIcon name="share" /></button>
             <button className="act" onClick={onOpen} aria-label="Ouvrir"><RefIcon name="bag" /></button>
           </div>
-          <button className="cta" style={{ width: 'auto', margin: '0 0 0 auto', padding: '0 22px' }} onClick={onOpen}>Ouvrir</button>
+          <button className="cta" style={{ width: 'auto', margin: '0 0 0 auto', padding: '0 22px' }} onClick={onOpen}>{enLigne ? 'Ouvrir' : 'Voir'}</button>
         </div>
       </div>
     </div>
   );
 }
 
-// réutilisé pour le bouton « chat » de la cloche (optionnel, sans route pour l'instant)
-let setTabChat: (() => void) | undefined;
-export function bindFeedChat(fn: () => void) { setTabChat = fn; }
+// réutilisé pour le bouton « chat » de la cloche et « Contacter » des boutiques
+let setTabChat: ((peer?: string, item?: ZandoItem) => void) | undefined;
+export function bindFeedChat(fn: (peer?: string, item?: ZandoItem) => void) { setTabChat = fn; }

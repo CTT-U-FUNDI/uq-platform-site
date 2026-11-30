@@ -43,6 +43,9 @@ export function ItemScreen({ itemId, onBack }: { itemId: string; onBack?: () => 
   const [busy, setBusy] = useState(false);
   const [locOpen, setLocOpen] = useState(false);
   const [gpsMessage, setGpsMessage] = useState('');
+  const [distInfo, setDistInfo] = useState<{ km: number; min: number } | null>(null);
+  const [positions, setPositions] = useState<any[] | null>(null);
+  const [proche, setProche] = useState(false);
 
   // ===== Chargement item =====
   useEffect(() => {
@@ -57,6 +60,53 @@ export function ItemScreen({ itemId, onBack }: { itemId: string; onBack?: () => 
     })();
     return () => { alive = false; };
   }, [itemId]);
+
+  /* ===== Distance + itinéraire : position du vendeur vs la mienne ===== */
+  useEffect(() => {
+    const lat = Number((item as any)?.latitude);
+    const lng = Number((item as any)?.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return;
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        apiClient.get('/api/geo/distance', {
+          params: { lat1: pos.coords.latitude, lon1: pos.coords.longitude, lat2: lat, lon2: lng },
+        }).then((r) => {
+          const d = (r.data as any)?.data || r.data;
+          if (d?.distance_km != null) setDistInfo({ km: d.distance_km, min: d.duree_min || 0 });
+        }).catch(() => {});
+      },
+      () => {},
+      { enableHighAccuracy: false, maximumAge: 60000, timeout: 8000 },
+    );
+  }, [item]);
+
+  /* ===== Positions live des acteurs de la transaction (toutes les 15 s) ===== */
+  useEffect(() => {
+    if (!tx?.id) { setPositions(null); setProche(false); return; }
+    let alive = true;
+    const pull = () => {
+      apiClient.get(`/api/marketplace/${tx.id}/positions`)
+        .then((r) => {
+          if (!alive) return;
+          const d = (r.data as any)?.data || r.data;
+          if (d?.positions) setPositions(d.positions);
+          if (d?.proche != null) setProche(Boolean(d.proche));
+        })
+        .catch(() => {});
+    };
+    pull();
+    const t = window.setInterval(pull, 15000);
+    return () => { alive = false; window.clearInterval(t); };
+  }, [tx?.id]);
+
+  const itineraire = () => {
+    const lat = Number((item as any)?.latitude);
+    const lng = Number((item as any)?.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    // L'app cartographique de l'appareil trace l'itinéraire réel.
+    window.open(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`, '_blank');
+  };
 
   useEffect(() => {
     if (!locOpen || !tx?.id) return;
@@ -207,6 +257,21 @@ export function ItemScreen({ itemId, onBack }: { itemId: string; onBack?: () => 
             </div>
           </div>
 
+          {/* Localisation vendeur : distance + itinéraire */}
+          {((item as any)?.latitude != null && Number((item as any).latitude) !== 0) && (
+            <div className="zs-zp-loc-box" style={{ marginTop: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Icon name="pin" size={15} tone="warning" />
+                <span style={{ fontSize: 12, fontWeight: 600, flex: 1 }}>
+                  {distInfo ? `À ${distInfo.km} km · ~${distInfo.min} min` : 'Localisation disponible'}
+                </span>
+                <button className="zs-tool-chip" style={{ minHeight: 32, fontSize: 11 }} onClick={itineraire}>
+                  Itinéraire
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Escrow note */}
           <div className="zs-zp-escrow-box" style={{ marginTop: 14 }}>
             <Icon name="shield" size={18} tone="success" />
@@ -238,6 +303,24 @@ export function ItemScreen({ itemId, onBack }: { itemId: string; onBack?: () => 
                     <button className="zs-btn-primary" style={{ flex: 1, minHeight: 44 }} disabled={!code} onClick={() => action('recoit')}>Reçu</button>
                   </div>
                 </>
+              )}
+
+              {/* Positions live des acteurs (acheteur / vendeur / livreur) */}
+              {positions && positions.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 10px', borderRadius: 12, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                  {proche && (
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#34d399' }}>● Les parties sont proches — rencontre possible</div>
+                  )}
+                  {positions.map((p: any) => (
+                    <div key={p.uq} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11 }}>
+                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: p.lat != null ? '#34d399' : '#64748b' }} />
+                      <span style={{ fontWeight: 700, textTransform: 'capitalize' }}>{p.role}</span>
+                      <span style={{ color: '#9aa0aa', marginLeft: 'auto' }}>
+                        {p.lat != null ? 'Position partagée' : 'Hors ligne'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               )}
 
               <button className="zs-btn-secondary" style={{ minHeight: 40, fontSize: 12 }} onClick={() => action('litige')}>Signaler un litige</button>
