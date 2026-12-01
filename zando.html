@@ -45,7 +45,44 @@
 <h2>Ta propre boutique dans le flux</h2><p>Zando te permet de créer <strong>ta boutique</strong> ou ton <strong>mini-site scrollable</strong> directement dans le feed. Tu mets tes produits, tes photos, tes prix — et les gens de ta communauté tombent dessus en scrollant.</p>
 <h2>La réserve vendeur de 10 USD — vendre en toute confiance</h2><p>Pour garantir un marché fiable et protéger la communauté contre les fausses annonces, tout vendeur souhaitant publier dans le flux Zando doit disposer d'un solde minimum de <strong>10 USD</strong> sur son BORB Wallet.</p><ul><li><strong>100 % votre propriété :</strong> ce montant n'est pas un frais prélevé par UQZ. Il vous appartient intégralement et valorise votre profil ainsi que votre Score BORB.</li><li><strong>Protection pendant la vente :</strong> tant que vous avez des articles publiés et actifs dans le flux Zando (ou des commandes en cours de livraison), cette réserve de 10 USD reste maintenue sur votre compte pour garantir votre sérieux auprès des acheteurs.</li><li><strong>Retrait libre dès que votre boutique est vide :</strong> dès que vos articles sont vendus (et confirmés par les acheteurs) ou que vous retirez vos annonces du flux, vous pouvez retirer librement l'intégralité de votre argent depuis votre BORB Wallet.</li></ul><p>Concrètement : plus besoin de stocker des articles pour prouver votre sérieux — la réserve le fait pour vous, et elle vous revient dès que votre flux est vide.</p>
 <h2>Explorer une boutique</h2><p>Chaque annonce, chaque vendeur a son <strong>mini-site gratuit dans le flux Zando</strong>. Un clic sur « Explorer » et tu entres dans son univers : catalogue, avis, contact direct — sans quitter Zando.</p>
-<h2>Le feed Zando</h2><p>Comme un réseau social mais pour le réel : tu scrolles les offres et besoins de ta communauté. Tu aimes, tu commentes, tu achètes, tu échanges — tout dans le même geste.</p><div style="margin-top:34px"><a class="btn btn-p btn-lg" href="./contact.html">Publier une annonce</a></div></div></div><footer>
+<h2>Le feed Zando</h2><p>Comme un réseau social mais pour le réel : tu scrolles les offres et besoins de ta communauté. Tu aimes, tu commentes, tu achètes, tu échanges — tout dans le même geste.</p><div style="margin-top:34px"><a class="btn btn-p btn-lg" href="./contact.html">Publier une annonce</a></div>
+<h2 style="margin-top:44px">Annonces en ce moment</h2>
+<div id="zfeed" class="zfeed"><p class="meta">Chargement du flux public…</p></div>
+</div></div><style>
+.zfeed{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin-top:18px}
+.zcard{border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:14px;background:rgba(255,255,255,.03)}
+.zcard .zt{font-weight:600;font-size:15px;margin-bottom:4px}
+.zcard .zs{color:#9aa4b2;font-size:13px;margin-bottom:10px}
+.zcard .zp{color:#7ee2a1;font-weight:700}
+.zcard .zc{font-size:11px;color:#6b7684;text-transform:uppercase;letter-spacing:.4px}
+</style>
+<script>
+/* Fil public Zando — lit la collection Firestore `zando_items`
+ * (lecture publique autorisée par firestore.rules ; le backend y
+ * projette chaque annonce publiée). */
+(function(){
+  var KEY='AIzaSyB-CLMP1vAcSw627mJi2RCecc5PKC315Q8';
+  var URL='https://firestore.googleapis.com/v1/projects/uqz-platform/databases/(default)/documents/zando_items?key='+KEY+'&pageSize=60';
+  var box=document.getElementById('zfeed');
+  function val(f){return f?Object.values(f)[0]:null}
+  function txt(f){var v=val(f);return typeof v==='string'?v:''}
+  function num(f){var v=val(f);var n=Number(v);return isNaN(n)?0:n}
+  fetch(URL).then(function(r){return r.json()}).then(function(d){
+    /* published est écrit en booleanValue par le backend. */
+    var docs=(d.documents||[]).filter(function(x){var p=x.fields&&x.fields.published;return p&&(p.booleanValue===true||p.booleanValue==='true')});
+    if(!docs.length){box.innerHTML='<p class="meta">Aucune annonce publiée pour le moment — reviens bientôt.</p>';return}
+    docs.sort(function(a,b){return num(b.fields.updatedAt)-num(a.fields.updatedAt)});
+    box.innerHTML=docs.slice(0,24).map(function(x){
+      var f=x.fields;
+      var price=num(f.price_usd)?('$'+num(f.price_usd).toFixed(2)):(num(f.price_borb)?(num(f.price_borb).toFixed(2)+' BORB'):'Prix à voir');
+      return '<div class="zcard"><div class="zc">'+txt(f.category||f.item_type||'Annonce')+'</div>'+
+        '<div class="zt">'+txt(f.title||'Annonce')+'</div>'+
+        '<div class="zs">'+txt(f.subtitle||f.description||'').slice(0,90)+'</div>'+
+        '<div class="zp">'+price+'</div></div>';
+    }).join('');
+  }).catch(function(){box.innerHTML='<p class="meta">Le flux est momentanément indisponible.</p>'});
+})();
+</script><footer>
   <div class="fcols">
     <div class="fbrand"><a class="logo" href="./index.html"><img src="./assets/uq-logo.jpg" alt="UQZ"> UQZ</a><p>Ufundi Quotidienne Zando — l'écosystème UQ qui connecte l'Afrique : échanges P2P et services connectés.</p></div>
     <div class="fcol"><h4>Produits</h4><ul>
