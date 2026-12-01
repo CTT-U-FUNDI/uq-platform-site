@@ -123,6 +123,8 @@ export interface ZandoItem {
   /** Position de l'article (captée au Studio, la plus récente fait foi). */
   latitude?: number | null;
   longitude?: number | null;
+  /** Plaque mini ville contenant l'article (dérivée de sa position). */
+  zone?: string | null;
   /** Type marketplace parmi les 7 : physique, numerique, transport, sport,
    *  en_ligne, domicile, service. Absent = déduit du type d'annonce. */
   type_produit?: string | null;
@@ -1607,6 +1609,57 @@ export const listShopItems = (shopId: string) =>
 
 export const getZandoItem = (id: string) =>
   apiClient.get<{ item?: ZandoItem }>(`/api/zando/item/${encodeURIComponent(id)}`).then(unwrap);
+
+// ==================== Plaques mini ville (zones/quartiers) ====================
+
+export interface UqZone {
+  id: string;
+  nom: string;
+  ville: string;
+  lat: number;
+  lng: number;
+  rayon_m: number;
+  cree_par?: string;
+  created_at?: string;
+  distance_km?: number;
+}
+
+export const listZones = (ville?: string) =>
+  apiClient
+    .get<{ zones?: UqZone[] }>(
+      `/api/zones${ville ? `?ville=${encodeURIComponent(ville)}` : ''}`,
+    )
+    .then(unwrap);
+
+export const zonesNear = (lat: number, lng: number, rayonKm = 25) =>
+  apiClient
+    .get<{ zones?: UqZone[] }>(
+      `/api/zones/near?lat=${lat}&lng=${lng}&rayon=${rayonKm}`,
+    )
+    .then(unwrap);
+
+export const createZone = (payload: {
+  nom: string;
+  ville?: string;
+  lat: number;
+  lng: number;
+  rayon_m?: number;
+}) => apiClient.post('/api/zones', payload).then(unwrap);
+
+/**
+ * POST /api/zones/presence — le téléphone rapporte sa position ; si
+ * l'utilisateur a changé de plaque, la réponse porte `bienvenue`
+ * (« Bienvenue à Kinshasa, Gombe ») à afficher en toast.
+ */
+export const reportZonePresence = (lat: number, lng: number) =>
+  apiClient
+    .post<{
+      presence?: { zone?: string | null; ville?: string | null; membres?: number };
+      changement?: boolean;
+      bienvenue?: string | null;
+    }>('/api/zones/presence', { lat, lng })
+    .then(unwrap)
+    .catch(() => null);
 
 export const interactZando = (
   id: string,

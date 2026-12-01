@@ -11,6 +11,7 @@ import {
   interactZando,
   createDemande,
   listDemandes,
+  reportZonePresence,
   zandoOwner,
   type ZandoItem,
 } from '../../v2/lib/api';
@@ -131,6 +132,8 @@ export function FeedScreen({ onOpenItem, refreshSignal = 0 }: {
   const [demandes, setDemandes] = useState<{ id: string; recherche: string; created_at: number }[]>([]);
   /** Profil public d'un vendeur, ouvert depuis sa fiche dans le flux. */
   const [profilePseudo, setProfilePseudo] = useState<string | null>(null);
+  /** Popup « Bienvenue dans la plaque » — une fois par zone (verrouillée serveur). */
+  const [zoneWelcome, setZoneWelcome] = useState<{ msg: string; membres: number } | null>(null);
   const feedRef = useRef<HTMLDivElement>(null);
   const toastId = useRef(0);
 
@@ -157,6 +160,31 @@ export function FeedScreen({ onOpenItem, refreshSignal = 0 }: {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  /* Présence de zone : le téléphone rapporte sa position toutes les 2 min ;
+   * le serveur détecte le changement de plaque et répond « Bienvenue à
+   * <ville>, <quartier> » → toast d'accueil. */
+  useEffect(() => {
+    let stop = false;
+    const report = () => {
+      if (!navigator.geolocation || stop) return;
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          if (stop) return;
+          const { latitude, longitude } = pos.coords;
+          const r = await reportZonePresence(latitude, longitude);
+          if (!stop && r?.bienvenue) {
+            setZoneWelcome({ msg: r.bienvenue, membres: r.presence?.membres ?? 0 });
+          }
+        },
+        () => {},
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+      );
+    };
+    report();
+    const t = setInterval(report, 120_000);
+    return () => { stop = true; clearInterval(t); };
+  }, [toast]);
   /* Geste ZANDO : 1 clic = actualiser le flux et remonter en haut. */
   useEffect(() => {
     if (refreshSignal === 0) return;
@@ -495,6 +523,22 @@ export function FeedScreen({ onOpenItem, refreshSignal = 0 }: {
         </Sheet>
       )}
 
+      {/* popup « Bienvenue dans la plaque » — centre écran, une fois par zone */}
+      {zoneWelcome && (
+        <div className="zw-scrim" onClick={() => setZoneWelcome(null)}>
+          <div className="zw-card" onClick={(e) => e.stopPropagation()}>
+            <div className="zw-mark"><RefIcon name="pin" /></div>
+            <p className="zw-hi">UQ · Plaque miniature</p>
+            <h2 className="zw-title">Bienvenue ici</h2>
+            <p className="zw-msg">{zoneWelcome.msg}</p>
+            {zoneWelcome.membres > 0 && (
+              <span className="zw-count"><i />{zoneWelcome.membres} membre{zoneWelcome.membres > 1 ? 's' : ''} UQ dans cette zone</span>
+            )}
+            <button className="zw-btn" onClick={() => setZoneWelcome(null)}>Entrer dans UQ</button>
+          </div>
+        </div>
+      )}
+
       {/* toasts */}
       <div className="toasts" style={{ position: 'absolute' }}>
         {toasts.map((t) => <div key={t.id} className="toast">{t.msg}</div>)}
@@ -588,6 +632,7 @@ function ItemSlide({ item, onOpen, onLike, liked, onFollow, following, onShare, 
         <SellerRow pseudo={who} onFollow={() => onFollow(who)} following={following.has(who)} onProfile={onProfile} />
         <div className="prow">
           <span className="tag">{catLabel(item.category)}</span>
+          {item.zone ? <span className="tag" style={{ opacity: 0.75 }}>◈ {item.zone}</span> : null}
           <h2 className="title">{item.title}</h2>
           <span className="price">{priceOf(item)}</span>
         </div>

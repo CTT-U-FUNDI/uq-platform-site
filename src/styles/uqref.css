@@ -701,3 +701,71 @@ html.still *{animation:none!important;transition:none!important}
 .lvcompose input::placeholder{color:rgba(255,255,255,.42)}
 .lvcompose button{width:38px;height:38px;flex:0 0 38px;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#ff2d55,#a855f7)}
 .lvcompose button svg{width:17px;height:17px}
+/* ===== Popup « Bienvenue dans la plaque » ===== */
+.zw-scrim{position:absolute;inset:0;z-index:90;display:grid;place-items:center;padding:28px;
+  background:radial-gradient(120% 100% at 50% 0%,rgba(124,58,237,.35),rgba(5,3,12,.82) 70%);
+  backdrop-filter:blur(6px);animation:zwfade .35s ease}
+@keyframes zwfade{from{opacity:0}to{opacity:1}}
+.zw-card{width:100%;max-width:340px;border-radius:26px;padding:30px 24px 24px;text-align:center;
+  background:linear-gradient(165deg,#1b1430,#0d0a18 60%);
+  border:1px solid rgba(168,130,255,.35);
+  box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.04) inset;
+  animation:zwpop .5s cubic-bezier(.2,1.4,.4,1)}
+@keyframes zwpop{from{transform:scale(.82) translateY(18px);opacity:0}to{transform:none;opacity:1}}
+.zw-mark{width:58px;height:58px;margin:0 auto 14px;border-radius:18px;display:grid;place-items:center;
+  font-size:26px;background:linear-gradient(135deg,#7c3aed,#ec4899);
+  box-shadow:0 10px 30px rgba(124,58,237,.45)}
+.zw-hi{margin:0 0 6px;font-size:12px;font-weight:800;letter-spacing:.22em;text-transform:uppercase;
+  background:linear-gradient(90deg,#c4b5fd,#f0abfc);-webkit-background-clip:text;background-clip:text;color:transparent}
+.zw-title{margin:0 0 12px;font-size:21px;font-weight:850;line-height:1.25;color:#fff}
+.zw-msg{margin:0 0 8px;font-size:13px;line-height:1.6;color:rgba(255,255,255,.78)}
+.zw-count{display:inline-flex;align-items:center;gap:6px;margin:6px 0 18px;padding:7px 14px;border-radius:999px;
+  font-size:11.5px;font-weight:800;color:#c4b5fd;background:rgba(124,58,237,.18);
+  border:1px solid rgba(168,130,255,.3)}
+.zw-count i{width:7px;height:7px;border-radius:50%;background:#4ade80;box-shadow:0 0 8px #4ade80}
+.zw-btn{width:100%;height:46px;border:none;border-radius:14px;cursor:pointer;
+  font-size:13.5px;font-weight:800;color:#fff;letter-spacing:.02em;
+  background:linear-gradient(135deg,#7c3aed,#ec4899);
+  box-shadow:0 12px 30px rgba(236,72,153,.35)}
+.zw-btn:active{transform:scale(.97)}
+
+/* ===== Boutique scrollable UQ Trading ===== */
+.tb-wrap{padding:6px 0 4px}
+.tb-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;padding:4px 16px 10px}
+.tb-title{margin:0;font-size:17px;font-weight:850;color:#fff;letter-spacing:-.01em}
+.tb-sub{margin:3px 0 0;font-size:11px;color:rgba(255,255,255,.5)}
+.tb-count{flex:0 0 auto;font-size:10px;font-weight:800;letter-spacing:.1em;padding:6px 11px;border-radius:999px;
+  color:#c4b5fd;background:rgba(124,58,237,.16);border:1px solid rgba(168,130,255,.3);text-transform:uppercase}
+.tb-scroll{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;
+  padding:2px 16px 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.tb-scroll::-webkit-scrollbar{display:none}
+.tb-card{flex:0 0 168px;scroll-snap-align:start;border-radius:18px;overflow:hidden;
+  background:#14101f;border:1px solid rgba(255,255,255,.09);
+  display:flex;flex-direction:column;box-shadow:0 10px 26px rgba(0,0,0,.35)}
+.tb-hero{position:relative;height:88px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
+  padding:10px 10px 8px;background:linear-gradient(150deg,var(--g1,#7c3aed),var(--g2,#ec4899))}
+.tb-hero-grid{position:absolute;inset:0;opacity:.16;
+  background-image:linear-gradient(rgba(255,255,255,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.5) 1px,transparent 1px);
+  background-size:18px 18px}
+.tb-fav{position:absolute;top:8px;right:8px;width:26px;height:26px;border-radius:50%;border:none;cursor:pointer;
+  display:grid;place-items:center;color:rgba(255,255,255,.75);background:rgba(0,0,0,.28);backdrop-filter:blur(6px)}
+.tb-fav.on{color:#fde047}
+.tb-fav svg{width:13px;height:13px}
+.tb-pair{position:relative;z-index:2;display:flex;align-items:baseline;gap:3px;color:#fff}
+.tb-pair b{font-size:16px;font-weight:850;letter-spacing:-.01em}
+.tb-pair i{font-style:normal;font-size:11px;opacity:.7}
+.tb-price{position:relative;z-index:2;margin-top:3px;font-size:12px;font-weight:750;color:#fff;
+  font-variant-numeric:tabular-nums;text-shadow:0 1px 6px rgba(0,0,0,.45)}
+.tb-price small{font-size:9px;font-weight:700;opacity:.8;margin-left:2px}
+.tb-chart{height:46px;display:flex;align-items:center;justify-content:center;padding:4px 8px 0}
+.tb-chart svg{width:100%;height:38px}
+.tb-chart span{font-size:9.5px;color:rgba(255,255,255,.4)}
+.tb-stats{display:flex;flex-direction:column;gap:2px;padding:4px 12px 8px;
+  font-size:9.5px;color:rgba(255,255,255,.55);font-variant-numeric:tabular-nums}
+.tb-bal{color:#86efac;font-weight:700}
+.tb-acts{display:flex;gap:6px;padding:0 10px 10px}
+.tb-act{flex:1;height:30px;border:none;border-radius:9px;cursor:pointer;font-size:10.5px;font-weight:800;color:#fff;
+  background:linear-gradient(135deg,#7c3aed,#ec4899)}
+.tb-act:active{transform:scale(.96)}
+.tb-act--ghost{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14)}
+.tb-act--sell{background:rgba(244,63,94,.85)}

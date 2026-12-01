@@ -1,17 +1,66 @@
 ﻿import axios, { AxiosInstance } from 'axios';
+import { Capacitor } from '@capacitor/core';
+import { CapacitorHttp } from '@capacitor/core';
 
-const API_BASE = (() => {
-  const envUrl = (import.meta as any).env?.VITE_API_URL;
-  if (envUrl) return envUrl;
-  if ((import.meta as any).env?.DEV) return '';
-  // API officielle : service Render uq-platform-api (api.uqplatform.com
-  // n'est pas encore rattaché en DNS — ne pas l'utiliser).
-  return 'https://uq-platform-api.onrender.com';
-})();
+/* Deux bases possibles, même backend : le domaine officiel et le service
+ * Render direct. Si l'un expire ou tombe, l'autre prend le relais —
+ * l'app reste utilisable avec ou sans nom de domaine. */
+const envUrl = (import.meta as any).env?.VITE_API_URL;
+const API_BASES: string[] = [...new Set([
+  envUrl || (import.meta as any).env?.DEV ? (envUrl || '') : 'https://api.uqplatform.com',
+  'https://uq-platform-api.onrender.com',
+].filter(Boolean))];
+const API_BASE = API_BASES[0] || '';
 
-export function apiUrl(path: string): string {
-  const base = API_BASE || window.location.origin;
-  return new URL(path, base).toString();
+const isNative = Capacitor.isNativePlatform();
+
+/* ===== HTTP natif : en APK, les requêtes passent par CapacitorHttp =====
+ * La WebView (origine https://localhost) est soumise au CORS du serveur ;
+ * le bridge natif ne l'est pas — le login refonctionne même si les
+ * origines Capacitor manquent dans ALLOWED_ORIGINS. */
+async function nativeRequest(opts: {
+  url: string; method: string; headers?: Record<string, string>; data?: unknown; params?: Record<string, unknown>;
+}): Promise<{ status: number; data: any; headers: Record<string, string> }> {
+  let url = opts.url;
+  if (opts.params) {
+    const qs = new URLSearchParams();
+    Object.entries(opts.params).forEach(([k, v]) => { if (v != null) qs.append(k, String(v)); });
+    const s = qs.toString();
+    if (s) url += (url.includes('?') ? '&' : '?') + s;
+  }
+  const res = await CapacitorHttp.request({
+    url,
+    method: (opts.method || 'get').toUpperCase() as any,
+    headers: opts.headers || {},
+    data: opts.data as any,
+  });
+  let data = res.data as any;
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data); } catch { /* texte brut */ }
+  }
+  return { status: res.status, data, headers: (res.headers || {}) as Record<string, string> };
+}
+
+/* Bascule automatique : essaie chaque base jusqu'à obtenir une réponse
+ * HTTP. Une erreur réseau (domaine mort, timeout) passe à la suivante ;
+ * une réponse 4xx/5xx est une vraie réponse et ne bascule pas. */
+async function withFailover<T>(call: (base: string) => Promise<T>): Promise<T> {
+  let lastErr: unknown;
+  for (const base of API_BASES) {
+    try {
+      return await call(base);
+    } catch (e) {
+      lastErr = e;
+      // une réponse HTTP reçue = pas de bascule
+      if ((e as any)?.response || (e as any)?.status) throw e;
+    }
+  }
+  throw lastErr;
+}
+
+export function apiUrl(path: string, base: string = API_BASE): string {
+  const b = base || window.location.origin;
+  return new URL(path, b).toString();
 }
 
 export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -20,7 +69,30 @@ export function apiFetch(path: string, init: RequestInit = {}): Promise<Response
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
-  return fetch(apiUrl(path), { ...init, headers });
+  const h: Record<string, string> = {};
+  headers.forEach((v, k) => { h[k] = v; });
+  const method = (init.method || 'GET').toUpperCase();
+  const body = typeof init.body === 'string' ? init.body : init.body;
+
+  if (isNative) {
+    return withFailover(async (base) => {
+      const r = await nativeRequest({ url: apiUrl(path, base), method, headers: h, data: body });
+      return new Response(
+        typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? null),
+        { status: r.status, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+  }
+  return withFailover(async (base) => {
+    const res = await fetch(apiUrl(path, base), { ...init, headers });
+    if (!res.ok && res.status >= 500) {
+      // 5xx = serveur joignable mais en panne : on essaie l'autre base.
+      const err: any = new Error(`HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return res;
+  });
 }
 
 export const api: AxiosInstance = axios.create({
@@ -28,6 +100,49 @@ export const api: AxiosInstance = axios.create({
   headers: { 'Content-Type': 'application/json' },
   timeout: 90000, // 90s : cold start Render free tier ~50s
 });
+
+/* Adapter axios → CapacitorHttp sur appareil : contourne le CORS de la
+ * WebView sans changer une seule ligne des appels existants. */
+if (isNative) {
+  api.defaults.adapter = async (config: any) => {
+    const path = config.url || '';
+    const isAbsolute = /^https?:\/\//i.test(path);
+    const rawHeaders = config.headers?.toJSON ? config.headers.toJSON() : (config.headers || {});
+    const headers: Record<string, string> = {};
+    Object.entries(rawHeaders).forEach(([k, v]) => {
+      if (v != null && k.toLowerCase() !== 'content-length') headers[k] = String(v);
+    });
+    const method = config.method || 'get';
+    const body = config.data;
+    const params = config.params;
+
+    /* URL absolue → une seule base ; URL relative → essai sur chaque base. */
+    const bases = isAbsolute ? [''] : API_BASES;
+    let lastErr: unknown;
+    for (const base of bases) {
+      let url = path;
+      if (!isAbsolute) {
+        url = base.replace(/\/$/, '') + (path.startsWith('/') ? path : '/' + path);
+      }
+      try {
+        const r = await nativeRequest({ url, method, headers, data: body, params });
+        return {
+          data: r.data,
+          status: r.status,
+          statusText: '',
+          headers: r.headers,
+          config,
+          request: {},
+        };
+      } catch (e) {
+        lastErr = e;
+        // une réponse HTTP reçue = pas de bascule
+        if ((e as any)?.response || (e as any)?.status) throw e;
+      }
+    }
+    throw lastErr;
+  };
+}
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('uq_token');

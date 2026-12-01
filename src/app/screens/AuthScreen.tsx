@@ -39,7 +39,17 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
     if (!/^UQ-[A-Z0-9-]+$/.test(num)) { setError('Saisissez un numéro UQ valide.'); return; }
     setBusy(true); setError('');
     try {
-      const data = await unwrap<any>(apiClient.post('/api/secure/step1', { uq_number: num }));
+      // Le serveur Render peut être en veille (cold start ~50 s) : une
+      // erreur réseau est retentée une fois après quelques secondes.
+      let data: any;
+      try {
+        data = await unwrap<any>(apiClient.post('/api/secure/step1', { uq_number: num }));
+      } catch (first) {
+        const estReseau = !(first as any)?.response;
+        if (!estReseau) throw first;
+        await new Promise((r) => setTimeout(r, 4000));
+        data = await unwrap<any>(apiClient.post('/api/secure/step1', { uq_number: num }));
+      }
       if (!data.session_id || !data.tfa_token) throw new Error('Réponse de connexion incomplète.');
       setSession({ sessionId: data.session_id, tfaToken: data.tfa_token, isOwner: Boolean(data.is_owner) });
       setUq(num);

@@ -37,6 +37,7 @@ import { decrireAgeTaux } from '../../../v2/lib/currency';
 import { describeError, lookupPublicPseudo, type PublicPseudoResponse } from '../../../v2/lib/api';
 import { identityPseudo, useIdentities } from '../../../v2/lib/identity';
 import { formatDateTime, formatNumber, formatTime, relativeDay } from '../../../v2/lib/format';
+import '../../../styles/uqref.css';
 import { ingestOffers, suggestRate, useLearningRevision } from '../../../v2/lib/learning';
 import {
   cancelOrder,
@@ -286,6 +287,154 @@ function MarketListRow({
         <button type="button" onClick={onOpen}>Analyser <Icon name="forward" size={12} /></button>
       </div>
     </article>
+  );
+}
+
+/* ============================ Boutique scrollable ============================ */
+
+const TB_GRADS: [string, string][] = [
+  ['#7c3aed', '#ec4899'], ['#0ea5e9', '#6366f1'], ['#f59e0b', '#ef4444'],
+  ['#10b981', '#0ea5e9'], ['#ec4899', '#8b5cf6'], ['#f97316', '#eab308'],
+];
+const tbGrad = (pair: string) => {
+  let h = 0;
+  for (const ch of pair) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return TB_GRADS[h % TB_GRADS.length];
+};
+
+/** Carte « produit » d'une paire : la boutique scrollable du trading. */
+function TradingPairCard({
+  market,
+  favorite,
+  balance,
+  onToggleFavorite,
+  onOpen,
+  onTrade,
+}: {
+  market: TradingMarket;
+  favorite: boolean;
+  balance: number;
+  onToggleFavorite: () => void;
+  onOpen: () => void;
+  onTrade: (side: OrderSide) => void;
+}) {
+  const pairId = `${market.base}-${market.quote}`;
+  const tape = useAsync(() => getPairTrades(pairId), [pairId]);
+  const trades = (tape.data?.trades || [])
+    .slice(0, 18)
+    .reverse()
+    .filter((t) => Number.isFinite(t.price) && t.price > 0);
+  const prices = trades.map((t) => t.price);
+  const min = prices.length ? Math.min(...prices) : 0;
+  const spread = prices.length ? Math.max(...prices) - min || 1 : 1;
+  const path = prices
+    .map((p, i) => {
+      const x = prices.length < 2 ? 50 : (i / (prices.length - 1)) * 100;
+      const y = 30 - ((p - min) / spread) * 24;
+      return `${i === 0 ? 'M' : 'L'}${x},${y}`;
+    })
+    .join(' ');
+  const rising = prices.length > 1 && prices[prices.length - 1] >= prices[0];
+  const [g1, g2] = tbGrad(market.pair);
+
+  return (
+    <article className="tb-card">
+      <div className="tb-hero" style={{ '--g1': g1, '--g2': g2 } as React.CSSProperties}>
+        <div className="tb-hero-grid" />
+        <button
+          type="button"
+          className={`tb-fav ${favorite ? 'on' : ''}`}
+          onClick={onToggleFavorite}
+          aria-label={favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+        >
+          <Icon name="star" size={13} filled={favorite} />
+        </button>
+        <span className="tb-pair">
+          <b>{market.base}</b>
+          <i>/</i>
+          <b>{market.quote}</b>
+        </span>
+        <span className="tb-price">
+          {priceLabel(market.price)}
+          <small>{market.quote}</small>
+        </span>
+      </div>
+      <div className="tb-chart">
+        {prices.length >= 2 ? (
+          <svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+            <path
+              d={path}
+              fill="none"
+              stroke={rising ? '#34d399' : '#fb7185'}
+              strokeWidth="1.8"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+        ) : (
+          <span>{tape.loading ? '…' : 'Pas encore de tendance'}</span>
+        )}
+      </div>
+      <div className="tb-stats">
+        <span>{formatNumber(market.volume_24h, 2)} {market.quote} · 24 h</span>
+        <span>{market.trades_24h} trades</span>
+        {balance > 0 && <span className="tb-bal">Solde {formatNumber(balance, 2)}</span>}
+      </div>
+      <div className="tb-acts">
+        <button type="button" className="tb-act tb-act--ghost" onClick={onOpen}>
+          Analyser
+        </button>
+        <button type="button" className="tb-act" onClick={() => onTrade('buy')}>
+          Acheter
+        </button>
+        <button type="button" className="tb-act tb-act--sell" onClick={() => onTrade('sell')}>
+          Vendre
+        </button>
+      </div>
+    </article>
+  );
+}
+
+/** Bandeau « Boutique UQ Trading » : les paires défilent comme des produits. */
+function TradingBoutique({
+  markets,
+  favorites,
+  balanceOf,
+  onToggleFavorite,
+  onOpen,
+  onTrade,
+}: {
+  markets: TradingMarket[];
+  favorites: string[];
+  balanceOf: (code: string) => number;
+  onToggleFavorite: (pair: string) => void;
+  onOpen: (market: TradingMarket) => void;
+  onTrade: (market: TradingMarket, side: OrderSide) => void;
+}) {
+  if (markets.length === 0) return null;
+  const shown = markets.slice(0, 12);
+  return (
+    <section className="tb-wrap" aria-label="Boutique UQ Trading">
+      <div className="tb-head">
+        <div>
+          <h2 className="tb-title">Boutique UQ Trading</h2>
+          <p className="tb-sub">Les paires comme des produits — touche pour analyser</p>
+        </div>
+        <span className="tb-count">{markets.length} paires</span>
+      </div>
+      <div className="tb-scroll">
+        {shown.map((market) => (
+          <TradingPairCard
+            key={market.pair}
+            market={market}
+            favorite={favorites.includes(market.pair)}
+            balance={balanceOf(market.quote)}
+            onToggleFavorite={() => onToggleFavorite(market.pair)}
+            onOpen={() => onOpen(market)}
+            onTrade={(side) => onTrade(market, side)}
+          />
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -1899,6 +2048,20 @@ export function TradingScreen({
           borbUsd={context.data?.oracle?.borb_usd ?? null}
           onFullViewChange={setMarketsFullPage}
         />
+        <div style={{ display: marketsFullPage ? 'none' : undefined }}>
+          <TradingBoutique
+            markets={marketList}
+            favorites={favorites}
+            balanceOf={balanceOf}
+            onToggleFavorite={toggleFavorite}
+            onOpen={(market) =>
+              setPairSheet({ base: market.base, quote: market.quote })
+            }
+            onTrade={(market, side) =>
+              setTradePair({ base: market.base, quote: market.quote, side })
+            }
+          />
+        </div>
         <div
           className="v2-pad v2-trading-market-home"
           style={{ display: marketsFullPage ? 'none' : undefined }}
