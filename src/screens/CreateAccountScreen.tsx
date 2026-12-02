@@ -1,5 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { apiFetch } from '../api/client';
+import { HumanScenePuzzle } from '../app/_hors_v3/components/HumanScenePuzzle';
+import { Sheet } from '../app/_hors_v3/components/Ui';
 import { ZandoMark } from '../app/_hors_v3/components/ZandoMark';
 import { Icon } from '../components/ui/Icon';
 import {
@@ -16,6 +18,11 @@ import {
   validatePrenom, validateNom, validateDateNaissance,
   validateCountry, validatePassword
 } from '../utils/validators';
+import {
+  geoPaysOuverts, geoRegions, geoVilles,
+  indicatifDe, type GeoPays, type GeoItem,
+} from '../services/geo';
+import { envoyerOtpFirebase, confirmerOtpFirebase } from '../services/phoneAuth';
 
 interface CreateAccountScreenProps {
   onBack: () => void;
@@ -28,17 +35,12 @@ type Step =
   | 'sexe' | 'statut_marital' | 'ville_provenance' | 'ville_actuelle'
   | 'contacts' | 'promo' | 'creating' | 'recap' | 'success';
 
-const PAYS_LIST = [
-  { code: 'CD', flag: '🇨🇩', nom: 'Congo-Kinshasa', indicatif: '+243' },
-  { code: 'CG', flag: '🇨🇬', nom: 'Congo-Brazzaville', indicatif: '+242' },
-  { code: 'RW', flag: '🇷🇼', nom: 'Rwanda', indicatif: '+250' },
-  { code: 'BI', flag: '🇧🇮', nom: 'Burundi', indicatif: '+257' },
-  { code: 'UG', flag: '🇺🇬', nom: 'Ouganda', indicatif: '+256' },
-  { code: 'KE', flag: '🇰🇪', nom: 'Kenya', indicatif: '+254' },
-  { code: 'TZ', flag: '🇹🇿', nom: 'Tanzanie', indicatif: '+255' },
-  { code: 'ZA', flag: '🇿🇦', nom: 'Afrique du Sud', indicatif: '+27' },
-  { code: 'FR', flag: '🇫🇷', nom: 'France', indicatif: '+33' },
-  { code: 'BE', flag: '🇧🇪', nom: 'Belgique', indicatif: '+32' },
+/** Pays ouverts a l'inscription — charges depuis /api/geo/countries (ISO3).
+ *  Secours statique si l'API geo est injoignable. */
+const PAYS_SECOURS: GeoPays[] = [
+  { code: 'COD', code2: 'CD', nom: 'Congo-Kinshasa', phone_prefix: '+243', enabled: true, region_level: 'province', region_label_fr: 'Province' },
+  { code: 'CMR', code2: 'CG', nom: 'Cameroun', phone_prefix: '+237', enabled: true, region_level: 'region', region_label_fr: 'Region' },
+  { code: 'TCD', code2: 'TD', nom: 'Tchad', phone_prefix: '+235', enabled: true, region_level: 'province', region_label_fr: 'Province' },
 ];
 
 /** National RDC → E.164 (+243…) ; '' si vide ou invalide (9 chiffres, 8/9). */
@@ -50,9 +52,8 @@ const rdcE164 = (national: string): string => {
   return /^[89]\d{8}$/.test(d) ? `+243${d}` : '';
 };
 
-/** Indicatif du pays choisi dans PAYS_LIST (defaut +243 / RDC). */
-const indicatifPays = (code: string): string =>
-  PAYS_LIST.find((p) => p.code === code)?.indicatif || '+243';
+const indicatifPays = (pays: GeoPays | undefined): string =>
+  indicatifDe(pays);
 
 export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenProps) {
   const { setScreen } = useScreen();
@@ -63,9 +64,33 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   const [prenom, setPrenom] = useState('');
   const [nom, setNom] = useState('');
   const [dateNaissance, setDateNaissance] = useState('');
-  const [pays, setPays] = useState('CD');
-  const [lieuNaissance, setLieuNaissance] = useState('');
-  const [adresse, setAdresse] = useState('');
+  // ===== GEO VERROUILLE (backend /api/geo/* — plus de saisie libre) =====
+  const [paysList, setPaysList] = useState<GeoPays[]>(PAYS_SECOURS);
+  const [pays, setPays] = useState('COD');              // ISO3 — pays de residence
+  const [paysNaissance, setPaysNaissance] = useState('COD'); // ISO3
+  // Naissance : province/region + ville (ids backend)
+  const [naissRegions, setNaissRegions] = useState<GeoItem[]>([]);
+  const [naissVilles, setNaissVilles] = useState<GeoItem[]>([]);
+  const [naissProvId, setNaissProvId] = useState(0);
+  const [naissVilleId, setNaissVilleId] = useState(0);
+  // Adresse actuelle : province/region + ville (pays de residence)
+  const [adrRegions, setAdrRegions] = useState<GeoItem[]>([]);
+  const [adrVilles, setAdrVilles] = useState<GeoItem[]>([]);
+  const [adrProvId, setAdrProvId] = useState(0);
+  const [adrVilleId, setAdrVilleId] = useState(0);
+  const [adresseDetail, setAdresseDetail] = useState(''); // rue/quartier libre
+  // Provenance / actuelle (profil) : memes listes geo
+  const [provRegions, setProvRegions] = useState<GeoItem[]>([]);
+  const [provVilles, setProvVilles] = useState<GeoItem[]>([]);
+  const [provProvId, setProvProvId] = useState(0);
+  const [provVilleId, setProvVilleId] = useState(0);
+  const [actRegions, setActRegions] = useState<GeoItem[]>([]);
+  const [actVilles, setActVilles] = useState<GeoItem[]>([]);
+  const [actProvId, setActProvId] = useState(0);
+  const [actVilleId, setActVilleId] = useState(0);
+  const [villeProvenance, setVilleProvenance] = useState('');
+  const [villeActuelle, setVilleActuelle] = useState('');
+  const [consentOk, setConsentOk] = useState(false);
   const [telephone, setTelephone] = useState('');
   const [smsCode, setSmsCode] = useState('');
   const [password, setPassword] = useState('');
@@ -82,8 +107,25 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // ===== PROFIL COMPLET (12 Oct 2026) =====
   const [sexe, setSexe] = useState('');
   const [statutMarital, setStatutMarital] = useState('');
-  const [villeProvenance, setVilleProvenance] = useState('');
-  const [villeActuelle, setVilleActuelle] = useState('');
+
+  // ===== Verification telephone reelle (OTP a usage unique) =====
+  // /api/verify/challenge envoie le code, /api/verify/confirm retourne
+  // jeton_verifie — preuve presentee a /api/account/create.
+  const [otpJeton, setOtpJeton] = useState('');
+  const [otpMode, setOtpMode] = useState<'' | 'reel' | 'reportee'>('');
+  const [otpMessage, setOtpMessage] = useState('');
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [preuveTel, setPreuveTel] = useState('');
+  const [telephoneE164, setTelephoneE164] = useState('');
+  const [otpFirebase, setOtpFirebase] = useState(false);
+
+  // ===== Preuve humaine — exigee par /api/account/create (usage unique) =====
+  const [passHumain, setPassHumain] = useState('');
+  const [defiOuvert, setDefiOuvert] = useState(false);
+  const [defi, setDefi] = useState<{ jeton: string; objets: number[]; cibleIdx: number } | null>(null);
+  const [defiBusy, setDefiBusy] = useState(false);
+  const [defiErreur, setDefiErreur] = useState('');
+  const defiResolve = useRef<((pass: string) => void) | null>(null);
 
   // UI
   const [loading, setLoading] = useState(false);
@@ -98,7 +140,53 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
 
   useEffect(() => {
     setScreen('creation');
+    geoPaysOuverts()
+      .then((liste) => { if (liste.length) setPaysList(liste); })
+      .catch(() => {});
   }, [setScreen]);
+
+  const paysCourant = paysList.find((p) => p.code === pays);
+  const paysNaissCourant = paysList.find((p) => p.code === paysNaissance);
+
+  // Charge les provinces/villes quand on atteint une etape geo.
+  useEffect(() => {
+    if (step === 'lieu') {
+      geoRegions(paysNaissance).then(setNaissRegions).catch(() => setNaissRegions([]));
+    }
+    if (step === 'adresse') {
+      geoRegions(pays).then(setAdrRegions).catch(() => setAdrRegions([]));
+    }
+    if (step === 'ville_provenance') {
+      geoRegions(pays).then(setProvRegions).catch(() => setProvRegions([]));
+    }
+    if (step === 'ville_actuelle') {
+      geoRegions(pays).then(setActRegions).catch(() => setActRegions([]));
+    }
+  }, [step, pays, paysNaissance]);
+
+  useEffect(() => {
+    if (naissProvId > 0) geoVilles(naissProvId).then(setNaissVilles).catch(() => setNaissVilles([]));
+    else setNaissVilles([]);
+  }, [naissProvId]);
+  useEffect(() => {
+    if (adrProvId > 0) geoVilles(adrProvId).then(setAdrVilles).catch(() => setAdrVilles([]));
+    else setAdrVilles([]);
+  }, [adrProvId]);
+  useEffect(() => {
+    if (provProvId > 0) geoVilles(provProvId).then(setProvVilles).catch(() => setProvVilles([]));
+    else setProvVilles([]);
+  }, [provProvId]);
+  useEffect(() => {
+    if (actProvId > 0) geoVilles(actProvId).then(setActVilles).catch(() => setActVilles([]));
+    else setActVilles([]);
+  }, [actProvId]);
+
+  /** Libelle "Ville, Province" pour les champs texte legacy. */
+  const libelleGeo = (villes: GeoItem[], vid: number, regions: GeoItem[], pid: number) => {
+    const v = villes.find((x) => x.id === vid);
+    const r = regions.find((x) => x.id === pid);
+    return [v?.nom, r?.nom].filter(Boolean).join(', ');
+  };
 
   // Vérification en direct : le numéro UQ de l'aidant doit correspondre à
   // un compte existant (GET /api/account/{uq}/public → 404 sinon).
@@ -169,8 +257,8 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   };
 
   const submitLieu = () => {
-    if (lieuNaissance.trim().length < 3) {
-      setError('Lieu de naissance trop court (min 3 caracteres)');
+    if (!naissProvId || !naissVilleId) {
+      setError('Choisis ta province et ta ville de naissance');
       return;
     }
     next('pays');
@@ -179,32 +267,190 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   const submitPays = () => next('adresse');
 
   const submitAdresse = () => {
-    if (adresse.trim().length < 5) { setError('Adresse trop courte (min 5 caracteres)'); return; }
+    if (!adrProvId || !adrVilleId) {
+      setError('Choisis ta province et ta ville');
+      return;
+    }
     next('phone');
   };
 
-  const submitPhone = () => {
-    // telephone = chiffres saisis (national). On exige au moins 8 chiffres
-    // et on envoie le E.164 complet au backend.
+  /** E.164 du numero saisi + indicatif du pays choisi. */
+  const e164DuTelephone = (): string => {
     const chiffres = telephone.replace(/\D/g, '');
-    if (chiffres.length < 8 || chiffres.length > 15) {
+    const prefixe = indicatifDe(paysCourant).replace(/\D/g, '');
+    return '+' + (chiffres.startsWith(prefixe) && chiffres.length > prefixe.length + 3
+      ? chiffres
+      : prefixe + chiffres);
+  };
+
+  /** POST JSON via apiFetch — renvoie {ok, data}. */
+  const postJson = async (path: string, body: any) => {
+    const resp = await apiFetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await resp.json().catch(() => ({} as any));
+    return { ok: resp.ok, data };
+  };
+
+  /** Envoie le code OTP : Firebase Phone Auth d'abord (vrai SMS),
+   *  repli sur /api/verify/challenge si Firebase est indisponible. */
+  const envoyerOtp = async () => {
+    const e164 = e164DuTelephone();
+    if (e164.replace(/\D/g, '').length < 8) {
       setError('Numéro invalide (8 à 15 chiffres)');
       return;
     }
-    // Simuler envoi SMS
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
+    setOtpBusy(true);
+    setError('');
+    try {
+      // 1) Firebase Phone Auth — le SMS part vraiment.
+      const fb = await envoyerOtpFirebase(e164);
+      if (fb.ok) {
+        setTelephoneE164(e164);
+        setOtpJeton('');
+        setOtpMode('reel');
+        setOtpMessage('');
+        setSmsCode('');
+        setPreuveTel('');
+        setOtpFirebase(true);
+        next('sms');
+        return;
+      }
+      // 2) Repli backend challenge/confirm.
+      const { ok, data } = await postJson('/api/verify/challenge', {
+        portee: 'telephone',
+        valeur: e164,
+      });
+      if (!ok || data.status !== 'success' || !data.jeton) {
+        setError(data.message || fb.error || 'Envoi du code impossible.');
+        return;
+      }
+      setTelephoneE164(e164);
+      setOtpJeton(data.jeton);
+      setOtpMode(data.mode === 'reel' ? 'reel' : 'reportee');
+      setOtpMessage(data.message || '');
+      setSmsCode('');
+      setPreuveTel('');
+      setOtpFirebase(false);
       next('sms');
-    }, 1000);
+    } catch {
+      setError('Connexion au serveur impossible.');
+    } finally {
+      setOtpBusy(false);
+    }
   };
 
-  const submitSms = () => {
-    if (smsCode !== '123456') {
-      setError('Code incorrect. Utilise 123456 pour tester.');
-      return;
+  const submitPhone = () => { void envoyerOtp(); };
+
+  /** Confirme le code : Firebase → /api/verify/firebase, sinon
+   *  /api/verify/confirm → jeton_verifie dans les deux cas. */
+  const submitSms = async () => {
+    if (smsCode.length !== 6 || otpBusy) return;
+    if (!otpFirebase && !otpJeton) return;
+    setOtpBusy(true);
+    setError('');
+    try {
+      if (otpFirebase) {
+        const r = await confirmerOtpFirebase(smsCode);
+        if (!r.ok || !r.jetonVerifie) {
+          setError(r.error || 'Code incorrect ou expiré.');
+          return;
+        }
+        setPreuveTel(r.jetonVerifie);
+        next('password');
+        return;
+      }
+      const { ok, data } = await postJson('/api/verify/confirm', {
+        jeton: otpJeton,
+        code: smsCode,
+      });
+      if (!ok || data.status !== 'success' || !data.jeton_verifie) {
+        setError(data.message || 'Code incorrect ou expiré.');
+        return;
+      }
+      setPreuveTel(data.jeton_verifie);
+      next('password');
+    } catch {
+      setError('Connexion au serveur impossible.');
+    } finally {
+      setOtpBusy(false);
     }
-    next('password');
+  };
+
+  // ====================
+  // PREUVE HUMAINE (scène) — exigée par /api/account/create
+  // ====================
+  const ouvrirDefi = async () => {
+    setDefiErreur('');
+    setDefiBusy(true);
+    try {
+      const resp = await apiFetch('/api/human/begin?type=scene', { method: 'POST' });
+      const debut = await resp.json().catch(() => ({} as any));
+      if (
+        !resp.ok || debut.status !== 'success' || !debut.jeton ||
+        !debut.objets || debut.objets.length < 3 || debut.cible_idx === undefined
+      ) {
+        setDefiErreur(debut.message || 'Défi indisponible — réessaie.');
+        return;
+      }
+      setDefi({ jeton: debut.jeton, objets: debut.objets, cibleIdx: debut.cible_idx });
+    } catch {
+      setDefiErreur('Connexion au serveur impossible.');
+    } finally {
+      setDefiBusy(false);
+    }
+  };
+
+  const reponseDefi = async (nombre: number) => {
+    if (!defi || defiBusy) return;
+    setDefiBusy(true);
+    setDefiErreur('');
+    try {
+      const { ok, data } = await postJson('/api/human/verify', {
+        jeton: defi.jeton,
+        choix: nombre,
+        interaction: {
+          input_type: 'touch',
+          pointer_samples: 1,
+          path_length: 0,
+          direction_changes: 0,
+          motion_samples: 0,
+          motion_variance: 0,
+        },
+      });
+      if (ok && data.status === 'success' && data.verification_reussie && data.pass) {
+        setPassHumain(data.pass);
+        setDefiOuvert(false);
+        setDefi(null);
+        defiResolve.current?.(data.pass);
+        defiResolve.current = null;
+        return;
+      }
+      setDefiErreur(data.message || 'Mauvais numéro — réessaie.');
+    } catch {
+      setDefiErreur('Connexion au serveur impossible.');
+    } finally {
+      setDefiBusy(false);
+    }
+  };
+
+  const fermerDefi = () => {
+    setDefiOuvert(false);
+    setDefi(null);
+    defiResolve.current?.('');
+    defiResolve.current = null;
+  };
+
+  /** Garantit un pass frais : le serveur l'exige à usage unique. */
+  const assurerPassHumain = async (): Promise<string> => {
+    if (passHumain) return passHumain;
+    return await new Promise<string>((resolve) => {
+      defiResolve.current = resolve;
+      setDefiOuvert(true);
+      void ouvrirDefi();
+    });
   };
 
   const submitPassword = () => {
@@ -219,6 +465,8 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   };
 
   const submitPromo = async () => {
+    if (!consentOk) { setError("Accepte les conditions pour créer ton compte."); return; }
+    if (!naissProvId || !naissVilleId) { setError('Lieu de naissance incomplet.'); return; }
     // L'aidant saisi à l'étape contacts sera lié après création : le backend
     // /api/aidant/ajouter exige le JWT du nouveau compte — on le garde en
     // session pour que l'app puisse reprendre la demande au premier login.
@@ -231,12 +479,17 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     } else {
       try { sessionStorage.removeItem('uq_pending_aidant'); } catch {}
     }
-    // Telephone : chiffres nationaux -> E.164 avec l'indicatif du pays choisi.
-    const telChiffres = telephone.replace(/\D/g, '');
-    const telPref = indicatifPays(pays).replace(/\D/g, '');
-    const telephoneE164 = '+' + (telChiffres.startsWith(telPref) && telChiffres.length > telPref.length + 3
-      ? telChiffres
-      : telPref + telChiffres);
+    // Telephone : E.164 déjà calculé à l'envoi de l'OTP (indicatif du pays).
+    const telE164 = telephoneE164 || e164DuTelephone();
+    // Geo verrouillee : libelles composables pour les champs legacy.
+    const naissLib = libelleGeo(naissVilles, naissVilleId, naissRegions, naissProvId);
+    const adrLib = libelleGeo(adrVilles, adrVilleId, adrRegions, adrProvId);
+    const adresseComplete = [adresseDetail.trim(), adrLib].filter(Boolean).join(', ');
+    const provLib = libelleGeo(provVilles, provVilleId, provRegions, provProvId);
+    const actLib = libelleGeo(actVilles, actVilleId, actRegions, actProvId);
+    const nationalite = pays; // nationalite = pays de residence par defaut
+    const neEtranger = paysNaissance !== nationalite;
+
     // Generer un code promo automatique base sur le prenom si vide
     let finalPromo = promoCode.trim().toUpperCase();
     if (!finalPromo) {
@@ -246,6 +499,16 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
 
     setStep('creating');
     setLoading(true);
+
+    // Preuve humaine : le serveur l'exige a usage unique sur cette route.
+    // On ouvre la scene AVANT l'appel pour ne pas gaspiller une tentative.
+    const pass = await assurerPassHumain();
+    if (!pass) {
+      setLoading(false);
+      setError('Vérification humaine requise pour créer le compte.');
+      setStep('promo');
+      return;
+    }
 
     // Animer la progress bar
     let p = 0;
@@ -263,21 +526,32 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           prenom,
           nom,
           date_naissance: dateNaissance,
-          lieu_naissance: lieuNaissance,
-          pays,
-          adresse,
-          telephone: telephoneE164,
+          lieu_naissance: naissLib || paysNaissance,
+          pays: paysCourant?.code2 || 'CD',
+          adresse: adresseComplete,
+          telephone: telE164,
           password,
+          // ===== GEO V2 (verrouillee — /api/geo/*) =====
+          nationalite,
+          pays_residence: pays,
+          pays_naissance: paysNaissance,
+          ne_etranger: neEtranger,
+          region_naissance_id: naissProvId,
+          ville_naissance_id: naissVilleId,
+          consentement_conditions: consentOk,
           // PROFIL COMPLET
           sexe,
           statut_marital: statutMarital,
-          ville_provenance: villeProvenance,
-          ville_actuelle: villeActuelle,
+          ville_provenance: provLib,
+          ville_actuelle: actLib,
           // Code promo du parrain : uniquement s'il a été saisi par l'utilisateur
           // (le code généré automatiquement n'est PAS un code de parrainage)
           ...(promoCode.trim() ? { code_promo_parrain: promoCode.trim().toUpperCase() } : {}),
           // Contact de récupération : numéro national RDC → E.164 +243.
           ...(recoveryE164 ? { recovery_phone: recoveryE164 } : {}),
+          // Preuve OTP : jeton à usage unique de /api/verify/confirm.
+          ...(preuveTel ? { verification_telephone: preuveTel } : {}),
+          preuve_humaine: pass,
         }),
       });
 
@@ -323,7 +597,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // ====================
 
   const stepNumber = (() => {
-    const order: Step[] = ['welcome', 'prenom', 'nom', 'date', 'pays', 'adresse', 'phone', 'sms', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle', 'contacts'];
+    const order: Step[] = ['welcome', 'prenom', 'nom', 'date', 'lieu', 'pays', 'adresse', 'phone', 'sms', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle', 'contacts', 'promo'];
     const idx = order.indexOf(step);
     return idx >= 0 ? idx + 1 : 0;
   })();
@@ -478,24 +752,45 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             )}
           </div>
         )}
-        {/* ECRAN 4.5 : LIEU DE NAISSANCE */}
+        {/* ECRAN 4.5 : LIEU DE NAISSANCE — pays + province + ville (geo backend) */}
         {step === 'lieu' && (
           <div className="w-full max-w-sm">
             <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Ou es-tu ne ?</h1>
-            <input
-              type="text"
-              value={lieuNaissance}
-              onChange={(e) => setLieuNaissance(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && submitLieu()}
-              placeholder="Kalemie, RDC"
+            <select
+              value={paysNaissance}
+              onChange={(e) => { setPaysNaissance(e.target.value); setNaissProvId(0); setNaissVilleId(0); }}
+              className="zs-field-box mb-2"
+            >
+              {paysList.map(p => (
+                <option key={p.code} value={p.code}>{p.nom}</option>
+              ))}
+            </select>
+            <select
+              value={naissProvId || ''}
+              onChange={(e) => { setNaissProvId(Number(e.target.value)); setNaissVilleId(0); }}
+              className="zs-field-box mb-2"
+            >
+              <option value="">{paysNaissCourant?.region_label_fr || 'Province'}…</option>
+              {naissRegions.map(r => (
+                <option key={r.id} value={r.id}>{r.nom}</option>
+              ))}
+            </select>
+            <select
+              value={naissVilleId || ''}
+              onChange={(e) => setNaissVilleId(Number(e.target.value))}
               className="zs-field-box"
-              autoFocus
-            />
+              disabled={!naissProvId}
+            >
+              <option value="">Ville…</option>
+              {naissVilles.map(v => (
+                <option key={v.id} value={v.id}>{v.nom}</option>
+              ))}
+            </select>
             <p className="text-[#8E8E9A] text-xs mt-2 text-center">
               Comme sur ta carte d'identite ou ton passeport.
             </p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {lieuNaissance.length >= 3 && (
+            {naissProvId > 0 && naissVilleId > 0 && (
               <button onClick={submitLieu} className="zs-btn-primary">
                 CONTINUER
               </button>
@@ -503,20 +798,23 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           </div>
         )}
 
-        {/* ECRAN 5 : PAYS */}
+        {/* ECRAN 5 : PAYS DE RESIDENCE (liste backend /api/geo/countries) */}
         {step === 'pays' && (
           <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>D'ou viens-tu ?</h1>
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Où résides-tu ?</h1>
             <select
               value={pays}
-              onChange={(e) => setPays(e.target.value)}
+              onChange={(e) => { setPays(e.target.value); setAdrProvId(0); setAdrVilleId(0); }}
               className="zs-field-box"
               autoFocus
             >
-              {PAYS_LIST.map(p => (
-                <option key={p.code} value={p.code}>{p.flag} {p.nom} ({p.indicatif})</option>
+              {paysList.map(p => (
+                <option key={p.code} value={p.code}>{p.nom} ({p.phone_prefix})</option>
               ))}
             </select>
+            <p className="text-[#8E8E9A] text-xs mt-2 text-center">
+              Ta nationalité est supposée identique à ton pays de résidence.
+            </p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
             <button onClick={submitPays} className="zs-btn-primary">
               CONTINUER
@@ -524,21 +822,43 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           </div>
         )}
 
-        {/* ECRAN 6 : ADRESSE */}
+        {/* ECRAN 6 : ADRESSE — province + ville (geo backend) + detail libre */}
         {step === 'adresse' && (
           <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Ou habites-tu ?</h1>
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Où habites-tu ?</h1>
+            <select
+              value={adrProvId || ''}
+              onChange={(e) => { setAdrProvId(Number(e.target.value)); setAdrVilleId(0); }}
+              className="zs-field-box mb-2"
+            >
+              <option value="">{paysCourant?.region_label_fr || 'Province'}…</option>
+              {adrRegions.map(r => (
+                <option key={r.id} value={r.id}>{r.nom}</option>
+              ))}
+            </select>
+            <select
+              value={adrVilleId || ''}
+              onChange={(e) => setAdrVilleId(Number(e.target.value))}
+              className="zs-field-box mb-2"
+              disabled={!adrProvId}
+            >
+              <option value="">Ville…</option>
+              {adrVilles.map(v => (
+                <option key={v.id} value={v.id}>{v.nom}</option>
+              ))}
+            </select>
             <input
               type="text"
-              value={adresse}
-              onChange={(e) => setAdresse(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && submitAdresse()}
-              placeholder="12 Avenue Kasa-Vubu, Kalemie"
+              value={adresseDetail}
+              onChange={(e) => setAdresseDetail(e.target.value)}
+              placeholder="Avenue, quartier, repere (optionnel)"
               className="zs-field-box"
-              autoFocus
             />
+            <p className="text-[#8E8E9A] text-xs mt-2 text-center">
+              Province et ville sont verifiees par le serveur — pas de texte libre.
+            </p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {adresse.length >= 5 && (
+            {adrProvId > 0 && adrVilleId > 0 && (
               <button onClick={submitAdresse} className="zs-btn-primary">
                 CONTINUER
               </button>
@@ -552,7 +872,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Sur quel numero peut-on te joindre ?</h1>
             <div className="flex gap-2 mb-1">
               <div className="zs-field-box flex items-center gap-1.5" style={{width:96,flex:'none',justifyContent:'center',fontWeight:800}}>
-                {PAYS_LIST.find(p => p.code === pays)?.flag || '🇨🇩'} {indicatifPays(pays)}
+                {indicatifDe(paysCourant)}
               </div>
               <input
                 type="tel"
@@ -568,35 +888,41 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <p className="text-[#8E8E9A] text-xs mt-2 text-center">Saisis ton numero sans l'indicatif — il est ajoute automatiquement.</p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
             {telephone.replace(/\D/g,'').length >= 8 && (
-              <button onClick={submitPhone} disabled={loading} className="zs-btn-primary">
-                {loading ? 'Envoi SMS...' : 'VERIFIER TELEPHONE'}
+              <button onClick={submitPhone} disabled={otpBusy} className="zs-btn-primary">
+                {otpBusy ? 'Envoi SMS...' : 'RECEVOIR LE CODE PAR SMS'}
               </button>
             )}
           </div>
         )}
 
-        {/* ECRAN 8 : SMS */}
+        {/* ECRAN 8 : SMS — vrai code OTP (/api/verify/challenge + confirm) */}
         {step === 'sms' && (
           <div className="w-full max-w-sm text-center">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Code recu par SMS</h1>
-            <p className="text-[#8E8E9A] text-sm mb-6">Un code a 6 chiffres a ete envoye au {telephone}</p>
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Code reçu par SMS</h1>
+            <p className="text-[#8E8E9A] text-sm mb-2">Un code à 6 chiffres a été envoyé au {telephoneE164 || telephone}</p>
+            {otpMessage && <p className="text-[#8E8E9A] text-[11px] mb-4">{otpMessage}</p>}
+            {otpMode === 'reportee' && (
+              <p className="text-[#FCD535] text-[11px] mb-4">Mode démo : aucun SMS réel n'est parti (fournisseur non configuré).</p>
+            )}
             <input
               type="tel"
               maxLength={6}
               value={smsCode}
               onChange={(e) => setSmsCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              onKeyDown={(e) => e.key === 'Enter' && smsCode.length === 6 && submitSms()}
+              onKeyDown={(e) => e.key === 'Enter' && smsCode.length === 6 && void submitSms()}
               placeholder="• • • • • •"
               className="zs-field-box"
               autoFocus
             />
-            <p className="text-[#FCD535] text-xs mt-3"><Icon name="lightbulb" size={14} tone="warning" /> Pour tester, utilise : 123456</p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
             {smsCode.length === 6 && (
-              <button onClick={submitSms} className="zs-btn-primary">
-                VERIFIER
+              <button onClick={() => void submitSms()} disabled={otpBusy} className="zs-btn-primary">
+                {otpBusy ? 'Vérification...' : 'VÉRIFIER'}
               </button>
             )}
+            <button onClick={() => void envoyerOtp()} disabled={otpBusy} className="w-full mt-3 py-2 text-[#8E8E9A] text-sm">
+              {otpBusy ? 'Envoi...' : 'Renvoyer le code'}
+            </button>
           </div>
         )}
 
@@ -684,20 +1010,32 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           </div>
         )}
 
-        {/* ═══ ECRAN : VILLE PROVENANCE ═══ */}
+        {/* ═══ ECRAN : VILLE PROVENANCE (geo backend) ═══ */}
         {step === 'ville_provenance' && (
           <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>D'ou viens-tu ?</h1>
-            <input
-              type="text"
-              value={villeProvenance}
-              onChange={(e) => setVilleProvenance(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && villeProvenance.length >= 2 && next('ville_actuelle')}
-              placeholder="Kinshasa"
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>D'où viens-tu ?</h1>
+            <select
+              value={provProvId || ''}
+              onChange={(e) => { setProvProvId(Number(e.target.value)); setProvVilleId(0); }}
+              className="zs-field-box mb-2"
+            >
+              <option value="">{paysCourant?.region_label_fr || 'Province'}…</option>
+              {provRegions.map(r => (
+                <option key={r.id} value={r.id}>{r.nom}</option>
+              ))}
+            </select>
+            <select
+              value={provVilleId || ''}
+              onChange={(e) => setProvVilleId(Number(e.target.value))}
               className="zs-field-box"
-              autoFocus
-            />
-            {villeProvenance.length >= 2 && (
+              disabled={!provProvId}
+            >
+              <option value="">Ville…</option>
+              {provVilles.map(v => (
+                <option key={v.id} value={v.id}>{v.nom}</option>
+              ))}
+            </select>
+            {provProvId > 0 && provVilleId > 0 && (
               <button onClick={() => next('ville_actuelle')} className="zs-btn-primary">
                 CONTINUER
               </button>
@@ -705,20 +1043,32 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           </div>
         )}
 
-        {/* ═══ ECRAN : VILLE ACTUELLE ═══ */}
+        {/* ═══ ECRAN : VILLE ACTUELLE (geo backend) ═══ */}
         {step === 'ville_actuelle' && (
           <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Ou vis-tu actuellement ?</h1>
-            <input
-              type="text"
-              value={villeActuelle}
-              onChange={(e) => setVilleActuelle(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && villeActuelle.length >= 2 && next('contacts')}
-              placeholder="Lubumbashi"
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Où vis-tu actuellement ?</h1>
+            <select
+              value={actProvId || ''}
+              onChange={(e) => { setActProvId(Number(e.target.value)); setActVilleId(0); }}
+              className="zs-field-box mb-2"
+            >
+              <option value="">{paysCourant?.region_label_fr || 'Province'}…</option>
+              {actRegions.map(r => (
+                <option key={r.id} value={r.id}>{r.nom}</option>
+              ))}
+            </select>
+            <select
+              value={actVilleId || ''}
+              onChange={(e) => setActVilleId(Number(e.target.value))}
               className="zs-field-box"
-              autoFocus
-            />
-            {villeActuelle.length >= 2 && (
+              disabled={!actProvId}
+            >
+              <option value="">Ville…</option>
+              {actVilles.map(v => (
+                <option key={v.id} value={v.id}>{v.nom}</option>
+              ))}
+            </select>
+            {actProvId > 0 && actVilleId > 0 && (
               <button onClick={() => next('contacts')} className="zs-btn-primary">
                 CONTINUER
               </button>
@@ -805,8 +1155,25 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               placeholder="(optionnel) Code d'un ami"
               className="zs-field-box"
             />
+            <label className="flex items-start gap-2 mt-4 mb-2 cursor-pointer" style={{lineHeight:1.4}}>
+              <input
+                type="checkbox"
+                checked={consentOk}
+                onChange={(e) => setConsentOk(e.target.checked)}
+                className="mt-1"
+              />
+              <span className="text-[#8E8E9A] text-xs">
+                J'accepte les <span className="text-[#EAECEF]">conditions generales</span> et la{' '}
+                <span className="text-[#EAECEF]">politique de confidentialite</span> de UQ.
+              </span>
+            </label>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            <button onClick={submitPromo} className="zs-btn-primary">
+            <button
+              onClick={submitPromo}
+              disabled={!consentOk}
+              className="zs-btn-primary"
+              style={{ opacity: consentOk ? 1 : 0.4 }}
+            >
               CREER MON COMPTE UQ
             </button>
             <button onClick={submitPromo} className="w-full mt-3 py-2 text-[#8E8E9A] text-sm">
@@ -919,6 +1286,29 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           </div>
         </div>
       )}
+
+      {/* PREUVE HUMAINE — scène exigée par /api/account/create */}
+      <Sheet
+        open={defiOuvert}
+        onClose={fermerDefi}
+        title="Vérification humaine"
+        subtitle="Les objets se mélangent : lis le numéro de l'objet cerclé et choisis-le."
+      >
+        {defiBusy && !defi && (
+          <p className="text-[#8E8E9A] text-sm text-center py-8">Préparation du défi…</p>
+        )}
+        {defi && (
+          <HumanScenePuzzle
+            objets={defi.objets}
+            cibleIdx={defi.cibleIdx}
+            desactive={defiBusy}
+            onReponse={(nombre) => void reponseDefi(nombre)}
+          />
+        )}
+        {defiErreur && (
+          <p className="text-[#F6465D] text-sm text-center mt-3">{defiErreur}</p>
+        )}
+      </Sheet>
 
     </div>
   );

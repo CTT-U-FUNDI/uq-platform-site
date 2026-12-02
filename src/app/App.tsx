@@ -18,6 +18,8 @@ import type { MiniSite } from '../v2/lib/site-model';
 import { versApiSite, vitrineDepuisApi } from '../v2/lib/vitrine-pont';
 import { AuthScreen } from './screens/AuthScreen';
 import { CreateAccountScreen } from '../screens/CreateAccountScreen';
+import { ScreenProvider } from '../context/ScreenContext';
+import { useSession } from '../v2/lib/session';
 import './foundation/theme.css';
 import { Icon, type IconName } from '../components/ui/Icon';
 import { KycScreen } from './_hors_v3/screens/KycScreen';
@@ -45,13 +47,73 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'profile', label: 'Profil', icon: 'user' },
 ];
 
+/* Pont auth v2 : les ecrans _hors_v3 gerent la session via useSession ;
+ * des que le serveur valide, on remonte au shell qui redirige vers la sim. */
+function V2AuthGate({
+  creating, onAuthed, onCreate, onBackCreate, onGoLogin,
+}: {
+  creating: boolean;
+  onAuthed: () => void;
+  onCreate: () => void;
+  onBackCreate: () => void;
+  onGoLogin: () => void;
+}) {
+  const session = useSession();
+  useEffect(() => {
+    if (session.authenticated) onAuthed();
+  }, [session.authenticated, onAuthed]);
+  if (!session.ready) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0e0a23' }}>
+        <ZandoMark size={72} zoom={1.1} />
+      </div>
+    );
+  }
+  return creating ? (
+    <ScreenProvider>
+      <CreateAccountScreen onBack={onBackCreate} onSuccess={() => onGoLogin()} />
+    </ScreenProvider>
+  ) : (
+    <ScreenProvider>
+      <AuthScreen onLogin={onAuthed} onCreate={onCreate} />
+    </ScreenProvider>
+  );
+}
+
 export default function App() {
   const [authed, setAuthed] = useState(() => Boolean(localStorage.getItem('uq_token')));
+  /* Déverrouillage appareil : une passkey enregistrée sur CET appareil
+   * (uq_passkey_credential_id en local) verrouille l'app au démarrage —
+   * la biométrie/PIN système sert de clé, pas le KYC. */
+  const [locked, setLocked] = useState(() => {
+    if (!localStorage.getItem('uq_token')) return false;
+    const cred = localStorage.getItem('uq_passkey_credential_id');
+    return Boolean(cred);
+  });
+  const [unlockError, setUnlockError] = useState('');
+  const unlockApp = async () => {
+    setUnlockError('');
+    const { authentifierParPasskey } = await import('../v2/lib/webauthn');
+    const uqNum = localStorage.getItem('uq_number') || '';
+    const r = await authentifierParPasskey(uqNum);
+    if (r.ok && r.token) {
+      localStorage.setItem('uq_token', r.token);
+      setLocked(false);
+    } else {
+      setUnlockError(r.message || 'Déverrouillage impossible.');
+    }
+  };
   const [creatingAccount, setCreatingAccount] = useState(false);
+  /* La sim (UQ FRONTEND vanilla) ouvre le studio mini-site v2 via
+   * /index.html?site=edit — on garde React monté, on ouvre SiteEditor,
+   * et on revient à la sim à la fermeture/enregistrement. */
+  const siteEditRequested = typeof window !== 'undefined'
+    && new URLSearchParams(window.location.search).get('site') === 'edit';
+  const backToSim = () => window.location.replace('sim/index.html');
   const [tab, setTab] = useState<Tab>('home');
   const [itemId, setItemId] = useState<string | null>(null);
   const [soloOpen, setSoloOpen] = useState(false);
-  const [siteEditorOpen, setSiteEditorOpen] = useState(false);
+  const [siteEditorOpen, setSiteEditorOpen] = useState(siteEditRequested);
   const [siteInitial, setSiteInitial] = useState<MiniSite | null>(null);
   const [feedRefresh, setFeedRefresh] = useState(0);
   const zandoTaps = useRef(0);
@@ -86,6 +148,26 @@ export default function App() {
       setTab('chat');
     });
   }, []);
+
+  /* Après auth + déverrouillage biométrique, toute l'app = frontend
+   * simulation (UQ FRONTEND) branché sur l'API réelle. React ne garde
+   * que la porte d'entrée : connexion, création de compte, verrou. */
+  useEffect(() => {
+    if (authed && !locked && !siteEditRequested) {
+      window.location.replace('sim/index.html');
+    }
+  }, [authed, locked, siteEditRequested]);
+
+  /* ?site=edit : charger la boutique existante du compte dans
+   * l'éditeur dès que la session est prête. */
+  useEffect(() => {
+    if (!siteEditRequested || !authed || locked) return;
+    void listShops().then((shops) => {
+      const uq = (localStorage.getItem('uq_number') || localStorage.getItem('uq_pseudo') || '').toUpperCase();
+      const mine = shops.find((s) => s.owner.toUpperCase() === uq);
+      setSiteInitial(mine ? vitrineDepuisApi(mine.site, mine) : null);
+    }).catch(() => setSiteInitial(null));
+  }, [siteEditRequested, authed, locked]);
 
   /* Gestes ZANDO (comme la référence) :
    * 1 clic = actualiser le flux · 2 clics = studio solo · 3 clics = mini-site. */
@@ -132,12 +214,58 @@ export default function App() {
 
   if (!authed) {
     return (
-      <div className="uq-app uq-shell">
-        {creatingAccount ? (
-          <CreateAccountScreen onBack={() => setCreatingAccount(false)} onSuccess={() => setCreatingAccount(false)} />
-        ) : (
-          <AuthScreen onLogin={() => setAuthed(true)} onCreate={() => setCreatingAccount(true)} />
-        )}
+      <SessionProvider>
+        <div className="uq-app uq-shell">
+          <V2AuthGate
+            creating={creatingAccount}
+            onAuthed={() => { setAuthed(true); setLocked(Boolean(localStorage.getItem('uq_passkey_credential_id'))); }}
+            onCreate={() => setCreatingAccount(true)}
+            onBackCreate={() => setCreatingAccount(false)}
+            onGoLogin={() => setCreatingAccount(false)}
+          />
+        </div>
+      </SessionProvider>
+    );
+  }
+
+  /* Écran de verrouillage biométrique (appareil enrôlé). */
+  if (locked) {
+    return (
+      <div className="uq-app uq-shell" style={{ display: 'grid', placeItems: 'center', padding: 28 }}>
+        <div style={{ width: '100%', maxWidth: 340, textAlign: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+            <ZandoMark size={64} zoom={1.1} />
+          </div>
+          <h2 style={{ color: '#fff', fontSize: 20, fontWeight: 800, margin: '0 0 6px' }}>UQ verrouillé</h2>
+          <p style={{ color: 'rgba(255,255,255,.6)', fontSize: 12.5, margin: '0 0 20px' }}>
+            Déverrouille avec la biométrie ou le PIN de cet appareil.
+          </p>
+          {unlockError && <p style={{ color: '#fb7185', fontSize: 12, margin: '0 0 12px' }}>{unlockError}</p>}
+          <button
+            className="zs-btn-primary"
+            style={{ width: '100%', minHeight: 50 }}
+            onClick={unlockApp}
+          >
+            Déverrouiller
+          </button>
+          <button
+            className="zs-btn-secondary"
+            style={{ width: '100%', marginTop: 10 }}
+            onClick={() => { localStorage.removeItem('uq_token'); setAuthed(false); setLocked(false); }}
+          >
+            Se reconnecter
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  /* Redirection vers la sim (UQ FRONTEND) — le useEffect plus haut navigue
+   * vers sim/index.html ; on affiche un loader le temps de la transition. */
+  if (authed) {
+    return (
+      <div className="uq-app uq-shell" style={{ display: 'grid', placeItems: 'center' }}>
+        <ZandoMark size={72} zoom={1.1} />
       </div>
     );
   }
@@ -235,8 +363,10 @@ export default function App() {
           <SiteEditor
             initial={siteInitial}
             shopName="Ma boutique"
-            onClose={() => setSiteEditorOpen(false)}
-            onSave={(site) => { void saveSite(site); }}
+            onClose={() => { setSiteEditorOpen(false); if (siteEditRequested) backToSim(); }}
+            onSave={(site) => {
+              void saveSite(site).then(() => { if (siteEditRequested) backToSim(); });
+            }}
           />
         </div>
       )}
