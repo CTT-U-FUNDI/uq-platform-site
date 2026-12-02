@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UQ APK Store — Télécharger UQZ</title>
+<meta name="description" content="UQ APK Store : téléchargez l'application UQZ officielle signée par UQ — Zando, Wallet BORB, Chat, Studio. Vérifiez la signature release avant installation.">
+<link rel="icon" type="image/svg+xml" href="./assets/uq-logo.svg">
+<link rel="stylesheet" href="./assets/fonts/fonts.css">
+<link rel="stylesheet" href="./site.css">
+<link rel="canonical" href="https://uqplatform.com/apkstore.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="UQZ">
+<meta property="og:title" content="UQ APK Store — Télécharger UQZ">
+<meta property="og:description" content="L'application UQZ officielle, signée par UQ. APK vérifié, signature release publique.">
+<meta property="og:url" content="https://uqplatform.com/apkstore.html">
+<meta name="theme-color" content="#0a0e14">
+<style>
+.fp{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.78rem;color:var(--dim);
+    word-break:break-all;background:rgba(255,255,255,.04);border:1px solid var(--line);
+    border-radius:10px;padding:12px 14px;line-height:1.6}
+.dl-card{max-width:640px;margin:0 auto}
+.store-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-top:18px}
+.note{font-size:.85rem;color:var(--dim);line-height:1.6}
+</style>
+</head>
+<body>
+<header class="hd" id="hd">
+  <a class="logo" href="./index.html"><img src="./assets/uq-logo.jpg" alt="UQZ"> UQZ</a>
+  <nav class="nav"><ul>
+    <li><a href="./index.html">Accueil</a></li>
+    <li><a href="./zando.html">Zando</a></li>
+    <li><a href="./borb.html">Wallet</a></li>
+    <li><a href="./chat.html">Chat &amp; Mail</a></li>
+    <li><a href="./studio.html">Studio</a></li>
+  </ul></nav>
+  <a class="hd-login" href="./login.html">Se connecter</a>
+  <a class="hd-cta" href="./signup.html">Créer un compte</a>
+  <button class="burger" onclick="uqMenu(this)" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <div class="menu"><ul>
+    <li><a href="./index.html">Accueil</a></li>
+    <li><a href="./apkstore.html">APK Store</a></li>
+    <li><a href="./zando.html">Zando</a></li>
+    <li><a href="./borb.html">UQ Wallet</a></li>
+    <li><a href="./auth.html">UQ Auth</a></li>
+    <li><a href="./chat.html">UQ Chat &amp; Mail</a></li>
+    <li><a href="./studio.html">UQ Studio</a></li>
+    <li><a href="./trading.html">UQ Trading</a></li>
+    <li><a href="./signup.html">Créer un compte</a></li>
+    <li><a href="./contact.html">Contact</a></li>
+    <li class="hd-cta" href="./signup.html">Créer un compte</a></li>
+    <li><a href="./login.html">Se connecter</a></li>
+  </ul></div>
+</header>
+<div class="page">
+
+<section class="hero"><div class="hero-card">
+  <div>
+    <span class="kicker">UQ APK Store</span>
+    <h1>Téléchargez <span class="grad">UQZ</span> en toute confiance</h1>
+    <p class="sub">L'application officielle UQ — Zando, Wallet BORB, Chat, Studio et plus — signée par UQ et vérifiable avant installation. Un seul endroit : <b>uqplatform.com</b>.</p>
+    <div class="cta-row">
+      <a class="btn btn-p btn-lg" href="./uqz-latest.apk" download>Télécharger l'APK</a>
+      <a class="btn btn-ghost btn-lg" href="https://play.google.com/store/apps/details?id=com.uq.platform" target="_blank" rel="noopener">Google Play</a>
+      <a class="btn btn-ghost btn-lg" href="#apple" onclick="document.getElementById('apple').scrollIntoView({behavior:'smooth'})">App Store</a>
+    </div>
+  </div>
+</div></section>
+
+<section class="sec">
+  <div class="sec-head"><span class="kicker">Distribution</span><h2>Trois canaux, une seule application</h2></div>
+  <div class="store-row">
+    <div class="card" style="--c:#34d399;min-height:200px">
+      <h3>Google Play <span class="soon">bientôt</span></h3>
+      <p>Publication en cours sur le Play Store. En attendant, l'APK signé ci-dessous est strictement identique.</p>
+      <a href="https://play.google.com/store/apps/details?id=com.uq.platform" target="_blank" rel="noopener">Voir sur le Play Store →</a>
+    </div>
+    <div class="card" style="--c:#a78bfa;min-height:200px" id="apple">
+      <h3>App Store <span class="soon">bientôt</span></h3>
+      <p>La version iOS est en préparation. UQZ arrive sur iPhone avec les mêmes fonctions : wallet, Zando, chat.</p>
+      <a href="#">Être notifié du lancement →</a>
+    </div>
+    <div class="card" style="--c:#5aa2ff;min-height:200px">
+      <h3>APK officiel</h3>
+      <p>Installation directe, sans magasin. C'est le canal utilisé aujourd'hui en RDC et dans toute l'Afrique.</p>
+      <a href="./uqz-latest.apk" download>Télécharger uqz-latest.apk ↓</a>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="sec-head"><span class="kicker">Sécurité</span><h2>Vérifiez la signature avant d'installer</h2></div>
+  <div class="dl-card">
+    <div class="card" style="--c:#f59e0b">
+      <h3>Empreinte SHA-256 de la signature release</h3>
+      <p>Toute APK officielle UQZ porte cette signature. Si l'empreinte diffère, ne l'installez pas.</p>
+      <div class="fp">26:04:8D:66:1B:06:5F:C7:29:B0:94:19:08:BD:C5:66:BF:9F:4E:75:18:0D:BF:2B:9B:3C:BE:26:38:16:19:EF</div>
+      <p class="note" style="margin-top:14px">Vérification sur Android : Paramètres → Applications → UQZ → les informations du package affichent le certificat signataire. Sur ordinateur : <code>keytool -printcert -jarfile uqz-latest.apk</code>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="sec-head"><span class="kicker">Versions</span><h2>Historique des builds</h2></div>
+  <div class="dl-card">
+    <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+      <thead><tr style="text-align:left;color:var(--dim);border-bottom:1px solid var(--line)">
+        <th style="padding:10px 8px">Version</th><th style="padding:10px 8px">Fichier</th><th style="padding:10px 8px">Taille</th><th style="padding:10px 8px"></th>
+      </tr></thead>
+      <tbody>
+        <tr style="border-bottom:1px solid var(--line)">
+          <td style="padding:12px 8px"><b>UQZ 1.1</b> <span class="soon">dernière</span></td>
+          <td style="padding:12px 8px"><code>uqz-latest.apk</code></td>
+          <td style="padding:12px 8px">≈ 7,3 Mo</td>
+          <td style="padding:12px 8px"><a class="btn btn-p" href="./uqz-latest.apk" download style="padding:8px 16px;font-size:.82rem">Télécharger</a></td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="note" style="margin-top:14px">Les APK de test signées avec le certificat de développement portent une empreinte différente — elles ne sont jamais distribuées publiquement.</p>
+  </div>
+</section>
+
+</div>
+<footer>
+  <div class="fcols">
+    <div class="fbrand"><a class="logo" href="./index.html"><img src="./assets/uq-logo.jpg" alt="UQZ"> UQZ</a><p>Ufundi Quotidienne Zando — l'écosystème UQ qui connecte l'Afrique : échanges P2P et services connectés.</p></div>
+    <div class="fcol"><h4>Produits</h4><ul>
+      <li><a href="./zando.html">Zando</a></li>
+      <li><a href="./borb.html">UQ Wallet</a></li>
+      <li><a href="./auth.html">UQ Auth</a></li>
+      <li><a href="./chat.html">UQ Chat &amp; Mail</a></li>
+      <li><a href="./studio.html">UQ Studio</a></li>
+      <li><a href="./trading.html">UQ Trading</a></li>
+    </ul></div>
+    <div class="fcol"><h4>Plateforme</h4><ul>
+      <li><a href="./apkstore.html">APK Store</a></li>
+      <li><a href="./index.html#groupe">Les 4 piliers</a></li>
+      <li><a href="./contact.html">Contact</a></li>
+    </ul></div>
+    <div class="fcol"><h4>Légal</h4><ul>
+      <li><a href="./souverainete.html">Souveraineté</a></li>
+      <li><a href="./juridique.html">Mentions légales</a></li>
+      <li><a href="./cgu.html">CGU</a></li>
+      <li><a href="./confidentialite.html">Confidentialité</a></li>
+    </ul></div>
+  </div>
+  <div class="fbot"><span>© 2026 UQZ — Tous droits réservés.</span><span>Ufundi · Quotidienne · Zando</span></div>
+</footer>
+<script>
+const hd=document.getElementById('hd');let _sy=0;
+addEventListener('scroll',()=>{hd.classList.toggle('sc',scrollY>40);hd.classList.toggle('hide',scrollY>_sy&&scrollY>120);_sy=scrollY},{passive:true});
+function uqMenu(b){const m=document.querySelector('.menu');if(m){m.classList.toggle('on');b.setAttribute('aria-expanded',m.classList.contains('on'))}}
+</script>
+</body>
+</html>
