@@ -1,0 +1,85 @@
+# ============================================================
+# UQZ — Build APK release signée automatiquement
+# Déclenché : push sur main ou manuellement (Actions → Run workflow)
+#
+# Secrets requis (Settings → Secrets and variables → Actions) :
+#   UQZ_KEYSTORE_B64   → base64 du fichier uqz-release.p12
+#                        (encoder : base64 -w0 uqz-release.p12)
+#   UQZ_STORE_PASSWORD → mot de passe du keystore (release-password.txt)
+#   UQZ_KEY_ALIAS      → uqz-release
+#   UQZ_SITE_TOKEN     → (optionnel) PAT GitHub pour publier
+#                        l'APK sur uqplatform.com automatiquement
+# ============================================================
+name: Release APK signée
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Restaurer le keystore release
+        run: |
+          mkdir -p "$HOME/UQZ-signing"
+          echo "${{ secrets.UQZ_KEYSTORE_B64 }}" | base64 -d > "$HOME/UQZ-signing/uqz-release.p12"
+          printf '%s' "${{ secrets.UQZ_STORE_PASSWORD }}" > "$HOME/UQZ-signing/release-password.txt"
+          chmod 600 "$HOME/UQZ-signing/"*
+
+      - name: Build web + sync Capacitor
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+
+      - name: Build APK release signée
+        working-directory: android
+        # build.gradle lit ~/UQZ-signing/ par défaut — HOME du runner
+        # pointe déjà vers le dossier restauré à l'étape précédente.
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Vérifier la signature
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/"*"/apksigner" verify --print-certs "$APK" | grep -i "SHA-256"
+
+      - name: Publier l'APK (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: uqz-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+
+      - name: Déployer sur uqplatform.com (optionnel)
+        if: ${{ secrets.UQZ_SITE_TOKEN != '' }}
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          VER=$(grep -oP 'versionName "\K[^"]+' android/app/build.gradle)
+          git clone --depth 1 --branch gh-pages \
+            "https://x-access-token:${{ secrets.UQZ_SITE_TOKEN }}@github.com/CTT-U-FUNDI/uq-platform-site.git" site-deploy
+          cp "$APK" "site-deploy/uqz-v${VER}.apk"
+          cp "$APK" site-deploy/uqz-latest.apk
+          cd site-deploy
+          git config user.name "UQZ-Bot"
+          git config user.email "bot@uqplatform.com"
+          git add uqz-v${VER}.apk uqz-latest.apk
+          git commit -m "apk v${VER} — build auto $(date -u +%Y-%m-%d)" || echo "rien à commiter"
+          git push
+          echo "APK v${VER} publiée sur uqplatform.com"
