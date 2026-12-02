@@ -1,0 +1,710 @@
+import { state, save, pinOk, unlockVault, lockVault, vaultOpen, fmtUsd, fmtFc, RATE, setRate } from '../core/store.js';
+import { meData, loadMe } from '../core/remote.js';
+import {
+  borbBalance, accountWallets, walletCurrencies, walletTransfers,
+  borbTransactions, borbSend, pinVerify, pinStatus, ratesLiveCached, rateValue, cachedRate, hasSession,
+  borbNodeSolde, borbNodeTaux, borbNodeCompte, walletsConvert,
+  vaultStatus, vaultSplit, vaultCombine
+} from '../core/api.js';
+import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js';
+import { go, back } from '../core/router.js';
+import { toast, sheet } from '../ui/kit.js';
+import { copyNatif } from '../core/native.js';
+
+/* ---------------- Coffre réel ----------------
+ * Toutes les données viennent du backend :
+ *  - solde BORB      → GET /api/borb/balance/{uq}
+ *  - wallets multi   → GET /api/account/wallets/{uq}
+ *  - devises détenues→ GET /api/account/wallets/currencies/{uq}
+ *  - historique      → GET /api/account/wallets/transfers/{uq}
+ *                      + GET /api/borb/transactions/{uq}
+ *  - envoi fiat      → POST /api/borb/send (le backend convertit en BORB)
+ *  - PIN             → POST /api/account/pin/verify
+ * Le BORB n'est JAMAIS transferable directement (règle backend). */
+
+const W = {
+  borb: null,        // {balance:{borb_total,display,frozen_points}, units:[]}
+  wallets: null,     // {wallets:[…], total_borb, borb_available, …}
+  currencies: [],    // [{code,balance}]
+  transfers: [],     // [{id,type,counterparty,currency,amount,fee,memo,timestamp}]
+  borbTx: [],        // transactions BORB brutes
+  rates: null,       // {rates:{USD,CDF,…}, borb_usd}
+  vault: null,       // {configured,k,n,…} — coffre Shamir 3/5
+  nodeSolde: null,   // {solde_borb, solde_femto, bande} — LE ledger réel
+  nodeTaux: null,    // {taux_usd} — prix BORB côté nœud
+  loading: false,
+  err: ''
+};
+
+/* Devise d'affichage — USD par défaut, bascule USD⇄CDF persistée
+ * (comme le wallet BORB en ligne : borb_devise). */
+function devise() {
+  return localStorage.getItem('uq_devise') === 'CDF' ? 'CDF' : 'USD';
+}
+function toggleDevise() {
+  localStorage.setItem('uq_devise', devise() === 'USD' ? 'CDF' : 'USD');
+}
+
+function myUq() {
+  return (localStorage.getItem('uq_number') || '').trim();
+}
+
+export async function loadWallet(force = false) {
+  const uq = myUq();
+  if (!uq || !hasSession() || (W.borb && !force)) return W;
+  if (W.loading) return W;
+  W.loading = true;
+  W.err = '';
+  const [b, w, c, t, tx, rt, ns, nt, vs] = await Promise.allSettled([
+    borbBalance(uq), accountWallets(uq), walletCurrencies(uq),
+    walletTransfers(uq), borbTransactions(uq), ratesLiveCached(),
+    borbNodeSolde(uq), borbNodeTaux(), vaultStatus(uq)
+  ]);
+  if (b.status === 'fulfilled' && b.value) W.borb = b.value;
+  if (w.status === 'fulfilled' && w.value) W.wallets = w.value;
+  if (c.status === 'fulfilled' && c.value) W.currencies = c.value.currencies || [];
+  if (t.status === 'fulfilled' && t.value) W.transfers = t.value.transfers || [];
+  if (rt.status === 'fulfilled' && rt.value) {
+    W.rates = rt.value;
+    const cdf = rateValue(rt.value.rates && rt.value.rates.CDF);
+    if (cdf) setRate(cdf);
+  }
+  if (ns.status === 'fulfilled' && ns.value) W.nodeSolde = ns.value;
+  if (nt.status === 'fulfilled' && nt.value) W.nodeTaux = nt.value;
+  if (vs.status === 'fulfilled' && vs.value) W.vault = vs.value;
+  if (tx.status === 'fulfilled' && tx.value) {
+    W.borbTx = Array.isArray(tx.value) ? tx.value : (tx.value.transactions || tx.value.items || []);
+  }
+  const failed = [b, w, c, t, tx, rt, ns, nt].filter((r) => r.status === 'rejected').length;
+  if (failed === 5) W.err = 'Serveur injoignable';
+  W.loading = false;
+  return W;
+}
+
+function fmtDate(ts) {
+  const d = new Date(Number(ts) * (Number(ts) < 1e12 ? 1000 : 1));
+  return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
+}
+
+function borbTotal() {
+  /* LE ledger officiel est le nœud BORB (/solde/{uq}) — le même que le
+   * wallet en ligne. La base plateforme n'est qu'un miroir qui diverge. */
+  if (W.nodeSolde && Number.isFinite(Number(W.nodeSolde.solde_borb))) {
+    return Number(W.nodeSolde.solde_borb);
+  }
+  return (W.borb && W.borb.balance && Number(W.borb.balance.borb_total)) || 0;
+}
+
+function borbDisplay() {
+  return (W.borb && W.borb.balance && W.borb.balance.display) || borbTotal().toFixed(2) + ' BORB';
+}
+
+/* ---------------- verrou PIN réel ---------------- */
+function lockScreen() {
+  return (
+    '<div class="lockwrap">' +
+      '<div class="lockico">' + icon('lock') + '</div>' +
+      '<div style="text-align:center">' +
+        '<h1 style="font-size:19px">Coffre UQ</h1>' +
+        '<p class="small" style="margin:6px 0 0">Entre ton code PIN du compte (4 à 6 chiffres).</p>' +
+      '</div>' +
+      '<div class="pindots" id="dots">' +
+        Array.from({ length: 6 }, () => '<span class="pindot"></span>').join('') +
+      '</div>' +
+      '<div class="keypad" id="keys">' +
+        [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => '<button class="key" data-k="' + n + '">' + n + '</button>').join('') +
+        '<button class="key" data-k="del" aria-label="Effacer">⌫</button>' +
+        '<button class="key" data-k="0">0</button>' +
+        '<button class="key" data-k="bio" aria-label="Biométrie" style="font-size:17px">☝🏽</button>' +
+      '</div>' +
+      '<p class="tiny" style="opacity:.6;margin-top:10px">PIN configuré à la création du compte.</p>' +
+    '</div>'
+  );
+}
+
+/* ---------------- coffre ---------------- */
+function fmtFiat(n, d = 2) {
+  return Number(n || 0).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+function fmtCompact(n) {
+  const v = Number(n || 0);
+  if (v >= 1e6) return (v / 1e6).toFixed(1).replace('.0', '') + 'M';
+  if (v >= 1e3) return (v / 1e3).toFixed(1).replace('.0', '') + 'k';
+  return v.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+}
+
+/* Solde principal = portefeuilles FIAT uniquement (USD/CDF détenus).
+ * Le BORB n'entre JAMAIS dans ce chiffre : il vit dans le petit badge
+ * du haut (réserve/actif P2P) et ne ressort qu'en passant par le
+ * carnet d'ordres ou une conversion explicite. Sans fiat → 0,00 $. */
+function soldeDisplay() {
+  const borb = borbTotal();
+  /* rates.CDF peut être {taux:…} (backend live) ou un nombre — rateValue
+   * normalise ; cachedRate('CDF') = dernier taux connu si W.rates absent. */
+  const cdfRate = (W.rates && W.rates.rates ? rateValue(W.rates.rates.CDF) : 0) || cachedRate('CDF');
+  const held = { USD: 0, CDF: 0 };
+  W.currencies.forEach((c) => {
+    const code = String(c.code || c.currency || '').toUpperCase();
+    if (code === 'USD' || code === 'CDF') held[code] += Number(c.balance) || 0;
+  });
+  const fiatUsd = held.USD + (cdfRate > 0 ? held.CDF / cdfRate : 0);
+  const d = devise();
+  const affiche = d === 'USD' ? fiatUsd : (cdfRate > 0 ? fiatUsd * cdfRate : null);
+  return {
+    borb, cdfRate, totalUsd: fiatUsd,
+    affiche, devise: d,
+    conversion: cdfRate > 0
+      ? (d === 'USD' ? '≈ ' + fmtFiat(fiatUsd * cdfRate, 0) + ' CDF' : '≈ ' + fmtFiat(fiatUsd, 2) + ' USD')
+      : ''
+  };
+}
+
+function walletScreen() {
+  const borb = borbTotal();
+  const frozen = (W.borb && W.borb.balance && W.borb.balance.frozen_points) || 0;
+  const units = (W.borb && W.borb.units) || [];
+  const subUnits = units.filter((u) => u.unit !== 'BORB').slice(0, 3);
+  const sd = soldeDisplay();
+
+  const curRows = W.currencies.length
+    ? W.currencies.map((c) =>
+        '<div class="li"><span class="ico" style="background:rgba(255,255,255,.07)"><b style="font-size:10.5px">' + esc(c.code) + '</b></span>' +
+        '<span class="txt"><b>' + esc(c.code) + '</b><span>détenu après conversion</span></span>' +
+        '<span class="val" style="color:var(--txt);font-size:13px">' + Number(c.balance).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + '</span></div>').join('')
+    : '<div class="empty" style="padding:14px">Aucune devise fiat — le BORB s’échange en USD/CDF via le P2P.</div>';
+
+  const historyRows = W.transfers.length
+    ? W.transfers.map((h) => {
+        const sens = h.type === 'send' ? '-' : '+';
+        return '<div class="li"><span class="ico" style="background:rgba(255,255,255,.06);color:var(--muted)">' + icon('p2p') + '</span>' +
+          '<span class="txt"><b>' + esc(h.memo || (h.type === 'send' ? 'Envoi' : 'Réception')) + '</b><span>' +
+          esc(h.counterparty || '') + (h.timestamp ? ' · ' + fmtDate(h.timestamp) : '') + '</span></span>' +
+          '<span class="val" style="color:' + (h.type === 'send' ? 'var(--txt)' : '#7ee2a1') + '">' +
+          sens + ' ' + Number(h.amount).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' ' + esc(h.currency || '') + '</span></div>';
+      }).join('')
+    : (W.borbTx.length
+      ? W.borbTx.slice(0, 20).map((h) => {
+          const montant = h.amount != null ? h.amount : (h.points != null ? h.points / 100 : 0);
+          const sens = (h.tx_type === 'send' || h.type === 'send' || h.direction === 'out') ? '-' : '+';
+          return '<div class="li"><span class="ico" style="background:rgba(255,255,255,.06);color:var(--muted)">' + icon('p2p') + '</span>' +
+            '<span class="txt"><b>' + esc(h.memo || h.tx_type || 'Opération BORB') + '</b><span>' +
+            esc(h.counterparty || h.from || h.to || '') + (h.created_at ? ' · ' + fmtDate(h.created_at) : '') + '</span></span>' +
+            '<span class="val" style="color:' + (sens === '-' ? 'var(--txt)' : '#7ee2a1') + '">' +
+            sens + ' ' + Number(montant).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' BORB</span></div>';
+        }).join('')
+      : '<div class="empty" style="padding:14px">Aucune opération pour le moment.</div>');
+
+  return (
+    '<div class="screen">' +
+      '<div class="shead">' +
+        '<button class="iconbtn" data-back aria-label="Retour">' + icon('back') + '</button>' +
+        '<h1>Coffre</h1>' +
+        '<button class="iconbtn" data-lock aria-label="Verrouiller">' + icon('lock') + '</button>' +
+      '</div>' +
+
+      '<div class="balcard">' +
+        /* Rangée haute : badge BORB (réserve/sécurité, petit) + devise —
+         * comme le wallet BORB en ligne. */
+        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">' +
+          '<span class="mm-sec-score" style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:4px 9px;border-radius:999px;background:rgba(126,226,161,.12);color:#9fe8bd;border:1px solid rgba(126,226,161,.25)">' +
+            icon('shield') + '<b>' + fmtCompact(borb) + '</b><span>BORB</span></span>' +
+          '<span style="flex:1"></span>' +
+          '<button class="btn sm ghost" data-devise aria-label="Changer de devise" style="font-size:11px;padding:4px 10px">' + sd.devise + ' ⇄</button>' +
+        '</div>' +
+        '<div class="lbl">Solde fiat</div>' +
+        '<div class="balance" style="font-size:34px">' +
+          (sd.affiche != null ? fmtFiat(sd.affiche) + '<small>' + sd.devise + '</small>' : '—<small>' + sd.devise + '</small>') + '</div>' +
+        '<div class="eq">' + esc(sd.conversion || 'Taux indisponible') + (frozen ? ' · ' + (frozen / 100).toFixed(2) + ' BORB gelés' : '') + '</div>' +
+        '<div class="row">' +
+          '<button class="btn ghost sm" data-act="send">' + icon('send') + 'Envoyer</button>' +
+          '<button class="btn ghost sm" data-act="receive">' + icon('plus') + 'Recevoir</button>' +
+          '<button class="btn ghost sm" data-trading>Trading</button>' +
+        '</div>' +
+      '</div>' +
+
+      (subUnits.length ?
+        '<div class="card tight" style="margin-bottom:12px">' +
+          '<div style="padding:12px 14px 6px"><b style="font-size:12.5px">Unités BORB</b></div>' +
+          subUnits.map((u) =>
+            '<div class="li"><span class="ico" style="background:rgba(255,255,255,.07)"><b style="font-size:10px">' + esc(u.unit) + '</b></span>' +
+            '<span class="txt"><b>' + esc(u.name || u.unit) + '</b><span>' + esc(u.description || '') + '</span></span>' +
+            '<span class="val" style="color:var(--txt);font-size:12px">' + Number(u.value).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + '</span></div>').join('') +
+        '</div>' : '') +
+
+      '<div class="card tight" style="margin-bottom:12px">' +
+        '<div style="padding:12px 14px 6px;display:flex;align-items:center"><b style="font-size:12.5px">Mes devises</b>' +
+        '<span class="tiny" style="margin-left:auto">' + W.currencies.length + ' devise(s)</span></div>' +
+        curRows +
+        '<button class="li" data-alloc><span class="ico">' + icon('refresh') + '</span>' +
+          '<span class="txt"><b>Allouer / convertir</b><span>BORB → USD · CDF · EUR (persisté)</span></span>' +
+          '<span class="go">Ouvrir</span></button>' +
+      '</div>' +
+
+      /* Coffre distribué Shamir 3/5 — la clé de récupération est découpée
+       * sur GitHub + Firestore + Render + 2 codes perso. */
+      '<div class="card tight" style="margin-bottom:12px">' +
+        '<button class="li" data-vault style="width:100%;text-align:left">' +
+          '<span class="ico" style="background:rgba(126,226,161,.12);color:#9fe8bd">' + icon('shield') + '</span>' +
+          '<span class="txt"><b>Coffre distribué</b><span>' +
+            (W.vault && W.vault.configured
+              ? 'Shamir ' + W.vault.k + '/' + W.vault.n + ' — actif · GitHub + Firestore + cloud'
+              : 'Shamir 3/5 — pas encore activé') + '</span></span>' +
+          '<span class="go">' + (W.vault && W.vault.configured ? 'Gérer' : 'Activer') + '</span>' +
+        '</button>' +
+      '</div>' +
+
+      '<div class="card tight">' +
+        '<div style="padding:12px 14px 6px;display:flex;align-items:center"><b style="font-size:12.5px">Historique</b>' +
+        '<span class="tiny" style="margin-left:auto">' + (W.transfers.length + W.borbTx.length) + ' opération(s)</span></div>' +
+        historyRows +
+      '</div>' +
+
+      '<p class="tiny" style="padding:0 18px 20px">Le solde principal = tes devises fiat. Le BORB vit dans le badge du haut : pour le céder, passe par le carnet d’ordres UQ Trading (vente escrow) ou convertis-le explicitement en USD/CDF/EUR.</p>' +
+    '</div>'
+  );
+}
+
+/* Deep link paiement — appelé par app.js sur appUrlOpen.
+ * Accepte uqz://pay?… et https://api.uqplatform.com/pay?…
+ * Ouvre le wallet puis la feuille Envoyer pré-remplie. */
+export function handlePayDeepLink(rawUrl) {
+  let u;
+  try { u = new URL(rawUrl); } catch { return false; }
+  const isPay = (u.protocol === 'uqz:' || u.protocol === 'uq:')
+    ? (u.hostname === 'pay' || u.pathname.indexOf('pay') === 0 || !u.hostname)
+    : (u.hostname === 'api.uqplatform.com' && u.pathname.indexOf('/pay') === 0);
+  if (!isPay) return false;
+  const p = u.searchParams;
+  const to = p.get('to') || '';
+  const amount = p.get('amount') || '';
+  const cur = p.get('cur') || '';
+  const key = p.get('key') || '';
+  /* La clé publique sert d'adresse de secours si le pseudo est inconnu. */
+  const dest = to || (key ? 'Clé: ' + key.slice(0, 16) + '…' : '');
+  location.hash = '/wallet';
+  setTimeout(() => openSend({ to: dest, amount, cur }), 350);
+  return true;
+}
+
+export function render() {
+  return vaultOpen() ? walletScreen() : lockScreen();
+}
+
+export function mount(root) {
+  loadMe().then(() => window.__uqRender?.());
+  loadWallet().then(() => window.__uqRender?.());
+  if (!vaultOpen()) return mountLock(root);
+
+  qs('[data-back]', root)?.addEventListener('click', () => back());
+  qs('[data-lock]', root)?.addEventListener('click', () => { lockVault(); toast('Coffre verrouillé'); window.__uqRender?.(); });
+  qs('[data-trading]', root)?.addEventListener('click', () => go('/b/trading?tab=p2p'));
+  qs('[data-alloc]', root)?.addEventListener('click', () => openAllocate());
+  qs('[data-vault]', root)?.addEventListener('click', () => openVault());
+  qs('[data-devise]', root)?.addEventListener('click', () => {
+    toggleDevise();
+    window.__uqRender?.();
+  });
+
+  on(root, '[data-act]', 'click', (el) => {
+    const a = el.dataset.act;
+    if (a === 'send') openSend();
+    if (a === 'receive') openReceive();
+  });
+}
+
+/* PIN réel : POST /api/account/pin/verify {uq_number, pin}.
+ * Si aucun PIN n'est configuré côté compte, on autorise l'accès. */
+function mountLock(root) {
+  let code = '';
+  const dots = () => qs('#dots', root).querySelectorAll('.pindot');
+  const paint = () => dots().forEach((d, i) => d.classList.toggle('on', i < code.length));
+
+  const submit = async () => {
+    if (code.length < 4) return;
+    const uq = myUq();
+    try {
+      const r = await pinVerify(uq, code);
+      const d = r || {};
+      /* pin_source='login' → le backend a vérifié le code de connexion :
+       * pin_configured=false mais valid fait foi. Sans aucun PIN côté
+       * compte, le backend renvoie juste pin_configured=false → accès. */
+      if (d.valid === true || (d.pin_configured === false && d.pin_source !== 'login')) {
+        unlockVault();
+        toast(d.pin_configured === false ? 'Aucun PIN configuré — accès autorisé' : 'Bienvenue dans ton coffre');
+        loadWallet(true).then(() => window.__uqRender?.());
+        window.__uqRender?.();
+        return;
+      }
+      toast(d.message || 'Code PIN incorrect');
+    } catch (err) {
+      toast(err && err.message ? err.message : 'Vérification impossible');
+    }
+    code = '';
+    paint();
+    const w = qs('.lockwrap', root);
+    if (w) { w.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(7px)' }, { transform: 'translateX(0)' }], { duration: 240 }); }
+  };
+
+  qs('#keys', root)?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-k]');
+    if (!b) return;
+    const k = b.dataset.k;
+    if (k === 'del') { code = code.slice(0, -1); paint(); return; }
+    if (k === 'bio') { toast('Biométrie : verrouille d’abord avec ton PIN'); return; }
+    if (!/^\d$/.test(k) || code.length >= 6) return;
+    code += k;
+    paint();
+    clearTimeout(submit._t);
+    submit._t = setTimeout(() => { void submit(); }, code.length >= 4 ? 900 : 0);
+  });
+}
+
+/* ---------------- feuilles réelles ---------------- */
+function copyText(txt, label) {
+  copyNatif(txt).then((ok) => toast(ok ? (label || 'Identifiant') + ' copié' : 'Copie impossible'));
+}
+
+function openSend(prefill) {
+  prefill = prefill || {};
+  const m = sheet({
+    title: 'Envoyer',
+    lead: 'Le BORB ne s’envoie jamais directement : il passe par le carnet d’ordres (vente contre fiat).',
+    body:
+      '<div class="fld"><label>Ce que j’envoie</label><select class="inp" id="asset">' +
+        '<option value="fiat">Devise fiat (USD · CDF · EUR)</option>' +
+        '<option value="borb">BORB — via le carnet d’ordres</option></select></div>' +
+      '<div id="fiatfields">' +
+      '<div class="fld"><label>Destinataire (pseudo uq@… ou UQ-…)</label><input class="inp" id="to" placeholder="uq@marie" value="' + esc(prefill.to || '') + '"/></div>' +
+      '<div class="row2">' +
+        '<div class="fld"><label>Devise</label><select class="inp" id="cur">' +
+          ['USD', 'CDF', 'EUR'].map((c) => '<option' + (prefill.cur === c ? ' selected' : '') + '>' + c + '</option>').join('') + '</select></div>' +
+        '<div class="fld"><label>Montant</label><input class="inp" id="amt" inputmode="decimal" placeholder="20" value="' + esc(prefill.amount || '') + '"/></div>' +
+      '</div></div>' +
+      '<p class="tiny" style="margin:0 0 4px">Solde BORB : <b>' + fmtCompact(borbTotal()) + '</b> · Solde fiat : <b>' + (soldeDisplay().affiche != null ? fmtFiat(soldeDisplay().affiche) + ' ' + soldeDisplay().devise : '—') + '</b></p>',
+    actions: '<button class="btn" style="width:100%" data-go>Envoyer</button>'
+  });
+  const asset = m.card.querySelector('#asset');
+  const fiatFields = m.card.querySelector('#fiatfields');
+  asset.addEventListener('change', () => { fiatFields.style.display = asset.value === 'borb' ? 'none' : ''; });
+  m.card.querySelector('[data-go]').addEventListener('click', async () => {
+    /* BORB → carnet d'ordres : le seul chemin autorisé pour céder du
+     * BORB (vente escrow contre fiat). On y conduit directement. */
+    if (asset.value === 'borb') {
+      m.close();
+      toast('Le BORB s’échange via le carnet d’ordres');
+      go('/b/trading?tab=p2p&side=sell');
+      return;
+    }
+    const to = m.card.querySelector('#to').value.trim();
+    const cur = m.card.querySelector('#cur').value;
+    const amt = Number(m.card.querySelector('#amt').value);
+    if (!to) { toast('Destinataire requis'); return; }
+    if (!(amt > 0)) { toast('Montant invalide'); return; }
+    const btn = m.card.querySelector('[data-go]');
+    btn.disabled = true;
+    try {
+      const r = await borbSend({
+        sender: myUq(),
+        recipient: to,
+        currency: cur,
+        amount_currency: amt,
+        amount_points: 0,
+        fee_points: 0,
+        memo: ''
+      });
+      if (r && r.status === 'success') {
+        m.close();
+        toast('Envoyé · ' + amt.toLocaleString('fr-FR') + ' ' + cur);
+        loadWallet(true).then(() => window.__uqRender?.());
+      } else {
+        btn.disabled = false;
+        toast((r && r.message) || 'Envoi refusé');
+      }
+    } catch (err) {
+      btn.disabled = false;
+      toast(err && err.message ? err.message : 'Envoi impossible');
+    }
+  });
+}
+
+/* Lib QR servie par le nœud BORB (même source que le wallet en ligne). */
+let qrLibPromise = null;
+function loadQrLib() {
+  if (window.qrcode) return Promise.resolve(true);
+  if (!qrLibPromise) qrLibPromise = new Promise((res) => {
+    const s = document.createElement('script');
+    s.src = 'https://uq-borb-node.onrender.com/vendor/qrcode.min.js';
+    s.onload = () => res(!!window.qrcode);
+    s.onerror = () => res(false);
+    document.head.appendChild(s);
+  });
+  return qrLibPromise;
+}
+function qrDataUrl(text) {
+  try {
+    const qr = window.qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    return qr.createDataURL(6, 8);
+  } catch { return ''; }
+}
+
+/* Allocation BORB → devise fiat (et retour) : POST /api/account/wallets/convert.
+ * Le backend débite les points BORB, crédite multi_wallets (persisté dans
+ * uq_index.db) et déduit les frais plateforme. Le PIN du compte est exigé.
+ * Une fois en USD/CDF/EUR, la valeur ne peut revenir en BORB qu'en repassant
+ * par une conversion explicite — elle n'entre jamais dans le carnet d'ordres. */
+function openAllocate() {
+  const uq = myUq();
+  const det = {};
+  W.currencies.forEach((c) => { det[c.code] = Number(c.balance) || 0; });
+  const m = sheet({
+    title: 'Allouer / convertir',
+    lead: 'Déplace de la valeur entre le BORB et tes portefeuilles fiat. Persisté sur ton compte.',
+    body:
+      '<div class="fld"><label>Sens</label><select class="inp" id="dir">' +
+        '<option value="tofiat">BORB → devise fiat</option>' +
+        '<option value="toborb">Devise fiat → BORB</option></select></div>' +
+      '<div class="fld"><label>Devise</label><select class="inp" id="cur">' +
+        ['USD', 'CDF', 'EUR'].map((c) => '<option>' + c + '</option>').join('') + '</select></div>' +
+      '<div class="fld"><label>Montant</label><input class="inp" id="amt" inputmode="decimal" placeholder="0,00"/></div>' +
+      '<div class="fld"><label>Code PIN du compte</label><input class="inp" id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/></div>' +
+      '<p class="tiny" id="pinhint" style="margin:0">Vérification du code configuré…</p>' +
+      '<p class="tiny" id="preview" style="margin:0">Solde BORB : ' + borbDisplay() + '</p>',
+    actions: '<button class="btn" style="width:100%" data-go>Convertir</button>'
+  });
+  /* Lit l'état réel du PIN : coffre dédié configuré → code coffre ;
+   * sinon le PIN de connexion sert de code compte (repli backend). */
+  pinStatus(uq).then((d) => {
+    const hint = m.card.querySelector('#pinhint');
+    if (!hint) return;
+    const coffre = !!(d && d.pin_configured);
+    hint.textContent = coffre
+      ? 'Code PIN du coffre (configuré dans Réglages)'
+      : 'Code PIN de connexion — configure le code du coffre dans Réglages pour plus de sécurité';
+  }).catch(() => {});
+  const dirEl = m.card.querySelector('#dir');
+  const curEl = m.card.querySelector('#cur');
+  const amtEl = m.card.querySelector('#amt');
+  const pinEl = m.card.querySelector('#pin');
+  const prev = m.card.querySelector('#preview');
+  const paint = () => {
+    const d = dirEl.value === 'toborb' ? 'fiat → BORB' : 'BORB → fiat';
+    const detTxt = det[curEl.value] ? ' · détenu : ' + det[curEl.value].toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' ' + curEl.value : '';
+    prev.textContent = d + ' · ' + curEl.value + detTxt + ' · BORB : ' + borbDisplay();
+  };
+  dirEl.addEventListener('change', paint);
+  curEl.addEventListener('change', paint);
+  m.card.querySelector('[data-go]').addEventListener('click', async () => {
+    const amt = Number(String(amtEl.value).replace(',', '.'));
+    const pin = pinEl.value.trim();
+    if (!(amt > 0)) { toast('Montant invalide'); return; }
+    if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); return; }
+    const toFiat = dirEl.value === 'tofiat';
+    const from = toFiat ? 'BORB' : curEl.value;
+    const to = toFiat ? curEl.value : 'BORB';
+    const btn = m.card.querySelector('[data-go]');
+    btn.disabled = true;
+    try {
+      const r = await walletsConvert({ uq_number: uq, from, to, amount: amt, pin });
+      if (r && r.status === 'success') {
+        m.close();
+        toast(toFiat ? amt.toLocaleString('fr-FR') + ' BORB → ' + to : amt.toLocaleString('fr-FR') + ' ' + from + ' → BORB');
+        loadWallet(true).then(() => window.__uqRender?.());
+      } else {
+        btn.disabled = false;
+        toast((r && r.message) || 'Conversion refusée');
+      }
+    } catch (err) {
+      btn.disabled = false;
+      toast(err && err.message ? err.message : 'Conversion impossible');
+    }
+  });
+}
+
+/* ---------- Coffre distribué Shamir 3/5 ----------
+ * La clé de récupération est découpée : 3 parts cloud (GitHub,
+ * Firestore, base Render) + 2 codes personnels. Aucun cloud seul
+ * ne peut reconstruire — il faut ≥3 parts. */
+function openVault() {
+  const uq = myUq();
+  const configured = !!(W.vault && W.vault.configured);
+
+  if (!configured) {
+    const m = sheet({
+      title: 'Activer le coffre distribué',
+      lead: 'Ta clé de récupération sera découpée en 5 parts (seuil 3) et répartie sur GitHub, Firestore, le cloud UQ + 2 codes personnels. Aucun serveur seul ne peut jamais reconstruire ta clé.',
+      body:
+        '<div class="fld"><label>Code PIN du compte</label>' +
+        '<input class="inp" id="vpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/></div>' +
+        '<p class="tiny" style="margin:0">Les 2 codes personnels ne seront affichés qu\'une seule fois — note-les avant de continuer.</p>',
+      actions: '<button class="btn" style="width:100%" data-go>Activer Shamir 3/5</button>'
+    });
+    const pinEl = m.card.querySelector('#vpin');
+    m.card.querySelector('[data-go]').addEventListener('click', async () => {
+      const pin = pinEl.value.trim();
+      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis'); return; }
+      /* Le PIN sert de preuve de possession pour l'activer — on vérifie
+       * d'abord via pin/verify, puis on demande le split. */
+      try {
+        const pv = await pinVerify(uq, pin);
+        if (!(pv && (pv.valid === true || pv.pin_configured === false))) {
+          toast((pv && pv.message) || 'Code PIN incorrect');
+          return;
+        }
+      } catch (e) {
+        toast(e && e.message ? e.message : 'Vérification impossible');
+        return;
+      }
+      const btn = m.card.querySelector('[data-go]');
+      btn.disabled = true;
+      try {
+        const r = await vaultSplit(uq);
+        if (r && r.status === 'success') {
+          showRecoveryCodes(m, r.recovery_codes || []);
+          W.vault = { configured: true, k: r.k, n: r.n };
+        } else {
+          btn.disabled = false;
+          toast((r && r.message) || 'Activation impossible');
+        }
+      } catch (e) {
+        btn.disabled = false;
+        toast(e && e.message ? e.message : 'Activation impossible');
+      }
+    });
+    return;
+  }
+
+  /* Déjà configuré : statut + récupération. */
+  const m = sheet({
+    title: 'Coffre distribué — Shamir ' + (W.vault.k || 3) + '/' + (W.vault.n || 5),
+    lead: 'Ta clé est répartie sur 3 clouds + tes codes personnels. Aucun cloud seul ne peut la reconstruire.',
+    body:
+      '<div class="tline"><span>GitHub (backup chiffré)</span><b>1 part</b></div>' +
+      '<div class="tline"><span>Firestore</span><b>1 part</b></div>' +
+      '<div class="tline"><span>Cloud UQ</span><b>1 part</b></div>' +
+      '<div class="tline"><span>Tes codes personnels</span><b>2 parts</b></div>' +
+      '<div class="fld" style="margin-top:10px"><label>Codes de récupération (un par ligne)</label>' +
+      '<textarea class="inp" id="vcodes" rows="3" placeholder="UQ1-4-…&#10;UQ1-5-…" style="font-family:monospace;font-size:11px"></textarea></div>' +
+      '<p class="tiny" style="margin:0">La récupération récupère les parts cloud automatiquement — il te faut au moins 1 code personnel valide.</p>',
+    actions:
+      '<button class="btn ghost" style="width:100%;margin-bottom:8px" data-rec>Récupérer ma clé</button>' +
+      '<button class="btn" style="width:100%" data-copy-info>Copier le mode d\'emploi</button>'
+  });
+  m.card.querySelector('[data-rec]').addEventListener('click', async () => {
+    const brut = (m.card.querySelector('#vcodes').value || '').trim();
+    const shares = brut.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+    if (!shares.length) { toast('Colle au moins 1 code de récupération'); return; }
+    const btn = m.card.querySelector('[data-rec]');
+    btn.disabled = true;
+    try {
+      const r = await vaultCombine({ uq_number: uq, shares });
+      if (r && r.status === 'success' && r.secret) {
+        m.card.querySelector('[data-rec]').disabled = true;
+        m.card.querySelector('[data-copy-info]').disabled = true;
+        m.card.querySelector('#vcodes').closest('.sbody').innerHTML =
+          '<div style="padding:14px;text-align:center">' +
+          '<div style="font-size:30px;margin-bottom:8px">🔓</div>' +
+          '<b style="font-size:14px">Clé de récupération</b>' +
+          '<p class="tiny" style="word-break:break-all;font-family:monospace;margin:10px 0">' + esc(r.secret) + '</p>' +
+          '<button class="btn" data-copy-sec style="width:100%">Copier la clé</button>' +
+          '<p class="tiny" style="margin:10px 0 0">Conserve-la en lieu sûr — elle ne sera plus jamais affichée.</p>' +
+          '</div>';
+        m.card.querySelector('[data-copy-sec]').addEventListener('click', () => {
+          navigator.clipboard?.writeText(r.secret).then(() => toast('Clé copiée'));
+        });
+      } else {
+        btn.disabled = false;
+        toast((r && r.message) || 'Récupération impossible');
+      }
+    } catch (e) {
+      btn.disabled = false;
+      toast(e && e.message ? e.message : 'Récupération impossible');
+    }
+  });
+  m.card.querySelector('[data-copy-info]').addEventListener('click', () => {
+    const txt = 'Coffre UQ — Shamir 3/5\n' +
+      'Parts cloud : GitHub + Firestore + cloud UQ (récupérées automatiquement)\n' +
+      'Parts perso : 2 codes « UQ1-… » à conserver hors-ligne\n' +
+      'Règle : il faut 3 parts sur 5 pour reconstruire la clé.';
+    navigator.clipboard?.writeText(txt).then(() => toast('Mode d\'emploi copié'));
+  });
+}
+
+function showRecoveryCodes(m, codes) {
+  const goBtn = m.card.querySelector('[data-go]');
+  if (goBtn) goBtn.disabled = true;
+  m.card.querySelector('#vpin').closest('.sbody').innerHTML =
+    '<div style="padding:4px 0 10px">' +
+    '<b style="font-size:14px">Tes 2 codes de récupération</b>' +
+    '<p class="tiny" style="margin:6px 0 10px">Note-les MAINTENANT — ils ne seront plus jamais affichés. Chaque code = 1 part sur 5.</p>' +
+    codes.map((c, i) =>
+      '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
+      '<code style="flex:1;font-size:11px;word-break:break-all;background:rgba(255,255,255,.06);padding:10px;border-radius:10px">' + esc(c) + '</code>' +
+      '<button class="btn sm ghost" data-cc' + i + '>Copier</button></div>').join('') +
+    '<button class="btn" style="width:100%;margin-top:6px" data-done>J\'ai noté mes codes</button>' +
+    '</div>';
+  codes.forEach((c, i) => {
+    m.card.querySelector('[data-cc' + i + ']')?.addEventListener('click', () => {
+      navigator.clipboard?.writeText(c).then(() => toast('Code ' + (i + 1) + ' copié'));
+    });
+  });
+  m.card.querySelector('[data-done]')?.addEventListener('click', () => {
+    m.close();
+    toast('Coffre Shamir activé — clé répartie sur 5 clouds/perso');
+    loadWallet(true).then(() => window.__uqRender?.());
+  });
+}
+
+async function openReceive() {
+  const d = meData();
+  const m = d && d.me ? d.me : {};
+  const uq = myUq();
+  const pseudo = localStorage.getItem('uq_pseudo') || m.pseudo || m.handle || '';
+  /* Adresse publique = pseudo (le UQ reste privé). La clé publique Ed25519
+   * du ledger est l'adresse longue chiffrée affichée sous le QR. */
+  const handle = pseudo ? 'uq@' + pseudo : uq;
+  const [compte, qrOk] = await Promise.all([
+    borbNodeCompte(uq).catch(() => null),
+    loadQrLib()
+  ]);
+  const cle = compte && compte.cle_publique ? String(compte.cle_publique) : '';
+  const cleShort = cle ? cle.slice(0, 12) + '…' + cle.slice(-8) : '';
+  /* Le QR encode l'URL de paiement officielle : api.uqplatform.com/pay
+   * (preuve de plateforme + Android App Link). Qui scanne :
+   *  - a l'app → elle s'ouvre directement sur Envoyer pré-rempli ;
+   *  - n'a pas l'app → page /pay avec bouton de téléchargement. */
+  const payUrl = 'https://api.uqplatform.com/pay?to=' + encodeURIComponent(handle) +
+    (cle ? '&key=' + encodeURIComponent(cle) : '');
+  const qrPayload = payUrl;
+  const qrUrl = qrOk ? qrDataUrl(qrPayload) : '';
+  const m2 = sheet({
+    title: 'Recevoir',
+    lead: 'Partage ton adresse — la personne qui envoie la copie ou scanne le QR.',
+    body:
+      (qrUrl
+        ? '<div style="display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:12px">' +
+            '<img src="' + qrUrl + '" alt="QR" style="width:180px;height:180px;border-radius:12px;background:#fff;padding:8px"/>' +
+            '<div class="tiny" style="text-align:center;line-height:1.5">api.uqplatform.com/pay<br/>uqplatform.com</div>' +
+          '</div>'
+        : '') +
+      '<div style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid var(--line2);margin-bottom:12px">' +
+        '<span class="shop-ava" style="width:42px;height:42px;font-size:20px;flex:0 0 42px">🧑🏽‍💻</span>' +
+        '<div style="flex:1;min-width:0"><b style="font-size:13px">' + esc(handle) + '</b>' +
+          (cleShort ? '<div class="tiny" style="font-family:monospace">' + esc(cleShort) + '</div>' : '') +
+        '</div>' +
+        '<button class="btn sm ghost" data-copy>Copier</button>' +
+      '</div>' +
+      (cle
+        ? '<div class="fld" style="margin-bottom:10px"><label>Adresse chiffrée (clé publique)</label>' +
+            '<div class="row" style="gap:8px"><input class="inp" readonly value="' + esc(cle) + '" style="font-family:monospace;font-size:11px"/>' +
+            '<button class="btn sm ghost" data-copy-cle>Copier</button></div></div>'
+        : '<p class="tiny">Adresse chiffrée indisponible — réessaie plus tard.</p>') +
+      '<p class="tiny">Le BORB reçu est converti automatiquement au taux live. Ton numéro UQ reste privé.</p>',
+    actions: ''
+  });
+  m2.card.querySelector('[data-copy]').addEventListener('click', () =>
+    copyText(handle, 'Adresse'));
+  const bc = m2.card.querySelector('[data-copy-cle]');
+  if (bc) bc.addEventListener('click', () => copyText(cle, 'Clé publique'));
+}

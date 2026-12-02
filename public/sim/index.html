@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1"/>
+<meta name="theme-color" content="#0a0e18"/>
+<title>UQ — Zando</title>
+<script>
+  /* évite le flash clair/sombre avant le chargement des modules */
+  try {
+    var saved = JSON.parse(localStorage.getItem('uq.frontend.v1') || '{}');
+    var pref = (saved.prefs && saved.prefs.theme) || 'auto';
+    var mode = pref === 'auto'
+      ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+      : pref;
+    document.documentElement.dataset.theme = mode === 'light' ? 'light' : 'dark';
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="/src/styles/app.css?v=13"/>
+</head>
+<body>
+  <div class="phone" id="phone">
+    <main id="view" class="view"></main>
+    <nav id="tabs" class="tabbar" aria-label="Navigation"></nav>
+    <div id="layer" class="layer"></div>
+    <div id="toasts" class="toasts"></div>
+  </div>
+  <script type="module" src="/src/js/app.js?v=7"></script>
+</body>
+</html>
