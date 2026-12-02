@@ -4,17 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>UQ APK Store — Les applications UQZ</title>
-<meta name="description" content="UQ APK Store : les applications officielles UQ — UQZ, Wallet BORB, Chat, Studio, Trading. Signées par UQ, vérifiables avant installation.">
+<meta name="description" content="UQ APK Store : les applications officielles UQ — UQZ, Wallet BORB, Chat, Studio, Trading, Jeux. Signées par UQ, vérifiables avant installation.">
 <link rel="icon" type="image/svg+xml" href="./assets/uq-logo.svg">
 <!-- ===== CSS 100% embarqué : cette page ne dépend d'aucun fichier externe ===== -->
 <style>
 :root{--bg:#0a0e14;--panel:#0d1117;--card:#111827;--line:#1f2a3d;--line2:#2a3a55;
-  --txt:#e8ecf1;--dim:#8b98ad;--blue:#2f7bff;--blue2:#0a84ff;--green:#34d399;
-  --purple:#a78bfa;--amber:#f59e0b;--spring:cubic-bezier(.22,1.2,.36,1)}
+  --txt:#e8ecf1;--dim:#8b98ad;--blue:#2f7bff;--blue2:#0a84ff;
+  --spring:cubic-bezier(.22,1.2,.36,1)}
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.55;overflow-x:hidden}
-h1,h2,h3{font-family:"Segoe UI",system-ui,sans-serif;letter-spacing:-.02em}
+h1,h2,h3{letter-spacing:-.02em}
 a{color:inherit;text-decoration:none}
 code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em}
 
@@ -53,7 +53,7 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em}
 /* ===== Hero application ===== */
 .hero-app{display:flex;gap:22px;align-items:center;flex-wrap:wrap;
   background:linear-gradient(135deg,rgba(47,123,255,.18),rgba(10,132,255,.05) 55%,transparent);
-  border:1px solid rgba(90,162,255,.25);border-radius:26px;padding:34px 30px;margin-bottom:44px}
+  border:1px solid rgba(90,162,255,.25);border-radius:26px;padding:34px 30px;margin-bottom:26px}
 .hero-ico{width:110px;height:110px;border-radius:26px;flex:0 0 110px;
   background:linear-gradient(145deg,#1c2b45,#0d1526);border:1px solid rgba(90,162,255,.35);
   display:flex;align-items:center;justify-content:center;overflow:hidden;
@@ -65,11 +65,20 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em}
 .hero-txt .meta{display:flex;gap:14px;margin-top:12px;font-size:.8rem;color:var(--dim);flex-wrap:wrap}
 .hero-txt .meta b{color:#fff}
 
-/* ===== Sections ===== */
-.sec-t{display:flex;align-items:baseline;gap:12px;margin:0 0 18px}
-.sec-t h2{font-size:1.35rem;margin:0}
-.sec-t .more{margin-left:auto;font-size:.82rem;color:#5aa2ff;text-decoration:none;font-weight:600}
-.sec-t .more:hover{text-decoration:underline}
+/* ===== Chips catégories ===== */
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:34px;position:sticky;top:64px;z-index:20;
+  padding:10px 0;background:linear-gradient(180deg,var(--bg) 70%,transparent)}
+.chip{padding:8px 16px;border-radius:99px;border:1px solid var(--line2);background:rgba(255,255,255,.04);
+  color:var(--dim);font-size:.85rem;font-weight:600;cursor:pointer;transition:.2s;white-space:nowrap}
+.chip:hover{color:#fff;border-color:#5aa2ff}
+.chip.on{background:linear-gradient(135deg,var(--blue),var(--blue2));border-color:transparent;color:#fff}
+
+/* ===== Sections catégories ===== */
+.cat-sec{margin-bottom:40px}
+.cat-sec h2{font-size:1.3rem;margin:0 0 4px;display:flex;align-items:center;gap:10px}
+.cat-sec .kicker{display:block;font-size:.68rem}
+.cat-sec .cat-sub{font-size:.85rem;color:var(--dim);margin-bottom:16px}
+.cat-sec.hide{display:none}
 
 /* ===== Mosaïque applications ===== */
 .mosaic{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
@@ -84,6 +93,7 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em}
   display:flex;align-items:center;justify-content:center;
   border:1px solid rgba(255,255,255,.12)}
 .aico img{width:72%;height:72%;object-fit:contain}
+.aico .glyph{font-size:26px;font-weight:800;color:#fff}
 .aname{font-weight:700;font-size:1rem;line-height:1.2}
 .acat{font-size:.74rem;color:var(--dim);margin-top:2px}
 .adesc{font-size:.8rem;color:var(--dim);line-height:1.5;min-height:2.4em}
@@ -119,7 +129,7 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em}
     border-radius:10px;padding:12px 14px;line-height:1.6;margin-top:10px}
 .note{font-size:.84rem;color:var(--dim);line-height:1.6}
 .sig-card{max-width:640px}
-.sig-card h3{color:var(--amber)}
+.sig-card h3{color:var(--amber,#f59e0b)}
 
 /* ===== Footer ===== */
 footer{border-top:1px solid var(--line);background:var(--panel);padding:44px 22px 26px}
@@ -186,93 +196,259 @@ footer{border-top:1px solid var(--line);background:var(--panel);padding:44px 22p
     <a class="get" style="padding:12px 30px;font-size:.95rem" href="./uqz-latest.apk" download>OBTENIR</a>
   </section>
 
-  <!-- ===== Mosaïque des applications ===== -->
-  <div class="sec-t"><span class="kicker">Écosystème UQ</span><h2>Applications</h2>
-    <a class="more" href="./index.html#produits">Tous les produits →</a></div>
-  <div class="mosaic">
-
-    <div class="app feature">
-      <div class="aico" style="background:linear-gradient(145deg,#14304f,#0a1626)"><img src="./assets/uq-mark.svg" alt=""></div>
-      <div class="top">
-        <div>
-          <div class="aname">UQZ — Application principale</div>
-          <div class="acat">Social · Finance · Services</div>
-          <div class="adesc">Zando, Wallet BORB, Chat, Studio et Trading réunis. La porte d'entrée de tout l'écosystème UQ.</div>
-        </div>
-      </div>
-      <div class="arow" style="margin-top:0">
-        <span class="size">Android · APK officiel</span>
-        <a class="get" href="./uqz-latest.apk" download>OBTENIR</a>
-      </div>
-    </div>
-
-    <div class="app">
-      <div class="top">
-        <div class="aico" style="background:linear-gradient(145deg,#0f3d2e,#0a1f16)"><img src="./assets/borb.png" alt="BORB"></div>
-        <div><div class="aname">UQ Wallet</div><div class="acat">Finance</div></div>
-      </div>
-      <div class="adesc">Coffre BORB, conversions, carnet d'ordres P2P. Vos soldes réels, synchronisés sur tous vos appareils.</div>
-      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./borb.html">DÉCOUVRIR</a></div>
-    </div>
-
-    <div class="app">
-      <div class="top">
-        <div class="aico" style="background:linear-gradient(145deg,#3d2a0f,#1f160a)"><img src="./assets/uq-logo.svg" alt=""></div>
-        <div><div class="aname">Zando</div><div class="acat">Réseau social</div></div>
-      </div>
-      <div class="adesc">Le fil public UQ : publications, vendeurs, vues et likes réels. Votre vitrine commerciale en un geste.</div>
-      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./zando.html">DÉCOUVRIR</a></div>
-    </div>
-
-    <div class="app">
-      <div class="top">
-        <div class="aico" style="background:linear-gradient(145deg,#2a1440,#160a24)"><img src="./assets/uq-mark.svg" alt=""></div>
-        <div><div class="aname">UQ Chat &amp; Mail</div><div class="acat">Communication</div></div>
-      </div>
-      <div class="adesc">Messagerie et identité pseudo partout : chat, notifications, demandes de réseau.</div>
-      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./chat.html">DÉCOUVRIR</a></div>
-    </div>
-
-    <div class="app">
-      <div class="top">
-        <div class="aico" style="background:linear-gradient(145deg,#0f2a3d,#0a1620)"><img src="./assets/uq-logo.svg" alt=""></div>
-        <div><div class="aname">UQ Studio</div><div class="acat">Création</div></div>
-      </div>
-      <div class="adesc">Publiez, monétisez, gérez vos boutiques. L'atelier des créateurs UQ.</div>
-      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./studio.html">DÉCOUVRIR</a></div>
-    </div>
-
-    <div class="app">
-      <div class="top">
-        <div class="aico" style="background:linear-gradient(145deg,#3d0f2a,#1f0a16)"><img src="./assets/uq-mark.svg" alt=""></div>
-        <div><div class="aname">UQ Trading</div><div class="acat">Finance</div></div>
-      </div>
-      <div class="adesc">Carnet d'ordres P2P : achetez et vendez du BORB contre fiat, escrow et réputation.</div>
-      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./trading.html">DÉCOUVRIR</a></div>
-    </div>
-
-    <div class="app">
-      <div class="top">
-        <div class="aico" style="background:linear-gradient(145deg,#14303d,#0a1a20)"><img src="./assets/uq-logo.svg" alt=""></div>
-        <div><div class="aname">UQ Auth</div><div class="acat">Identité</div></div>
-      </div>
-      <div class="adesc">Votre identifiant UQ-…, pseudo public et coffre distribué Shamir — votre identité souveraine.</div>
-      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./auth.html">DÉCOUVRIR</a></div>
-    </div>
-
-    <div class="app">
-      <div class="top">
-        <div class="aico" style="background:linear-gradient(145deg,#2a3d0f,#1a200a)"><img src="./assets/uq-mark.svg" alt=""></div>
-        <div><div class="aname">UQZ pour iPhone</div><div class="acat">Bientôt</div></div>
-      </div>
-      <div class="adesc">La version iOS arrive : mêmes fonctions, même compte UQ, synchronisation totale.</div>
-      <div class="arow"><span class="size">iOS · en préparation</span><span class="get soon">BIENTÔT</span></div>
-    </div>
-
+  <!-- ===== Filtre catégories ===== -->
+  <div class="chips" id="chips">
+    <button class="chip on" data-cat="all">Tout</button>
+    <button class="chip" data-cat="apps">Applications</button>
+    <button class="chip" data-cat="finance">Finance</button>
+    <button class="chip" data-cat="social">Social</button>
+    <button class="chip" data-cat="creation">Création</button>
+    <button class="chip" data-cat="jeux">Jeux</button>
+    <button class="chip" data-cat="bientot">Bientôt</button>
   </div>
 
+  <!-- ===== Applications ===== -->
+  <section class="cat-sec" data-cat="apps">
+    <h2><span class="kicker">Catégorie</span>Applications</h2>
+    <div class="cat-sub">Les outils UQ au quotidien — identité, création, productivité.</div>
+    <div class="mosaic">
+
+      <div class="app feature">
+        <div class="aico" style="background:linear-gradient(145deg,#14304f,#0a1626)"><img src="./assets/uq-mark.svg" alt=""></div>
+        <div class="top">
+          <div>
+            <div class="aname">UQZ — Application principale</div>
+            <div class="acat">Social · Finance · Services</div>
+            <div class="adesc">Zando, Wallet BORB, Chat, Studio et Trading réunis. La porte d'entrée de tout l'écosystème UQ.</div>
+          </div>
+        </div>
+        <div class="arow" style="margin-top:0">
+          <span class="size">Android · APK officiel</span>
+          <a class="get" href="./uqz-latest.apk" download>OBTENIR</a>
+        </div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#14303d,#0a1a20)"><img src="./assets/uq-logo.svg" alt=""></div>
+          <div><div class="aname">UQ Auth</div><div class="acat">Identité</div></div>
+        </div>
+        <div class="adesc">Votre identifiant UQ-…, pseudo public et coffre distribué Shamir — votre identité souveraine.</div>
+        <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./auth.html">DÉCOUVRIR</a></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#0f2a3d,#0a1620)"><img src="./assets/uq-logo.svg" alt=""></div>
+          <div><div class="aname">UQ Mail</div><div class="acat">Productivité</div></div>
+        </div>
+        <div class="adesc">Messagerie et email UQ : conversations chiffrées, demandes de réseau, notifications temps réel.</div>
+        <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./chat.html">DÉCOUVRIR</a></div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ===== Finance ===== -->
+  <section class="cat-sec" data-cat="finance">
+    <h2><span class="kicker">Catégorie</span>Finance</h2>
+    <div class="cat-sub">Wallet BORB, trading P2P et paiements — votre argent, vos règles.</div>
+    <div class="mosaic">
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#0f3d2e,#0a1f16)"><img src="./assets/borb.png" alt="BORB"></div>
+          <div><div class="aname">UQ Wallet</div><div class="acat">Finance</div></div>
+        </div>
+        <div class="adesc">Coffre BORB, conversions, carnet d'ordres P2P. Vos soldes réels, synchronisés sur tous vos appareils.</div>
+        <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./borb.html">DÉCOUVRIR</a></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#3d0f2a,#1f0a16)"><img src="./assets/uq-mark.svg" alt=""></div>
+          <div><div class="aname">UQ Trading</div><div class="acat">Finance</div></div>
+        </div>
+        <div class="adesc">Carnet d'ordres P2P : achetez et vendez du BORB contre fiat, escrow et réputation vérifiable.</div>
+        <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./trading.html">DÉCOUVRIR</a></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#0f3d3d,#0a1f1f)"><span class="glyph">₿</span></div>
+          <div><div class="aname">UQ Pay</div><div class="acat">Paiements</div></div>
+        </div>
+        <div class="adesc">Paiement par QR code : recevez et envoyez du BORB en scannant. Propulsé par le ledger UQ.</div>
+        <div class="arow"><span class="size">Android · bientôt</span><span class="get soon">BIENTÔT</span></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#3d3d0f,#1f1f0a)"><span class="glyph">↗</span></div>
+          <div><div class="aname">UQ Earn</div><div class="acat">Épargne</div></div>
+        </div>
+        <div class="adesc">Faites travailler votre BORB : vaults rémunérés, staking et épargne programmable.</div>
+        <div class="arow"><span class="size">Android · bientôt</span><span class="get soon">BIENTÔT</span></div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ===== Social ===== -->
+  <section class="cat-sec" data-cat="social">
+    <h2><span class="kicker">Catégorie</span>Social &amp; Communication</h2>
+    <div class="cat-sub">Réseau social, messagerie et identité publique UQ.</div>
+    <div class="mosaic">
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#3d2a0f,#1f160a)"><img src="./assets/uq-logo.svg" alt=""></div>
+          <div><div class="aname">Zando</div><div class="acat">Réseau social</div></div>
+        </div>
+        <div class="adesc">Le fil public UQ : publications, vendeurs, vues et likes réels. Votre vitrine commerciale en un geste.</div>
+        <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./zando.html">DÉCOUVRIR</a></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#2a1440,#160a24)"><img src="./assets/uq-mark.svg" alt=""></div>
+          <div><div class="aname">UQ Chat</div><div class="acat">Messagerie</div></div>
+        </div>
+        <div class="adesc">Messagerie instantanée : conversations privées, groupes et notifications en temps réel.</div>
+        <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./chat.html">DÉCOUVRIR</a></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#40142a,#200a14)"><span class="glyph">◉</span></div>
+          <div><div class="aname">UQ Live</div><div class="acat">Streaming</div></div>
+        </div>
+        <div class="adesc">Diffusion en direct et stories : votre audience UQ, monétisée en BORB.</div>
+        <div class="arow"><span class="size">Android · bientôt</span><span class="get soon">BIENTÔT</span></div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ===== Création ===== -->
+  <section class="cat-sec" data-cat="creation">
+    <h2><span class="kicker">Catégorie</span>Création &amp; Productivité</h2>
+    <div class="cat-sub">Publiez, monétisez, travaillez — l'atelier des créateurs UQ.</div>
+    <div class="mosaic">
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#0f2a3d,#0a1620)"><img src="./assets/uq-logo.svg" alt=""></div>
+          <div><div class="aname">UQ Studio</div><div class="acat">Création</div></div>
+        </div>
+        <div class="adesc">Publiez, monétisez, gérez vos boutiques. L'atelier des créateurs UQ.</div>
+        <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./studio.html">DÉCOUVRIR</a></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#2a0f3d,#160a24)"><span class="glyph">✎</span></div>
+          <div><div class="aname">UQ Docs</div><div class="acat">Productivité</div></div>
+        </div>
+        <div class="adesc">Documents collaboratifs hébergés sur l'infrastructure UQ — souverains et synchronisés.</div>
+        <div class="arow"><span class="size">Android · bientôt</span><span class="get soon">BIENTÔT</span></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#0f3d2a,#0a1f16)"><span class="glyph">◈</span></div>
+          <div><div class="aname">UQ Shop</div><div class="acat">E-commerce</div></div>
+        </div>
+        <div class="adesc">Votre boutique en ligne en quelques clics : catalogue, paiements BORB et livraison.</div>
+        <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./zando.html">DÉCOUVRIR</a></div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ===== Jeux ===== -->
+  <section class="cat-sec" data-cat="jeux">
+    <h2><span class="kicker">Catégorie</span>Jeux</h2>
+    <div class="cat-sub">Action, arcade et casual — gagnez du BORB en jouant.</div>
+    <div class="mosaic">
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#3d140f,#1f0a08)"><span class="glyph">⚔</span></div>
+          <div><div class="aname">Zando Arena</div><div class="acat">Action</div></div>
+        </div>
+        <div class="adesc">Batailles P2P : défiez d'autres joueurs UQ et gagnez des BORB réels.</div>
+        <div class="arow"><span class="size">Android · bientôt</span><span class="get soon">BIENTÔT</span></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#143d0f,#0a2008)"><span class="glyph">◎</span></div>
+          <div><div class="aname">BORB Quest</div><div class="acat">Aventure</div></div>
+        </div>
+        <div class="adesc">Exploration et quêtes rémunérées : votre progression se transforme en BORB.</div>
+        <div class="arow"><span class="size">Android · bientôt</span><span class="get soon">BIENTÔT</span></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#0f143d,#080a20)"><span class="glyph">✦</span></div>
+          <div><div class="aname">UQ Arcade</div><div class="acat">Arcade</div></div>
+        </div>
+        <div class="adesc">Mini-jeux classiques version UQ : scores, tournois et récompenses en BORB.</div>
+        <div class="arow"><span class="size">Android · bientôt</span><span class="get soon">BIENTÔT</span></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#3d2a0f,#1f1608)"><span class="glyph">♟</span></div>
+          <div><div class="aname">UQ Chess</div><div class="acat">Stratégie</div></div>
+        </div>
+        <div class="adesc">Échecs en ligne contre la communauté UQ — parties classées et récompensées.</div>
+        <div class="arow"><span class="size">Android · bientôt</span><span class="get soon">BIENTÔT</span></div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ===== Bientôt ===== -->
+  <section class="cat-sec" data-cat="bientot">
+    <h2><span class="kicker">Catégorie</span>Bientôt disponibles</h2>
+    <div class="cat-sub">Les prochaines applications de l'écosystème UQ.</div>
+    <div class="mosaic">
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#2a3d0f,#141a08)"><span class="glyph">📡</span></div>
+          <div><div class="aname">UQ Wireless</div><div class="acat">Connectivité</div></div>
+        </div>
+        <div class="adesc">Messagerie hors-ligne et réseau mesh UQ : communiquez sans internet.</div>
+        <div class="arow"><span class="size">Android · bientôt</span><span class="get soon">BIENTÔT</span></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#3d0f14,#1f080b)"><span class="glyph">🛡</span></div>
+          <div><div class="aname">UQ Sécurité</div><div class="acat">Protection</div></div>
+        </div>
+        <div class="adesc">Gestion des coffres, clés et accès — la sécurité de votre identité UQ en un écran.</div>
+        <div class="arow"><span class="size">Android · bientôt</span><span class="get soon">BIENTÔT</span></div>
+      </div>
+
+      <div class="app">
+        <div class="top">
+          <div class="aico" style="background:linear-gradient(145deg,#0f3d3d,#081f1f)"><span class="glyph">🌍</span></div>
+          <div><div class="aname">UQZ pour iPhone</div><div class="acat">iOS</div></div>
+        </div>
+        <div class="adesc">La version iOS arrive : mêmes fonctions, même compte UQ, synchronisation totale.</div>
+        <div class="arow"><span class="size">iOS · en préparation</span><span class="get soon">BIENTÔT</span></div>
+      </div>
+
+    </div>
+  </section>
+
   <!-- ===== Canaux de distribution ===== -->
-  <div class="sec-t" style="margin-top:44px"><span class="kicker">Distribution</span><h2>Où télécharger</h2></div>
+  <div class="sec-t" style="margin:44px 0 18px"><span class="kicker">Distribution</span><h2>Où télécharger</h2></div>
   <div class="stores">
     <div class="card">
       <h3>APK officiel</h3>
@@ -351,6 +527,18 @@ footer{border-top:1px solid var(--line);background:var(--panel);padding:44px 22p
     }
   });
   addEventListener('scroll',function(){if(menu.classList.contains('on')){menu.classList.remove('on');burger.setAttribute('aria-expanded','false')}},{passive:true});
+
+  /* Filtre par catégories — comme un vrai store */
+  var chips=document.getElementById('chips');
+  chips.addEventListener('click',function(e){
+    var b=e.target.closest('.chip');if(!b)return;
+    chips.querySelectorAll('.chip').forEach(function(c){c.classList.toggle('on',c===b)});
+    var cat=b.dataset.cat;
+    document.querySelectorAll('.cat-sec').forEach(function(s){
+      s.classList.toggle('hide',cat!=='all'&&s.dataset.cat!==cat);
+    });
+    if(cat!=='all')document.querySelector('.cat-sec:not(.hide)')?.scrollIntoView({behavior:'smooth',block:'start'});
+  });
 })();
 </script>
 </body>
