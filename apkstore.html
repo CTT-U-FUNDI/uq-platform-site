@@ -3,25 +3,79 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>UQ APK Store — Télécharger UQZ</title>
-<meta name="description" content="UQ APK Store : téléchargez l'application UQZ officielle signée par UQ — Zando, Wallet BORB, Chat, Studio. Vérifiez la signature release avant installation.">
+<title>UQ APK Store — Les applications UQZ</title>
+<meta name="description" content="UQ APK Store : les applications officielles UQ — UQZ, Wallet BORB, Chat, Studio, Trading. Signées par UQ, vérifiables avant installation.">
 <link rel="icon" type="image/svg+xml" href="./assets/uq-logo.svg">
 <link rel="stylesheet" href="./assets/fonts/fonts.css">
 <link rel="stylesheet" href="./site.css">
 <link rel="canonical" href="https://uqplatform.com/apkstore.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="UQZ">
-<meta property="og:title" content="UQ APK Store — Télécharger UQZ">
-<meta property="og:description" content="L'application UQZ officielle, signée par UQ. APK vérifié, signature release publique.">
+<meta property="og:title" content="UQ APK Store — Les applications UQZ">
+<meta property="og:description" content="Les applications officielles UQ, signées et vérifiables.">
 <meta property="og:url" content="https://uqplatform.com/apkstore.html">
 <meta name="theme-color" content="#0a0e14">
 <style>
-.fp{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.78rem;color:var(--dim);
+/* ===== UQ APK Store — mosaïque façon App Store, aux couleurs UQ ===== */
+.store{max-width:1080px;margin:0 auto;padding:0 20px 60px}
+.hero-app{display:flex;gap:22px;align-items:center;flex-wrap:wrap;
+  background:linear-gradient(135deg,rgba(47,123,255,.18),rgba(10,132,255,.05) 55%,transparent);
+  border:1px solid rgba(90,162,255,.25);border-radius:26px;padding:34px 30px;margin-bottom:44px}
+.hero-ico{width:110px;height:110px;border-radius:26px;flex:0 0 110px;
+  background:linear-gradient(145deg,#1c2b45,#0d1526);border:1px solid rgba(90,162,255,.35);
+  display:flex;align-items:center;justify-content:center;overflow:hidden;
+  box-shadow:0 14px 40px rgba(47,123,255,.25)}
+.hero-ico img{width:78%;height:78%;object-fit:contain}
+.hero-txt{flex:1;min-width:220px}
+.hero-txt h1{font-size:clamp(1.7rem,4vw,2.6rem);margin:0 0 6px}
+.hero-txt .sub2{color:var(--dim);font-size:.95rem;max-width:52ch}
+.hero-txt .meta{display:flex;gap:14px;margin-top:12px;font-size:.8rem;color:var(--dim);flex-wrap:wrap}
+.hero-txt .meta b{color:#fff}
+
+.sec-t{display:flex;align-items:baseline;gap:12px;margin:0 0 18px}
+.sec-t h2{font-size:1.35rem;margin:0}
+.sec-t .kicker{font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:#5aa2ff;font-weight:700}
+.sec-t .more{margin-left:auto;font-size:.82rem;color:#5aa2ff;text-decoration:none;font-weight:600}
+.sec-t .more:hover{text-decoration:underline}
+
+/* Mosaïque : grille de tuiles applications */
+.mosaic{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+.app{position:relative;display:flex;flex-direction:column;gap:10px;
+  background:linear-gradient(165deg,rgba(255,255,255,.055),rgba(13,15,22,.6));
+  border:1px solid var(--line);border-radius:22px;padding:20px 18px 16px;
+  transition:transform .3s var(--spring),border-color .25s,box-shadow .3s}
+.app:hover{transform:translateY(-5px);border-color:rgba(90,162,255,.45);
+  box-shadow:0 16px 40px rgba(47,123,255,.18)}
+.app .top{display:flex;gap:14px;align-items:center}
+.aico{width:58px;height:58px;border-radius:15px;flex:0 0 58px;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;
+  border:1px solid rgba(255,255,255,.12)}
+.aico img{width:72%;height:72%;object-fit:contain}
+.aname{font-weight:700;font-size:1rem;line-height:1.2}
+.acat{font-size:.74rem;color:var(--dim);margin-top:2px}
+.adesc{font-size:.8rem;color:var(--dim);line-height:1.5;min-height:2.4em}
+.arow{display:flex;align-items:center;justify-content:space-between;margin-top:auto;padding-top:6px}
+.get{display:inline-flex;align-items:center;gap:6px;padding:7px 18px;border-radius:99px;
+  background:linear-gradient(135deg,#2f7bff,#0a84ff);color:#fff;font-weight:700;
+  font-size:.82rem;border:0;cursor:pointer;text-decoration:none;transition:transform .2s,box-shadow .2s}
+.get:hover{transform:scale(1.05);box-shadow:0 6px 20px rgba(47,123,255,.45)}
+.get.ghost{background:rgba(255,255,255,.07);border:1px solid var(--line2);color:#fff}
+.get.soon{background:rgba(255,255,255,.06);color:var(--dim);cursor:default}
+.get.soon:hover{transform:none;box-shadow:none}
+.size{font-size:.68rem;color:var(--dim)}
+
+/* Tuile vedette (grande) */
+.app.feature{grid-column:span 2;flex-direction:row;align-items:center;gap:20px}
+.app.feature .top{flex-direction:column;align-items:flex-start;gap:0;flex:1}
+.app.feature .aico{width:84px;height:84px;flex-basis:84px;border-radius:20px}
+.app.feature .adesc{min-height:0;max-width:60ch}
+@media(max-width:640px){.app.feature{grid-column:span 1;flex-direction:column;align-items:flex-start}}
+
+.fp{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.76rem;color:var(--dim);
     word-break:break-all;background:rgba(255,255,255,.04);border:1px solid var(--line);
     border-radius:10px;padding:12px 14px;line-height:1.6}
-.dl-card{max-width:640px;margin:0 auto}
-.store-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-top:18px}
-.note{font-size:.85rem;color:var(--dim);line-height:1.6}
+.note{font-size:.84rem;color:var(--dim);line-height:1.6}
+.stores{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-top:6px}
 </style>
 </head>
 <body>
@@ -53,73 +107,140 @@
   </ul></div>
 </header>
 <div class="page">
+<div class="store">
 
-<section class="hero"><div class="hero-card">
-  <div>
-    <span class="kicker">UQ APK Store</span>
-    <h1>Téléchargez <span class="grad">UQZ</span> en toute confiance</h1>
-    <p class="sub">L'application officielle UQ — Zando, Wallet BORB, Chat, Studio et plus — signée par UQ et vérifiable avant installation. Un seul endroit : <b>uqplatform.com</b>.</p>
-    <div class="cta-row">
-      <a class="btn btn-p btn-lg" href="./uqz-latest.apk" download>Télécharger l'APK</a>
-      <a class="btn btn-ghost btn-lg" href="https://play.google.com/store/apps/details?id=com.uq.platform" target="_blank" rel="noopener">Google Play</a>
-      <a class="btn btn-ghost btn-lg" href="#apple" onclick="document.getElementById('apple').scrollIntoView({behavior:'smooth'})">App Store</a>
+  <!-- ===== Application vedette ===== -->
+  <section class="hero-app">
+    <div class="hero-ico"><img src="./assets/uq-logo.svg" alt="UQZ"></div>
+    <div class="hero-txt">
+      <h1>UQZ</h1>
+      <div class="sub2">La super-app africaine : Zando, Wallet BORB, Chat, Studio, Trading — tout en un. Échanges P2P, services connectés, votre identité UQ.</div>
+      <div class="meta">
+        <span><b>UQ</b> · Éditeur</span>
+        <span>★ Applications</span>
+        <span>v1.1 · ≈ 7,3 Mo</span>
+      </div>
     </div>
+    <a class="get" style="padding:12px 30px;font-size:.95rem" href="./uqz-latest.apk" download>OBTENIR</a>
+  </section>
+
+  <!-- ===== Mosaïque des applications ===== -->
+  <div class="sec-t"><span class="kicker">Écosystème UQ</span><h2>Applications</h2>
+    <a class="more" href="./index.html#produits">Tous les produits →</a></div>
+  <div class="mosaic">
+
+    <div class="app feature">
+      <div class="aico" style="background:linear-gradient(145deg,#14304f,#0a1626)"><img src="./assets/uq-mark.svg" alt=""></div>
+      <div class="top" style="flex-direction:row;align-items:center">
+        <div>
+          <div class="aname">UQZ — Application principale</div>
+          <div class="acat">Social · Finance · Services</div>
+          <div class="adesc">Zando, Wallet BORB, Chat, Studio et Trading réunis. La porte d'entrée de tout l'écosystème UQ.</div>
+        </div>
+      </div>
+      <div class="arow" style="margin-top:0">
+        <span class="size">Android · APK officiel</span>
+        <a class="get" href="./uqz-latest.apk" download>OBTENIR</a>
+      </div>
+    </div>
+
+    <div class="app">
+      <div class="top">
+        <div class="aico" style="background:linear-gradient(145deg,#0f3d2e,#0a1f16)"><img src="./assets/borb.png" alt="BORB"></div>
+        <div><div class="aname">UQ Wallet</div><div class="acat">Finance</div></div>
+      </div>
+      <div class="adesc">Coffre BORB, conversions, carnet d'ordres P2P. Vos soldes réels, synchronisés sur tous vos appareils.</div>
+      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./borb.html">DÉCOUVRIR</a></div>
+    </div>
+
+    <div class="app">
+      <div class="top">
+        <div class="aico" style="background:linear-gradient(145deg,#3d2a0f,#1f160a)"><img src="./assets/uq-logo.svg" alt=""></div>
+        <div><div class="aname">Zando</div><div class="acat">Réseau social</div></div>
+      </div>
+      <div class="adesc">Le fil public UQ : publications, vendeurs, vues et likes réels. Votre vitrine commerciale en un geste.</div>
+      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./zando.html">DÉCOUVRIR</a></div>
+    </div>
+
+    <div class="app">
+      <div class="top">
+        <div class="aico" style="background:linear-gradient(145deg,#2a1440,#160a24)"><img src="./assets/uq-mark.svg" alt=""></div>
+        <div><div class="aname">UQ Chat &amp; Mail</div><div class="acat">Communication</div></div>
+      </div>
+      <div class="adesc">Messagerie chiffrée et identité pseudo partout : chat, notifications, demandes de réseau.</div>
+      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./chat.html">DÉCOUVRIR</a></div>
+    </div>
+
+    <div class="app">
+      <div class="top">
+        <div class="aico" style="background:linear-gradient(145deg,#0f2a3d,#0a1620)"><img src="./assets/uq-logo.svg" alt=""></div>
+        <div><div class="aname">UQ Studio</div><div class="acat">Création</div></div>
+      </div>
+      <div class="adesc">Publiez, monétisez, gérez vos boutiques. L'atelier des créateurs UQ.</div>
+      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./studio.html">DÉCOUVRIR</a></div>
+    </div>
+
+    <div class="app">
+      <div class="top">
+        <div class="aico" style="background:linear-gradient(145deg,#3d0f2a,#1f0a16)"><img src="./assets/uq-mark.svg" alt=""></div>
+        <div><div class="aname">UQ Trading</div><div class="acat">Finance</div></div>
+      </div>
+      <div class="adesc">Carnet d'ordres P2P : achetez et vendez du BORB contre fiat, escrow et réputation.</div>
+      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./trading.html">DÉCOUVRIR</a></div>
+    </div>
+
+    <div class="app">
+      <div class="top">
+        <div class="aico" style="background:linear-gradient(145deg,#14303d,#0a1a20)"><img src="./assets/uq-logo.svg" alt=""></div>
+        <div><div class="aname">UQ Auth</div><div class="acat">Identité</div></div>
+      </div>
+      <div class="adesc">Votre identifiant UQ-…, pseudo public et coffre distribué Shamir — votre identité souveraine.</div>
+      <div class="arow"><span class="size">Inclus dans UQZ</span><a class="get ghost" href="./auth.html">DÉCOUVRIR</a></div>
+    </div>
+
+    <div class="app">
+      <div class="top">
+        <div class="aico" style="background:linear-gradient(145deg,#2a3d0f,#1a200a)"><img src="./assets/uq-mark.svg" alt=""></div>
+        <div><div class="aname">UQZ pour iPhone</div><div class="acat">Bientôt</div></div>
+      </div>
+      <div class="adesc">La version iOS arrive : mêmes fonctions, même compte UQ, synchronisation totale.</div>
+      <div class="arow"><span class="size">iOS · en préparation</span><span class="get soon">BIENTÔT</span></div>
+    </div>
+
   </div>
-</div></section>
 
-<section class="sec">
-  <div class="sec-head"><span class="kicker">Distribution</span><h2>Trois canaux, une seule application</h2></div>
-  <div class="store-row">
-    <div class="card" style="--c:#34d399;min-height:200px">
-      <h3>Google Play <span class="soon">bientôt</span></h3>
-      <p>Publication en cours sur le Play Store. En attendant, l'APK signé ci-dessous est strictement identique.</p>
-      <a href="https://play.google.com/store/apps/details?id=com.uq.platform" target="_blank" rel="noopener">Voir sur le Play Store →</a>
-    </div>
-    <div class="card" style="--c:#a78bfa;min-height:200px" id="apple">
-      <h3>App Store <span class="soon">bientôt</span></h3>
-      <p>La version iOS est en préparation. UQZ arrive sur iPhone avec les mêmes fonctions : wallet, Zando, chat.</p>
-      <a href="#">Être notifié du lancement →</a>
-    </div>
-    <div class="card" style="--c:#5aa2ff;min-height:200px">
+  <!-- ===== Canaux de distribution ===== -->
+  <div class="sec-t" style="margin-top:44px"><span class="kicker">Distribution</span><h2>Où télécharger</h2></div>
+  <div class="stores">
+    <div class="card" style="--c:#34d399;min-height:190px">
       <h3>APK officiel</h3>
-      <p>Installation directe, sans magasin. C'est le canal utilisé aujourd'hui en RDC et dans toute l'Afrique.</p>
+      <p>Installation directe, sans magasin — le canal principal en Afrique. Signature vérifiable ci-dessous.</p>
       <a href="./uqz-latest.apk" download>Télécharger uqz-latest.apk ↓</a>
     </div>
-  </div>
-</section>
-
-<section class="sec">
-  <div class="sec-head"><span class="kicker">Sécurité</span><h2>Vérifiez la signature avant d'installer</h2></div>
-  <div class="dl-card">
-    <div class="card" style="--c:#f59e0b">
-      <h3>Empreinte SHA-256 de la signature release</h3>
-      <p>Toute APK officielle UQZ porte cette signature. Si l'empreinte diffère, ne l'installez pas.</p>
-      <div class="fp">26:04:8D:66:1B:06:5F:C7:29:B0:94:19:08:BD:C5:66:BF:9F:4E:75:18:0D:BF:2B:9B:3C:BE:26:38:16:19:EF</div>
-      <p class="note" style="margin-top:14px">Vérification sur Android : Paramètres → Applications → UQZ → les informations du package affichent le certificat signataire. Sur ordinateur : <code>keytool -printcert -jarfile uqz-latest.apk</code>.</p>
+    <div class="card" style="--c:#5aa2ff;min-height:190px">
+      <h3>Google Play <span class="soon">bientôt</span></h3>
+      <p>Publication en cours sur le Play Store. L'APK ci-dessus est strictement identique.</p>
+      <a href="https://play.google.com/store/apps/details?id=com.uq.platform" target="_blank" rel="noopener">Voir sur le Play Store →</a>
+    </div>
+    <div class="card" style="--c:#a78bfa;min-height:190px" id="apple">
+      <h3>App Store <span class="soon">bientôt</span></h3>
+      <p>La version iOS est en préparation. UQZ arrive sur iPhone avec les mêmes fonctions.</p>
+      <a href="#apple">Être notifié du lancement →</a>
     </div>
   </div>
-</section>
 
-<section class="sec">
-  <div class="sec-head"><span class="kicker">Versions</span><h2>Historique des builds</h2></div>
-  <div class="dl-card">
-    <table style="width:100%;border-collapse:collapse;font-size:.9rem">
-      <thead><tr style="text-align:left;color:var(--dim);border-bottom:1px solid var(--line)">
-        <th style="padding:10px 8px">Version</th><th style="padding:10px 8px">Fichier</th><th style="padding:10px 8px">Taille</th><th style="padding:10px 8px"></th>
-      </tr></thead>
-      <tbody>
-        <tr style="border-bottom:1px solid var(--line)">
-          <td style="padding:12px 8px"><b>UQZ 1.1</b> <span class="soon">dernière</span></td>
-          <td style="padding:12px 8px"><code>uqz-latest.apk</code></td>
-          <td style="padding:12px 8px">≈ 7,3 Mo</td>
-          <td style="padding:12px 8px"><a class="btn btn-p" href="./uqz-latest.apk" download style="padding:8px 16px;font-size:.82rem">Télécharger</a></td>
-        </tr>
-      </tbody>
-    </table>
-    <p class="note" style="margin-top:14px">Les APK de test signées avec le certificat de développement portent une empreinte différente — elles ne sont jamais distribuées publiquement.</p>
+  <!-- ===== Signature ===== -->
+  <div class="sec-t" style="margin-top:44px"><span class="kicker">Sécurité</span><h2>Vérifiez la signature</h2></div>
+  <div style="max-width:640px">
+    <div class="card" style="--c:#f59e0b">
+      <h3>Empreinte SHA-256 — signature release UQZ</h3>
+      <p>Toute APK officielle UQZ porte cette signature. Si l'empreinte diffère, ne l'installez pas.</p>
+      <div class="fp">26:04:8D:66:1B:06:5F:C7:29:B0:94:19:08:BD:C5:66:BF:9F:4E:75:18:0D:BF:2B:9B:3C:BE:26:38:16:19:EF</div>
+      <p class="note" style="margin-top:14px">Vérification Android : Paramètres → Applications → UQZ → informations du package → certificat signataire. Sur ordinateur : <code>keytool -printcert -jarfile uqz-latest.apk</code>.</p>
+    </div>
   </div>
-</section>
 
+</div>
 </div>
 <footer>
   <div class="fcols">
