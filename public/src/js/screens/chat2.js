@@ -1654,7 +1654,22 @@ export function mount(root, ctx) {
     let r = null;
     try { r = await chatV2Relation(me, peer); } catch { return; }
     relState[peer] = r;
-    if (!r || r.can_chat) return;
+    if (!r) return;
+    /* Invitation envoyee mais pas encore accepee : on PEUT ecrire
+     * (quota inconnu cote serveur) — on affiche juste une note
+     * « en attente » au-dessus du champ, sans le masquer. */
+    if (r.can_chat && r.invitation_envoyee) {
+      const t0 = contactsCache.find((x) => x.peer === peer);
+      const nm0 = dispPseudo(peer, t0 && t0.pseudo);
+      if (invitebar) {
+        invitebar.innerHTML = '<div style="display:flex;align-items:center;gap:10px">' +
+          '<span style="font-size:18px">⏳</span>' +
+          '<span class="tiny" style="flex:1">Invitation envoyée à <b>' + esc(nm0) + '</b> — en attente. Vous pouvez déjà écrire (limite inconnus).</span></div>';
+        invitebar.style.display = 'block';
+      }
+      return;
+    }
+    if (r.can_chat) return;
     const t = contactsCache.find((x) => x.peer === peer);
     const nm = dispPseudo(peer, t && t.pseudo);
     if (r.relation === 'invitation_envoyee') {
