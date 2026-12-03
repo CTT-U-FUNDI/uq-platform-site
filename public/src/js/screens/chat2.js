@@ -247,17 +247,20 @@ async function decPayload(peer, content) {
 /* Pubkeys ECDH des pairs, apprises via contacts/annuaire/connaissances. */
 const peerKeys = new Map();
 
-/* Amis = membres du reseau (followers). friendSet = uq des contacts
- * confirmes ; extraFriends = ajouts faits dans cette session. */
+/* Abonnes = membres du reseau (followers). friendSet = uq des contacts
+ * confirmes ; extraFriends = ajouts faits dans cette session.
+ * ATTENTION : c'est un ABONNEMENT (visible sur le profil public),
+ * pas une AMITIE — l'amitee reste privee et n'apparait nulle part
+ * sur le profil public. */
 const friendSet = new Set();
 const extraFriends = new Set();
 function isFriend(peer) {
   return friendSet.has(peer) || extraFriends.has(peer);
 }
-/* Badge « ami » ou bouton « + reseau » place a la fin du nom. */
+/* Badge « reseau » ou bouton « + reseau » place a la fin du nom. */
 function friendTag(peer, cls) {
   if (isFriend(peer)) {
-    return '<span class="' + (cls || 'icem') + '" title="Ami — dans votre réseau" ' +
+    return '<span class="' + (cls || 'icem') + '" title="Dans votre réseau" ' +
       'style="display:inline-flex;color:#4ade80;flex:0 0 auto">' + icon('users', 'icem') + '</span>';
   }
   return '<span data-addnet="' + esc(peer) + '" role="button" title="Ajouter au réseau" ' +
@@ -652,7 +655,7 @@ function bindNewContact(root) {
         sortContacts(contactsCache).slice(0, 50).map(rowContact).join('');
     }
     if (known.length) {
-      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">AMIS (' + known.length + ')</div>' +
+      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">RÉSEAU (' + known.length + ')</div>' +
         known.slice(0, 40).map(rowKnown).join('');
     }
     box.innerHTML = html || '<div class="empty">Aucun contact — cherche un membre ci-dessus.</div>';
