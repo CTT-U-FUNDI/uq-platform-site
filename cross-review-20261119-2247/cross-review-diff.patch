@@ -1,0 +1,46 @@
+diff --git a/src/v2/V2App.tsx b/src/v2/V2App.tsx
+--- a/src/v2/V2App.tsx
++++ b/src/v2/V2App.tsx
+@@ V3 preview integration @@
++import './styles/v3.css';
++const [previewV3, setPreviewV3] = useState(false);
++const [v3StudioOpen, setV3StudioOpen] = useState(false);
++presentation={previewV3 ? 'list' : 'immersive'}
++onOpenStudioChooser={() => setV3StudioOpen(true)}
++onToggleV3={!previewV3 ? () => setPreviewV3(true) : undefined}
++<div className={`v2-root${previewV3 ? ' v3-root' : ''}`}>
++The preview bar returns users to V2. The Studio chooser invokes existing solo-sale and mini-site/store flows.
++
+diff --git a/src/v2/screens/FeedScreen.tsx b/src/v2/screens/FeedScreen.tsx
+--- a/src/v2/screens/FeedScreen.tsx
++++ b/src/v2/screens/FeedScreen.tsx
+@@ list presentation @@
+++import { V3FeedList } from '../components/V3FeedList';
+++Adds optional list presentation, Studio chooser, preview toggle, profile and notification callbacks.
+++if (presentation === 'list') return <V3FeedList ... onOpenSystemShop={onOpenBoutiqueSysteme} ... />;
++
+diff --git a/src/v2/components/V3FeedList.tsx b/src/v2/components/V3FeedList.tsx
+--- /dev/null
++++ b/src/v2/components/V3FeedList.tsx
+@@ new V3 feed list @@
+++Adds searchable, categorized vertical publication cards; mini-site cards open the existing shop flow with an Explorer action.
+++Appends a system Internet-shop card to empty and populated lists.
+++Does not implement new escrow, reputation, router setup, or offline-wallet logic.
++
+diff --git a/src/v2/styles/v3.css b/src/v2/styles/v3.css
+--- /dev/null
++++ b/src/v2/styles/v3.css
+@@ semantic colors @@
++---v2-accent: #007AFF; --v2-accent-soft: rgba(0, 122, 255, 0.17);
++---v2-positive: #10b981; --v2-negative: #f43f5e;
+++--rgb-blue: 0, 122, 255; --rgb-green: 16, 185, 129; --rgb-red: 244, 63, 94;
+++--v2-accent: rgb(var(--rgb-blue)); --v2-accent-soft: rgba(var(--rgb-blue), 0.17);
+++--v2-positive: rgb(var(--rgb-green)); --v2-negative: rgb(var(--rgb-red));
++All V3 uses of these color literals now reference RGB variables; backgrounds reuse --v2-bg.
+@@ Android safe-area padding @@
++-padding: 8px 16px;
+++padding: 8px calc(16px + env(safe-area-inset-right, 0px)) 8px calc(16px + env(safe-area-inset-left, 0px));
++-padding: 17px 16px 128px;
+++padding: 17px calc(16px + env(safe-area-inset-right, 0px)) calc(128px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
++-padding: 16px;
+++padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));

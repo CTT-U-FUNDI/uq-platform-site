@@ -3,7 +3,7 @@ import { ScreenProvider } from './context/ScreenContext';
 import apiClient, { hasToken, checkTokenValidity, forceLogout } from './api/client';
 import { ThemeProvider, useTheme } from './theme/ThemeContext';
 import { Language, LanguageProvider, useLanguage } from './i18n/LanguageContext';
-import { LoginScreen } from './screens/LoginScreen';
+import { AuthScreen } from './app/screens/AuthScreen';
 import { CreateAccountScreen } from './screens/CreateAccountScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
 import { StudioPage } from './features/studio/pages/StudioPage';
@@ -227,9 +227,9 @@ function AppInner() {
       );
     }
     return (
-      <LoginScreen
-        onLoginSuccess={handleLoginSuccess}
-        onCreateAccount={() => setIsCreatingAccount(true)}
+      <AuthScreen
+        onLogin={() => setIsAuthenticated(true)}
+        onCreate={() => setIsCreatingAccount(true)}
       />
     );
   }

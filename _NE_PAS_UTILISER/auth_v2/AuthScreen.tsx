@@ -8,7 +8,7 @@ import { useSession } from '../../../v2/lib/session';
 import { enregistrerPasskey, etatBiometrie, lireCleAppareil } from '../../../v2/lib/webauthn';
 import { LogoUQ } from '../../../components/ui/LogoUQ';
 import { AuthAiSheet } from '../components/AuthAiSheet';
-import '../styles/auth-cine.css';
+import '../../../v2/styles/auth-cine.css';
 import {
   authFinalize,
   authForgotPassword,

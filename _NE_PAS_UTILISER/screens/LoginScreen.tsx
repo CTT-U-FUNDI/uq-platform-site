@@ -3,9 +3,9 @@ import apiClient from '../api/client';
 import { LogoUQ } from '../components/ui/LogoUQ';
 import { Icon } from '../components/ui/Icon';
 import {
-  IconMedal, IconUnlock, IconIdCard,
-  IconKeypad, IconMail, IconKey, IconSparkle,
-  IconDNA, IconFingerprint, IconEye, IconMoreVertical
+  IconUnlock, IconIdCard,
+  IconKeypad, IconMail, IconKey,
+  IconEye, IconMoreVertical
 } from '../components/ui/Icons';
 import { useScreen } from '../context/ScreenContext';
 import {
@@ -20,10 +20,8 @@ interface LoginScreenProps {
 
 type LoginStep =
   | 'numero'      // Écran 1 : Numéro UQ
-  | 'password'    // Écran 2 : Email + Mot de passe
+  | 'password'    // Écran 2 : Mot de passe
   | 'code3543'    // Écran 3 : Code 3543 (owner)
-  | 'code2fa'     // Écran 4 : 2FA
-  | 'biometrie'   // Écran 5 : Biométrie
   | 'iphone';     // Mode iPhone (blocage)
 
 interface IphoneState {
@@ -45,11 +43,9 @@ export function LoginScreen({ onLoginSuccess, onCreateAccount }: LoginScreenProp
   // ÉTAT
   // ====================
   const [step, setStep] = useState<LoginStep>('numero');
-  const [numero, setNumero] = useState('');
-  const [email, setEmail] = useState('');
+  const [numero, setNumero] = useState('UQ-');
   const [password, setPassword] = useState('');
   const [code3543, setCode3543] = useState('');
-  const [code2fa, setCode2fa] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -58,6 +54,7 @@ export function LoginScreen({ onLoginSuccess, onCreateAccount }: LoginScreenProp
 
   const [sessionId, setSessionId] = useState('');
   const [tfaToken, setTfaToken] = useState('');
+  const [uqEmail, setUqEmail] = useState('');
 
   const [flashMsg, setFlashMsg] = useState('');
   const [flashType, setFlashType] = useState<'error' | 'attempt'>('error');
@@ -188,6 +185,7 @@ export function LoginScreen({ onLoginSuccess, onCreateAccount }: LoginScreenProp
 
       setSessionId(data.session_id);
       setTfaToken(data.tfa_token);
+      setUqEmail(String(data.uq_email || '').trim());
       setIsOwner(data.is_owner === true);
       if (data.is_owner === true) {
         localStorage.setItem('uq_is_owner', 'true');
@@ -213,12 +211,20 @@ export function LoginScreen({ onLoginSuccess, onCreateAccount }: LoginScreenProp
     setLoading(true); setError('');
 
     try {
+      // step2 exige l'email du compte : il vient de step1 (uq_email)
+      if (!uqEmail) {
+        setLoading(false);
+        setError('Session incomplete — re-saisis ton numero UQ.');
+        setStep('numero');
+        return;
+      }
       const resp = await apiClient.post(
         '/api/secure/step2',
         {
           session_id: sessionId,
           tfa_token: tfaToken,
-          password,
+          email: uqEmail,
+          password: password.trim(),
         },
         { validateStatus: () => true },
       );
@@ -254,13 +260,13 @@ export function LoginScreen({ onLoginSuccess, onCreateAccount }: LoginScreenProp
         return;
       }
 
-      // ===== USER → 2FA =====
-      if (data.status === 'step_required' && !data.is_owner) {
-        const visualCode = Math.floor(100000 + Math.random() * 900000).toString();
-        setCode2fa(visualCode);
-        setTfaToken(data.tfa_token);
+      // ===== USER ou OWNER sans PIN → finalisation directe =====
+      if (data.status === 'step_required' || data.status === 'success') {
+        const owner = data.is_owner !== undefined ? Boolean(data.is_owner) : isOwner;
+        const token = data.tfa_token || tfaToken;
+        if (data.tfa_token) setTfaToken(data.tfa_token);
         setLoading(false);
-        setStep('code2fa');
+        await finaliser(owner, token);
         return;
       }
 
@@ -306,11 +312,16 @@ export function LoginScreen({ onLoginSuccess, onCreateAccount }: LoginScreenProp
         return;
       }
 
-      setTfaToken(data.tfa_token);
-      const visualCode = Math.floor(100000 + Math.random() * 900000).toString();
-      setCode2fa(visualCode);
+      if (data.status !== 'step_required' && data.status !== 'success') {
+        setLoading(false);
+        showErrorFlash();
+        return;
+      }
+
+      const token = data.tfa_token || tfaToken;
+      if (data.tfa_token) setTfaToken(data.tfa_token);
       setLoading(false);
-      setStep('code2fa');
+      await finaliser(true, token);
     } catch (err) {
       setLoading(false);
       showErrorFlash();
@@ -318,45 +329,47 @@ export function LoginScreen({ onLoginSuccess, onCreateAccount }: LoginScreenProp
   };
 
   // ====================
-  // ÉTAPE 4 : 2FA
+  // FINALISATION : JWT + enrôlement passkey appareil
   // ====================
-  const handle2FASubmit = () => {
-    setStep('biometrie');
-  };
-
-  // ====================
-  // ÉTAPE 5 : BIOMÉTRIE → CONNEXION
-  // ====================
-  const handleBiometrie = async () => {
+  const finaliser = async (owner: boolean, token2fa: string) => {
     setLoading(true); setError('');
-
     try {
-      await new Promise(resolve => setTimeout(resolve, 1500));
-
-      const endpoint = isOwner ? '/api/secure/finalize-owner' : '/api/secure/finalize-user';
-
+      const endpoint = owner ? '/api/secure/finalize-owner' : '/api/secure/finalize-user';
       const resp = await apiClient.post(
         endpoint,
         {
           session_id: sessionId,
-          tfa_token: tfaToken,
+          tfa_token: token2fa,
+          credential_id: localStorage.getItem('uq_passkey_credential_id') || '',
         },
         { validateStatus: () => true },
       );
       const data = resp.data;
 
-      if (resp.status < 200 || resp.status >= 300 || data.status !== 'success') {
+      if (resp.status < 200 || resp.status >= 300 || data.status !== 'success' || !data.token) {
         setLoading(false);
         showErrorFlash();
         return;
       }
 
       localStorage.setItem('uq_token', data.token);
-      localStorage.setItem('uq_number', data.uq_number);
+      localStorage.setItem('uq_number', data.uq_number || numero);
       if (data.uq_email) localStorage.setItem('uq_email', data.uq_email);
       if (data.uq_pseudo) localStorage.setItem('uq_pseudo', data.uq_pseudo);
       if (data.display_name) localStorage.setItem('uq_name', data.display_name);
       if (data.account) localStorage.setItem('uq_account', JSON.stringify(data.account));
+      if (owner) localStorage.setItem('uq_is_owner', 'true');
+      else localStorage.removeItem('uq_is_owner');
+
+      // Enrôle la passkey de cet appareil (biométrie/PIN système) — silencieux
+      // si WebAuthn est indisponible.
+      const uqNum = data.uq_number || numero;
+      try {
+        const { etatBiometrie, enregistrerPasskey } = await import('../v2/lib/webauthn');
+        if (uqNum && etatBiometrie().disponible && !localStorage.getItem('uq_passkey_credential_id')) {
+          void enregistrerPasskey(uqNum).catch(() => {});
+        }
+      } catch { /* WebAuthn indisponible */ }
 
       onLoginSuccess(data.token);
     } catch (err) {
@@ -427,7 +440,7 @@ export function LoginScreen({ onLoginSuccess, onCreateAccount }: LoginScreenProp
           </p>
           <div className="w-full max-w-sm">
             <label className="flex items-center justify-center gap-2 mb-3 text-sm font-bold tracking-wider bg-uq-gradient bg-clip-text text-transparent uppercase">
-              <IconMedal size={16} color="#7B5EA7" />
+              <IconIdCard size={16} color="#7B5EA7" />
               <span>Numéro UQ</span>
             </label>
             <input ref={uqInputRef} type="text" value={numero}
@@ -538,9 +551,9 @@ export function LoginScreen({ onLoginSuccess, onCreateAccount }: LoginScreenProp
                   <IconMail size={14} color="#8E8E9A" />
                   <span>EMAIL UQ</span>
                 </label>
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                  placeholder="tonpseudo@zando.uq"
-                  className="input-lueur w-full bg-uq-card-light border border-uq-border rounded-ios px-4 py-3 text-uq-text placeholder-uq-text-muted focus:outline-none focus:border-uq-blue-light" />
+                <div className="input-lueur w-full bg-uq-card-light border border-uq-border rounded-ios px-4 py-3 text-uq-text truncate">
+                  {uqEmail || '…'}
+                </div>
               </div>
               <div>
                 <label className="flex items-center gap-2 text-uq-text-secondary text-sm mb-2">
@@ -594,7 +607,7 @@ export function LoginScreen({ onLoginSuccess, onCreateAccount }: LoginScreenProp
                 </div>
               ))}
             </div>
-            <input type="tel" inputMode="numeric" maxLength={6} value={code3543}
+            <input type="password" inputMode="numeric" maxLength={6} value={code3543}
               onChange={(e) => setCode3543(e.target.value.replace(/\D/g, '').slice(0, 6))}
               onKeyDown={(e) => e.key === 'Enter' && code3543.length >= 4 && handle3543Submit()}
               className="input-lueur w-full bg-uq-card-light border border-uq-border rounded-ios px-4 py-4 text-uq-text text-center text-2xl tracking-widest placeholder-uq-text-muted focus:outline-none focus:border-uq-blue-light"
@@ -608,65 +621,6 @@ export function LoginScreen({ onLoginSuccess, onCreateAccount }: LoginScreenProp
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════ */}
-      {/* ÉCRAN 4 : 2FA                                          */}
-      {/* ═══════════════════════════════════════════════════════ */}
-      {step === 'code2fa' && (
-        <div className="flex-1 flex flex-col items-center justify-center px-6 fade-in relative z-10">
-          <LogoUQ variant="login" />
-          <div className="w-full max-w-sm mt-8">
-            <div className="input-lueur w-full bg-uq-card-light border border-uq-success rounded-ios px-4 py-3 text-uq-text text-center mb-6">
-              {numero} ✓
-            </div>
-            <div className="flex items-center justify-center gap-2 text-uq-text-secondary mb-4">
-              <IconSparkle size={18} color="#7B5EA7" />
-              <span>Code 2FA généré</span>
-            </div>
-            <div className="w-full bg-uq-card rounded-ios px-4 py-6 text-center mb-6 border-2 border-uq-blue-light">
-              <p className="flex items-center justify-center gap-2 text-uq-blue-light text-3xl font-bold tracking-widest">
-                <IconSparkle size={20} color="#4A9EFF" />
-                <span>{code2fa.split('').join(' ')}</span>
-                <IconSparkle size={20} color="#4A9EFF" />
-              </p>
-            </div>
-            <button onClick={handle2FASubmit}
-              className="w-full py-4 rounded-pill bg-uq-gradient text-white font-semibold active:scale-95 transition-transform">
-              VÉRIFIER
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ═══════════════════════════════════════════════════════ */}
-      {/* ÉCRAN 5 : BIOMÉTRIE                                    */}
-      {/* ═══════════════════════════════════════════════════════ */}
-      {step === 'biometrie' && (
-        <div className="flex-1 flex flex-col items-center justify-center px-6 fade-in relative z-10">
-          <div className="flex items-center justify-center gap-3 mb-3">
-            <IconDNA size={28} color="#4A9EFF" />
-            <h2 className="text-uq-text text-2xl font-bold text-center">Confirmation biométrique</h2>
-          </div>
-          <p className="text-uq-text-secondary text-center mb-10 max-w-sm">
-            L'IA vérifie automatiquement
-          </p>
-          <button onClick={handleBiometrie} disabled={loading}
-            className="w-40 h-40 rounded-full bg-uq-card border-2 border-uq-blue-light animate-poumon-bleu relative flex items-center justify-center active:scale-95 transition-transform disabled:opacity-50 mb-6">
-            <IconFingerprint size={80} color="#4A9EFF" />
-          </button>
-          <p className="text-uq-text font-semibold mb-2">SCANNEZ VOTRE EMPREINTE</p>
-          <div className="flex items-center gap-4 my-6 w-full max-w-xs">
-            <div className="h-px bg-uq-border flex-1" />
-            <span className="text-uq-text-muted text-sm">OU</span>
-            <div className="h-px bg-uq-border flex-1" />
-          </div>
-          <button onClick={handleBiometrie} disabled={loading}
-            className="w-40 h-40 rounded-full bg-uq-card border-2 border-uq-purple animate-poumon-bleu relative flex items-center justify-center active:scale-95 transition-transform disabled:opacity-50">
-            <IconEye size={80} color="#B5378C" />
-          </button>
-          <p className="text-uq-text font-semibold mt-4">SCANNEZ VOTRE VISAGE</p>
-          {loading && <p className="text-uq-blue-light mt-6 animate-pulse">Vérification en cours...</p>}
-        </div>
-      )}
     </div>
   );
 }

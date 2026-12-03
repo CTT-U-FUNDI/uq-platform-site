@@ -13,7 +13,7 @@ import {
   authStep1,
   authStep2,
 } from '../../../v2/lib/api';
-import '../styles/auth-cine.css';
+import '../../../v2/styles/auth-cine.css';
 
 type Etape = 'numero' | 'password' | 'code_owner' | 'succes';
 
@@ -60,6 +60,7 @@ export function MobileLoginScreen({ onCreateAccount }: Props) {
   // Etat de session serveur (transporte entre les etapes)
   const [sessionId, setSessionId] = useState('');
   const [tfaToken, setTfaToken] = useState('');
+  const [uqEmail, setUqEmail] = useState('');
   const [isOwner, setIsOwner] = useState(false);
   const [tentativesOk, setTentativesOk] = useState(0);
 
@@ -161,6 +162,7 @@ export function MobileLoginScreen({ onCreateAccount }: Props) {
       }
       setSessionId(res.session_id);
       setTfaToken(res.tfa_token);
+      setUqEmail(String(res.uq_email || '').trim());
       setIsOwner(Boolean(res.is_owner));
       setEtape('password');
     } catch {
@@ -190,15 +192,21 @@ export function MobileLoginScreen({ onCreateAccount }: Props) {
 
   const soumettrePassword = async () => {
     if (busy) return;
-    if (!password) {
+    const pwd = password.trim();
+    if (!pwd) {
       setError('Entre ton mot de passe.');
       return;
     }
     setBusy(true);
     setError('');
     try {
-      // email volontairement vide : le serveur le resout depuis le UQ
-      const res = await authStep2(sessionId, tfaToken, '', password);
+      // step2 exige l'email du compte : il vient de step1 (uq_email)
+      if (!uqEmail) {
+        setError('Session incomplete — re-saisis ton numero UQ.');
+        setEtape('numero');
+        return;
+      }
+      const res = await authStep2(sessionId, tfaToken, uqEmail, pwd);
       if (res.status === 'attempt_required') {
         // Owner : confirmation intermédiaire -> on recree une etape propre
         setTentativesOk((res.attempts_ok as number) || tentativesOk + 1);

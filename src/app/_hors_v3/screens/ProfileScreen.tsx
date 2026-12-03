@@ -58,6 +58,7 @@ import {
   type Preferences,
 } from '../../../v2/lib/api';
 import { compressImageFile, dataUrlBytes, formatBytes, pickImageFile } from '../../../v2/lib/image';
+import { etatBiometrie, validerTransactionParPasskey } from '../../../v2/lib/webauthn';
 import { formatDate, formatDateTime, formatCount, formatNumber, initials } from '../../../v2/lib/format';
 import {
   exportLearning,
@@ -348,7 +349,23 @@ export function ProfileScreen({
    * confirmation et mot de passe du compte. Le backend remplace le PIN via
    * /api/account/pin/set des que old_pin + password sont fournis.
    */
+  /**
+   * Opération critique (PIN, mot de passe, suppression) : si la biométrie
+   * de l'appareil est disponible, on exige une validation fraîche par la
+   * cle de l'appareil — le déverrouillage, pas le KYC.
+   */
+  const exigerBiometrie = async (operation: string): Promise<boolean> => {
+    if (!etatBiometrie().disponible) return true; // repli : mot de passe déjà exigé
+    const r = await validerTransactionParPasskey(uq, `op:${operation}`);
+    if (!r.ok) {
+      toast(r.message || 'Validation biométrique requise', 'error');
+      return false;
+    }
+    return true;
+  };
+
   const savePin = async () => {
+    if (!(await exigerBiometrie('pin-set'))) return;
     if (pinConfigured && oldPin.length !== pinLength) {
       toast(`L'ancien PIN doit contenir ${pinLength} chiffres`, 'error');
       return;
@@ -395,6 +412,7 @@ export function ProfileScreen({
   };
 
   const deletePin = async () => {
+    if (!(await exigerBiometrie('pin-delete'))) return;
     setBusy(true);
     try {
       await removePin(uq, pinPassword || undefined);
@@ -409,6 +427,7 @@ export function ProfileScreen({
   };
 
   const savePassword = async () => {
+    if (!(await exigerBiometrie('password-change'))) return;
     if (nextPassword.length < 6) {
       toast('Le nouveau mot de passe est trop court', 'error');
       return;
@@ -792,6 +811,37 @@ export function ProfileScreen({
                   i
                 </button></div>
           )}
+          {(() => {
+            const rep = (me.data?.me as any)?.reputation || (statsPubliques.data as any)?.reputation;
+            if (!rep) return null;
+            const parts = [
+              { n: Number(rep.vert) || 0, c: '#22c55e' },
+              { n: Number(rep.blanc) || 0, c: '#9ca3af' },
+              { n: Number(rep.orange) || 0, c: '#f97316' },
+              { n: Number(rep.rouge) || 0, c: '#ef4444' },
+              { n: Number(rep.noir) || 0, c: '#111827' },
+            ];
+            const total = parts.reduce((a, p) => a + p.n, 0);
+            if (total <= 0) return null;
+            return (
+              <div style={{ padding: '0 16px 16px' }}>
+                <div
+                  role="img"
+                  aria-label="Repartition de la reputation"
+                  style={{ display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', background: 'var(--v2-line)' }}
+                >
+                  {parts.filter((p) => p.n > 0).map((p, i) => (
+                    <div key={i} style={{ width: `${(p.n / total) * 100}%`, background: p.c }} />
+                  ))}
+                </div>
+                <div className="v2-muted" style={{ fontSize: 11, marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {parts.filter((p) => p.n > 0).map((p, i) => (
+                    <span key={i}><span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: 4, background: p.c, marginRight: 3 }} />{p.n}</span>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
           {me.data?.me.description?.trim() ? (
             <div style={{ padding: '0 16px 16px', fontSize: 13, lineHeight: 1.45 }}>
               {me.data.me.description}

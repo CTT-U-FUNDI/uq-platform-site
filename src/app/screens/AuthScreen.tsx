@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import apiClient from '../../api/client';
+import { enregistrerPasskey, etatBiometrie } from '../../v2/lib/webauthn';
 import { Icon } from '../../components/ui/Icon';
 import { ZandoMark } from '../_hors_v3/components/ZandoMark';
 import { AuthAiSheet } from '../_hors_v3/components/AuthAiSheet';
@@ -12,9 +13,42 @@ type AuthSession = {
   sessionId: string;
   tfaToken: string;
   isOwner?: boolean;
+  /** Email UQ du compte, renvoyé par step1 — step2 l'exige. */
+  uqEmail?: string;
 };
 
 const unwrap = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data);
+
+/** Traduit les erreurs brutes (réseau, backend, axios) en messages simples. */
+const messageErreur = (e: any, fallback: string): string => {
+  const brut = String(e?.response?.data?.message || e?.message || '');
+  const bas = brut.toLowerCase();
+  if (!e?.response || brut === 'Network Error') {
+    return 'Souci côté serveur — on l’améliore. Vérifie tes données mobiles ou le Wi-Fi, puis réessaie.';
+  }
+  if (e?.code === 'ECONNABORTED' || bas.includes('timeout')) {
+    return 'Serveur en amélioration — réessaie dans un instant.';
+  }
+  if (bas.includes('introuvable') || bas.includes('inexistant') || bas.includes('not found') || bas.includes('no such')) {
+    return 'Aucun compte trouvé avec ce numéro UQ. Vérifie les chiffres et réessaie.';
+  }
+  if (bas.includes('invalide') || bas.includes('invalid') || bas.includes('malform')) {
+    return 'Numéro UQ invalide — il doit commencer par UQ- suivi de chiffres.';
+  }
+  if (bas.includes('mauvaise') || bas.includes('incorrect') || bas.includes('wrong') || bas.includes('identifiant') || bas.includes('credential')) {
+    return 'Identifiants incorrects — vérifie et réessaie.';
+  }
+  if (bas.includes('pin')) {
+    return 'Code PIN incorrect — vérifie et réessaie.';
+  }
+  if (bas.includes('expir') || bas.includes('session')) {
+    return 'Session expirée — recommence depuis le numéro UQ.';
+  }
+  if (bas.includes('bloqu') || bas.includes('lock') || bas.includes('tentative') || bas.includes('attempt')) {
+    return 'Trop de tentatives — attends quelques minutes avant de réessayer.';
+  }
+  return brut || fallback;
+};
 
 interface Props {
   onLogin: () => void;
@@ -36,7 +70,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
 
   const sendStep1 = async () => {
     const num = uq.trim().toUpperCase();
-    if (!/^UQ-[A-Z0-9-]+$/.test(num)) { setError('Saisissez un numéro UQ valide.'); return; }
+    if (!/^UQ-\d{1,15}$/.test(num)) { setError('Numéro incomplet — il faut entre 8 et 15 chiffres après UQ-.'); return; }
     setBusy(true); setError('');
     try {
       // Le serveur Render peut être en veille (cold start ~50 s) : une
@@ -50,12 +84,17 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         await new Promise((r) => setTimeout(r, 4000));
         data = await unwrap<any>(apiClient.post('/api/secure/step1', { uq_number: num }));
       }
-      if (!data.session_id || !data.tfa_token) throw new Error('Réponse de connexion incomplète.');
-      setSession({ sessionId: data.session_id, tfaToken: data.tfa_token, isOwner: Boolean(data.is_owner) });
+      if (!data.session_id || !data.tfa_token) throw new Error('Réponse du serveur incomplète — réessaie.');
+      setSession({
+        sessionId: data.session_id,
+        tfaToken: data.tfa_token,
+        isOwner: Boolean(data.is_owner),
+        uqEmail: data.uq_email || '',
+      });
       setUq(num);
       setStep('password');
     } catch (e: any) {
-      setError(e?.response?.data?.message || e?.message || 'Compte introuvable.');
+      setError(messageErreur(e, 'Aucun compte trouvé avec ce numéro UQ. Vérifie les chiffres et réessaie.'));
     } finally { setBusy(false); }
   };
 
@@ -65,18 +104,28 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       session_id: authSession.sessionId,
       tfa_token: authSession.tfaToken,
     }));
-    if (data.status !== 'success' || !data.token) throw new Error(data.message || 'La session n’a pas pu être finalisée.');
+    if (data.status !== 'success' || !data.token) throw new Error(data.message || 'La session n’a pas pu aboutir — réessaie.');
     localStorage.setItem('uq_token', data.token);
     if (data.uq_number) localStorage.setItem('uq_number', data.uq_number);
     if (data.uq_email) localStorage.setItem('uq_email', data.uq_email);
     if (data.uq_pseudo) localStorage.setItem('uq_pseudo', data.uq_pseudo);
     if (data.display_name) localStorage.setItem('uq_name', data.display_name);
     if (data.account) localStorage.setItem('uq_account', JSON.stringify(data.account));
+    /* Déverrouillage appareil : après un contrôle complet réussi, on enrôle
+     * la passkey de cet appareil (biométrie/PIN système) — silencieux si
+     * WebAuthn est indisponible (WebView Android sans pont). */
+    const uqNum = data.uq_number || localStorage.getItem('uq_number') || '';
+    if (uqNum && etatBiometrie().disponible && !localStorage.getItem('uq_passkey_credential_id')) {
+      void enregistrerPasskey(uqNum).catch(() => {});
+    }
     onLogin();
   };
 
   const sendPassword = async () => {
-    if (!password) { setError('Mot de passe requis.'); return; }
+    const pwd = password.trim();
+    if (!pwd) { setError('Entre ton mot de passe pour continuer.'); return; }
+    if (pwd.length < 4) { setError('Mot de passe trop court — 4 caractères minimum.'); return; }
+    if (pwd.length > 128) { setError('Mot de passe trop long — 128 caractères maximum.'); return; }
     setBusy(true); setError('');
     try {
       let current: AuthSession | null = null;
@@ -84,22 +133,26 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       let needsPin = false;
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const first = attempt === 0 && session
-          ? { session_id: session.sessionId, tfa_token: session.tfaToken, is_owner: session.isOwner }
+          ? { session_id: session.sessionId, tfa_token: session.tfaToken, is_owner: session.isOwner, uq_email: session.uqEmail }
           : await unwrap<any>(apiClient.post('/api/secure/step1', { uq_number: uq }));
-        if (!first.session_id || !first.tfa_token) throw new Error('Session de connexion indisponible.');
+        if (!first.session_id || !first.tfa_token) throw new Error('Session de connexion indisponible — recommence.');
+        // step2 exige email + password : l'email vient de step1 (uq_email).
+        const email = String(first.uq_email || session?.uqEmail || '').trim();
+        if (!email) throw new Error('Email du compte introuvable — reconnecte-toi depuis le début.');
         const second = await unwrap<any>(apiClient.post('/api/secure/step2', {
           session_id: first.session_id,
           tfa_token: first.tfa_token,
-          password,
+          email,
+          password: pwd,
         }));
         if (second.status === 'attempt_required') continue;
-        if (second.status !== 'step_required' && second.status !== 'success') throw new Error(second.message || 'Identifiants incorrects.');
+        if (second.status !== 'step_required' && second.status !== 'success') throw new Error(second.message || 'Identifiants incorrects — vérifie l’email et le mot de passe.');
         owner = Boolean(second.is_owner ?? first.is_owner);
         current = { sessionId: first.session_id, tfaToken: second.tfa_token || first.tfa_token };
         needsPin = owner && Number(second.step) === 3;
         break;
       }
-      if (!current) throw new Error('La vérification n’a pas abouti. Réessayez.');
+      if (!current) throw new Error('La vérification n’a pas abouti — réessaie.');
       setPassword('');
       if (needsPin) {
         setSession(current);
@@ -108,12 +161,12 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       }
       await finalize(owner, current);
     } catch (e: any) {
-      setError(e?.response?.data?.message || e?.message || 'Connexion impossible.');
+      setError(messageErreur(e, 'Connexion impossible pour le moment. Vérifie ta connexion et réessaie.'));
     } finally { setBusy(false); }
   };
 
   const sendPin = async () => {
-    if (!session || pin.length < 4) { setError('Code PIN requis.'); return; }
+    if (!session || pin.length < 4) { setError('Entre ton code PIN pour finaliser la connexion.'); return; }
     setBusy(true); setError('');
     try {
       const data = await unwrap<any>(apiClient.post('/api/secure/step-login-pin', {
@@ -121,10 +174,57 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         tfa_token: session.tfaToken,
         login_pin: pin,
       }));
-      if (data.status !== 'step_required' && data.status !== 'success') throw new Error(data.message || 'Code PIN incorrect.');
+      if (data.status !== 'step_required' && data.status !== 'success') throw new Error(data.message || 'Code PIN incorrect — vérifie et réessaie.');
       await finalize(true, { ...session, tfaToken: data.tfa_token || session.tfaToken });
     } catch (e: any) {
-      setError(e?.response?.data?.message || e?.message || 'Code PIN incorrect.');
+      setError(messageErreur(e, 'Code PIN incorrect — vérifie et réessaie.'));
+    } finally { setBusy(false); }
+  };
+
+  /* Mode démo : VRAIE connexion avec le compte démo du serveur
+   * (UQ-230775381370 / mot de passe fixe). Même parcours secure que le
+   * login normal — step1 → step2 → finalize → token réel. */
+  const DEMO_UQ = 'UQ-230775381370';
+  const DEMO_PASS = 'Demo@2026!Uq';
+  const demoLogin = async () => {
+    setBusy(true); setError('');
+    try {
+      const s1 = await unwrap<any>(apiClient.post('/api/secure/step1', { uq_number: DEMO_UQ }));
+      if (!s1.session_id || !s1.tfa_token) throw new Error('Réponse de connexion incomplète.');
+      const email = String(s1.uq_email || '').trim();
+      if (!email) throw new Error('Email du compte démo indisponible.');
+      const s2 = await unwrap<any>(apiClient.post('/api/secure/step2', {
+        session_id: s1.session_id,
+        tfa_token: s1.tfa_token,
+        email,
+        password: DEMO_PASS,
+      }));
+      if (s2.status !== 'step_required' && s2.status !== 'success') {
+        throw new Error(s2.message || 'Identifiants du compte démo incorrects.');
+      }
+      const owner = Boolean(s2.is_owner ?? s1.is_owner);
+      const needsPin = owner && Number(s2.step) === 3;
+      if (needsPin) {
+        setSession({ sessionId: s1.session_id, tfaToken: s2.tfa_token || s1.tfa_token, isOwner: true, uqEmail: email });
+        setStep('pin');
+        return;
+      }
+      const cur = { sessionId: s1.session_id, tfaToken: s2.tfa_token || s1.tfa_token };
+      const ep = owner ? '/api/secure/finalize-owner' : '/api/secure/finalize-user';
+      const fin = await unwrap<any>(apiClient.post(ep, {
+        session_id: cur.sessionId,
+        tfa_token: cur.tfaToken,
+      }));
+      if (fin.status !== 'success' || !fin.token) throw new Error(fin.message || 'Session démo non finalisée.');
+      localStorage.setItem('uq_token', fin.token);
+      if (fin.uq_number) localStorage.setItem('uq_number', fin.uq_number);
+      if (fin.uq_email) localStorage.setItem('uq_email', fin.uq_email);
+      if (fin.uq_pseudo) localStorage.setItem('uq_pseudo', fin.uq_pseudo);
+      if (fin.display_name) localStorage.setItem('uq_name', fin.display_name);
+      if (fin.account) localStorage.setItem('uq_account', JSON.stringify(fin.account));
+      onLogin();
+    } catch (e: any) {
+      setError(messageErreur(e, 'Mode démo indisponible pour le moment.'));
     } finally { setBusy(false); }
   };
 
@@ -137,48 +237,84 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
   };
 
   return (
-    <div className="zs-root uq-auth-shell">
+    <div className="zs-root uq-auth-shell" style={{ paddingBottom: 'calc(clamp(20px,6vh,48px) + env(safe-area-inset-bottom, 0px))' }}>
       {/* Logo */}
-      <div style={{ textAlign: 'center', marginTop: 48, marginBottom: 28 }}>
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
-          <ZandoMark size={56} zoom={1.08} />
+      <div style={{ textAlign: 'center', marginBottom: 30 }}>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+          <div style={{ position: 'relative', borderRadius: '24%', overflow: 'hidden', boxShadow: '0 12px 32px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.06)' }}>
+            <ZandoMark size={64} zoom={1.08} />
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute', inset: 0, borderRadius: 'inherit', pointerEvents: 'none',
+                background: 'radial-gradient(circle at 50% 42%, rgba(0,0,0,0) 40%, rgba(0,0,0,.38) 100%)',
+                mixBlendMode: 'multiply',
+              }}
+            />
+          </div>
         </div>
-        <div style={{ fontSize: 11, color: '#ffffff', marginTop: 4, fontWeight: 500 }}>
-          {step === 'account' ? 'Saisis ton numéro UQZ' : step === 'password' ? 'Mot de passe' : 'Vérification PIN'}
+        <div style={{ fontSize: 13, color: '#ffffff', marginTop: 6, fontWeight: 600, letterSpacing: '.02em' }}>
+          {step === 'account' ? (
+            <>
+              Saisis ton ID <span style={{ color: '#3b9dff', fontWeight: 800 }}>UQ</span>
+            </>
+          ) : step === 'password' ? 'Mot de passe' : 'Vérification PIN'}
         </div>
       </div>
 
       {step === 'account' && (
         <div className="uq-auth-form">
-          <input
-            className="zs-field-box"
-            value={uq}
-            onChange={(e) =>
-              setUq(
-                'UQ-' +
-                  e.target.value
-                    .replace(/^UQ-/i, '')
-                    .toUpperCase()
-                    .replace(/[^A-Z0-9-]/g, ''),
-              )
-            }
-            placeholder="UQ-00000000"
-            inputMode="text"
-            autoComplete="username"
-            autoFocus
-            style={{ textAlign: 'center', letterSpacing: 1 }}
-          />
-          <button className="zs-btn-primary" disabled={busy} onClick={sendStep1} style={{ minHeight: 50 }}>
-            {busy ? 'Vérification…' : 'Continuer'}
-          </button>
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, background: 'var(--surface)', borderRadius: 18, padding: '6px 10px 6px 50px', minHeight: 50, width: 'min(280px, 100%)', margin: '0 auto' }}>
+            <span style={{ fontWeight: 800, letterSpacing: 1, color: '#3b9dff', flex: 'none' }}>UQ-</span>
+            <input
+              value={uq.replace(/^UQ-/i, '')}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 15);
+                setUq(digits ? 'UQ-' + digits : '');
+              }}
+              placeholder="00000000"
+              inputMode="numeric"
+              autoComplete="username"
+              autoFocus
+              maxLength={15}
+              style={{ width: '14ch', border: 'none', outline: 'none', background: 'transparent', color: '#fff', fontFamily: 'inherit', fontSize: 15, letterSpacing: 1, textAlign: 'left' }}
+            />
+          </div>
+          {(() => {
+            const digits = uq.replace(/^UQ-/i, '');
+            const ready = digits.length >= 8;
+            return (
+              <button
+                className="zs-btn-primary"
+                disabled={busy || !ready}
+                onClick={sendStep1}
+                style={{
+                  display: 'block',
+                  width: 'min(220px, 72%)',
+                  minHeight: 44,
+                  margin: '0 auto',
+                  borderRadius: 14,
+                  border: ready ? '1px solid rgba(59,157,255,.6)' : '1px solid rgba(255,255,255,.1)',
+                  background: ready
+                    ? 'linear-gradient(135deg,#3b9dff,#8a2be2)'
+                    : 'rgba(255,255,255,.06)',
+                  color: ready ? '#fff' : 'rgba(255,255,255,.35)',
+                  boxShadow: ready ? '0 4px 16px rgba(59,157,255,.3)' : 'none',
+                  transition: 'all .5s ease',
+                }}
+              >
+                {busy ? 'Vérification…' : 'Continuer'}
+              </button>
+            );
+          })()}
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 18 }}>
             <button
               type="button"
               aria-label="Plus d'options"
               onClick={() => setMenuOpen(true)}
               style={{
-                width: 34,
-                height: 34,
+                width: 40,
+                height: 40,
                 borderRadius: 12,
                 border: '1px solid rgba(255,255,255,.12)',
                 background: 'rgba(20,17,35,.85)',
@@ -189,7 +325,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
                 cursor: 'pointer',
               }}
             >
-              <Icon name="moreHorizontal" size={16} />
+              <Icon name="moreHorizontal" size={18} />
             </button>
           </div>
         </div>
@@ -199,7 +335,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         <div className="uq-auth-form">
           <input
             className="zs-field-box" type="password" autoComplete="current-password" placeholder="Mot de passe"
-            value={password} onChange={(e) => setPassword(e.target.value)} autoFocus
+            value={password} onChange={(e) => setPassword(e.target.value)} autoFocus maxLength={64}
           />
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="zs-btn-secondary" style={{ flex: 1 }} onClick={goBack}>Retour</button>
@@ -212,7 +348,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         <div className="uq-auth-form">
           <input
             className="zs-field-box" type="password" inputMode="numeric" autoComplete="one-time-code" placeholder="Code PIN de connexion"
-            value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} autoFocus
+            value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} autoFocus maxLength={6}
             style={{ textAlign: 'center', letterSpacing: 8, fontSize: 20 }}
           />
           <div style={{ display: 'flex', gap: 10 }}>
@@ -222,9 +358,79 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         </div>
       )}
 
-      {error && <p style={{ color: '#f43f5e', fontSize: 12.5, marginTop: 14, textAlign: 'center' }}>{error}</p>}
-      {info && <p style={{ color: '#8CD4FF', fontSize: 12.5, marginTop: 14, textAlign: 'center' }}>{info}</p>}
-      <p style={{ color: '#5a5a6a', fontSize: 11, marginTop: 30, textAlign: 'center' }}>UQZ · ton marché de poche</p>
+      {(() => {
+        const isInfo = Boolean(info) && !error;
+        const isReseau = !isInfo && /serveur|connexion|réveil|réessaie dans quelques|prend son temps/i.test(error);
+        const accent = isInfo ? '#3b9dff' : isReseau ? '#f5b544' : '#e63946';
+        const accentSoft = isInfo ? 'rgba(59,157,255,.14)' : isReseau ? 'rgba(245,181,68,.13)' : 'rgba(230,57,70,.14)';
+        const accentBorder = isInfo ? 'rgba(59,157,255,.4)' : isReseau ? 'rgba(245,181,68,.4)' : 'rgba(230,57,70,.45)';
+        const titre = isInfo ? 'Info' : isReseau ? 'On est là !' : 'Oups !';
+        return (error || info) ? (
+        <div
+          onClick={() => { setError(''); setInfo(''); }}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 600,
+            background: 'rgba(0,0,0,.5)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            padding: 24,
+            animation: 'uqFadeIn .18s ease',
+          }}
+        >
+          <style>{`@keyframes uqFadeIn{from{opacity:0}to{opacity:1}}@keyframes uqPop{from{opacity:0;transform:scale(.92) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}`}</style>
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(262px,100%)',
+              borderRadius: 16,
+              background: 'rgba(14,12,24,.95)',
+              border: `1px solid ${accentBorder}`,
+              boxShadow: `0 20px 50px rgba(0,0,0,.6), 0 0 24px ${accentSoft}`,
+              padding: '16px 16px 14px',
+              textAlign: 'center',
+              animation: 'uqPop .22s cubic-bezier(.2,.9,.3,1.2)',
+            }}
+          >
+            <div
+              style={{
+                width: 40, height: 40, borderRadius: '50%', margin: '0 auto 10px',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: accentSoft,
+                border: `1px solid ${accentBorder}`,
+                color: accent,
+              }}
+            >
+              <Icon name="alertTriangle" size={20} />
+            </div>
+            <div style={{ fontSize: 14, fontWeight: 800, color: '#fff', marginBottom: 5 }}>
+              {titre}
+            </div>
+            <div style={{ fontSize: 12.5, color: '#aab0bd', lineHeight: 1.5, marginBottom: 14 }}>
+              {error || info}
+            </div>
+            <button
+              type="button"
+              onClick={() => { setError(''); setInfo(''); }}
+              style={{
+                width: '100%', minHeight: 40, borderRadius: 11, border: 'none', cursor: 'pointer',
+                background: isInfo
+                  ? 'linear-gradient(135deg,#3b9dff,#8a2be2)'
+                  : isReseau
+                    ? 'linear-gradient(135deg,#f5b544,#e63946)'
+                    : 'linear-gradient(135deg,#c1121f,#e63946)',
+                color: '#fff', fontSize: 13.5, fontWeight: 700,
+              }}
+            >
+              {isInfo ? 'Super' : 'Compris'}
+            </button>
+          </div>
+        </div>
+        ) : null;
+      })()}
+      <p style={{ color: '#3f3f4a', fontSize: 9.5, marginTop: 34, textAlign: 'center', letterSpacing: '.04em' }}>UQZ · ton marché de poche</p>
 
       {/* Menu 3 points : options d'accès centrées */}
 
@@ -244,15 +450,17 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
             aria-label="Options de connexion"
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: 'min(340px,100%)',
-              borderRadius: 20,
-              background: 'rgba(22,19,38,.97)',
-              border: '1px solid rgba(255,255,255,.12)',
-              boxShadow: '0 24px 60px rgba(0,0,0,.55)',
-              padding: 10,
+              width: 'min(280px,100%)',
+              borderRadius: 16,
+              background: 'rgba(0,0,0,.68)',
+              backdropFilter: 'blur(14px)',
+              WebkitBackdropFilter: 'blur(14px)',
+              border: '1px solid rgba(255,255,255,.08)',
+              boxShadow: '0 18px 44px rgba(0,0,0,.5)',
+              padding: 8,
             }}
           >
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.1em', color: '#9aa0aa', padding: '8px 12px 10px' }}>
+            <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.1em', color: '#9aa0aa', padding: '6px 10px 8px' }}>
               UQZ · OPTIONS
             </div>
             {(
@@ -260,6 +468,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
                 { icon: 'smartphone' as const, label: 'Connexion avec mon numéro de téléphone', act: () => setPhoneOpen(true) },
                 { icon: 'shield' as const, label: 'Lire la politique de confidentialité avec l’IA aide', act: () => setAiOpen(true) },
                 { icon: 'user' as const, label: 'Créer un compte', act: () => onCreate?.() },
+                { icon: 'sparkle' as const, label: 'Essayer en mode démo', act: demoLogin },
               ]
             ).map((opt) => (
               <button
@@ -268,22 +477,22 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
                 onClick={() => { setMenuOpen(false); setInfo(''); opt.act(); }}
                 style={{
                   width: '100%',
-                  display: 'flex', alignItems: 'center', gap: 12,
-                  padding: '13px 12px', borderRadius: 14, border: 'none',
+                  display: 'flex', alignItems: 'center', gap: 10,
+                  padding: '10px 10px', borderRadius: 12, border: 'none',
                   background: 'transparent', color: '#eef1f7',
-                  fontSize: 14, fontWeight: 600, textAlign: 'left',
+                  fontSize: 12.5, fontWeight: 600, textAlign: 'left',
                   cursor: 'pointer',
                 }}
               >
                 <span
                   style={{
-                    width: 36, height: 36, borderRadius: 11, flex: 'none',
+                    width: 30, height: 30, borderRadius: 9, flex: 'none',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     background: 'linear-gradient(135deg,rgba(230,57,70,.2),rgba(138,43,226,.2))',
                     border: '1px solid rgba(255,255,255,.1)',
                   }}
                 >
-                  <Icon name={opt.icon} size={17} />
+                  <Icon name={opt.icon} size={15} />
                 </span>
                 {opt.label}
               </button>

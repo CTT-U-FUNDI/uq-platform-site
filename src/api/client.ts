@@ -6,11 +6,14 @@ import { CapacitorHttp } from '@capacitor/core';
  * Render direct. Si l'un expire ou tombe, l'autre prend le relais —
  * l'app reste utilisable avec ou sans nom de domaine. */
 const envUrl = (import.meta as any).env?.VITE_API_URL;
-const API_BASES: string[] = [...new Set([
-  envUrl || (import.meta as any).env?.DEV ? (envUrl || '') : 'https://api.uqplatform.com',
-  'https://uq-platform-api.onrender.com',
-].filter(Boolean))];
-const API_BASE = API_BASES[0] || '';
+/* En dev on veut '' (meme origine → proxy Vite /api → api.uqplatform.com,
+ * pas de CORS). L'ancienne expression `a || b ? c : d` evaluait mal la
+ * priorite et filtrait le '' : le navigateur appelait onrender.com en
+ * direct et se faisait bloquer par CORS (localhost:3000 absent des
+ * origines autorisees). On garde '' dans API_BASES pour le failover. */
+const PRIMARY_BASE = envUrl || ((import.meta as any).env?.DEV ? '' : 'https://api.uqplatform.com');
+const API_BASES: string[] = [...new Set([PRIMARY_BASE, 'https://uq-platform-api.onrender.com'])];
+const API_BASE = PRIMARY_BASE;
 
 const isNative = Capacitor.isNativePlatform();
 

@@ -6,7 +6,7 @@ import { icon, esc, on, qs } from '../core/dom.js';
 import { back } from '../core/router.js';
 import { toast, sheet, confirmDialog } from '../ui/kit.js';
 import { THEMES, setTheme } from '../core/theme.js';
-import { preferencesGet, preferencesSet, pinSet } from '../core/api.js';
+import { preferencesGet, preferencesSet, pinSet, chatV2Contacts } from '../core/api.js';
 import { VISIBILITE, NIVEAUX } from './profileEdit.js';
 
 function accountLine() {
@@ -40,6 +40,9 @@ export function render() {
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
       '<button class="li" data-privacy-open><span class="ico">' + icon('shield') + '</span>' +
         '<span class="txt"><b>Confidentialité du profil</b><span>qui voit tes infos sur ton profil public</span></span>' +
+        '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
+      '<button class="li" data-searchvis><span class="ico">' + icon('search') + '</span>' +
+        '<span class="txt"><b>Qui peut me trouver</b><span>ta visibilité dans la recherche du chat</span></span>' +
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
     '</div>' +
 
@@ -158,6 +161,69 @@ export function mount(root) {
           toast(err && err.message ? err.message : 'Enregistrement impossible');
         }
       });
+    });
+  });
+
+  /* Qui peut me trouver dans la recherche : search_visibility
+   * (all|none|friends|all_except|friends_except) + exceptions CSV. */
+  qs('[data-searchvis]', root)?.addEventListener('click', async () => {
+    const uq = localStorage.getItem('uq_number') || '';
+    let prefs = {};
+    try {
+      const d = await preferencesGet(uq);
+      prefs = (d && d.preferences) || {};
+    } catch {}
+    const mode = prefs.search_visibility || 'all';
+    const exceptions = (prefs.search_exceptions || '').split(',').map((s) => s.trim()).filter(Boolean);
+    let contacts = [];
+    try {
+      const cd = await chatV2Contacts(uq);
+      contacts = ((cd && cd.contacts) || [])
+        .map((c) => ({ uq: c.peer_id || '', label: c.peer_pseudo || c.peer_name || c.peer_id || '' }))
+        .filter((c) => c.uq);
+    } catch {}
+    const OPTS = [
+      ['all', 'Tout le monde'],
+      ['none', 'Aucun'],
+      ['friends', 'Amis uniquement'],
+      ['all_except', 'Tout le monde sauf…'],
+      ['friends_except', 'Amis sauf…']
+    ];
+    const needsExc = mode === 'all_except' || mode === 'friends_except';
+    const m = sheet({
+      title: 'Qui peut me trouver',
+      lead: 'Ta visibilité dans la barre de recherche du chat.',
+      body:
+        '<div class="fld"><label>Visibilité</label>' +
+        '<select class="inp" id="sv">' +
+        OPTS.map(([v, l]) => '<option value="' + v + '"' + (mode === v ? ' selected' : '') + '>' + l + '</option>').join('') +
+        '</select></div>' +
+        '<div id="svexc" style="display:' + (needsExc ? 'block' : 'none') + '">' +
+        '<div class="eyebrow" style="padding:4px 0 2px">Exceptions — invisibles pour eux</div>' +
+        (contacts.length
+          ? contacts.map((c) =>
+              '<label style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12.5px;cursor:pointer">' +
+              '<input type="checkbox" data-exc="' + esc(c.uq) + '"' + (exceptions.includes(c.uq) ? ' checked' : '') + ' style="accent-color:var(--accent,#7c5cff)"/>' +
+              '<span>' + esc(c.label) + '</span><span class="tiny">' + esc(c.uq) + '</span></label>').join('')
+          : '<p class="tiny" style="padding:8px 0">Aucun contact — ajoute d’abord des membres au chat.</p>') +
+        '</div>',
+      actions: '<button class="btn" style="width:100%" data-svok>Enregistrer</button>'
+    });
+    const sel = m.card.querySelector('#sv');
+    const excBox = m.card.querySelector('#svexc');
+    sel.addEventListener('change', () => {
+      excBox.style.display = (sel.value === 'all_except' || sel.value === 'friends_except') ? 'block' : 'none';
+    });
+    m.card.querySelector('[data-svok]').addEventListener('click', async () => {
+      const csv = Array.from(m.card.querySelectorAll('[data-exc]:checked'))
+        .map((el) => el.dataset.exc).join(',');
+      try {
+        await preferencesSet({ uq_number: uq, search_visibility: sel.value, search_exceptions: csv });
+        m.close();
+        toast('Visibilité recherche enregistrée');
+      } catch (err) {
+        toast(err && err.message ? err.message : 'Enregistrement impossible');
+      }
     });
   });
 

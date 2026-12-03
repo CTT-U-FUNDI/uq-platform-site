@@ -80,6 +80,21 @@ import { identityAvatar, identityLabel, useIdentities, useIdentity } from '../..
 import { getP2POffers, type P2POffer } from '../../../v2/lib/trading';
 
 type ChatTab = 'direct' | 'clients' | 'p2p' | 'groups' | 'news' | 'trends';
+
+/** Compartiments de discussion — la liste par defaut du chat montre ces
+ *  categories, jamais les conversations melangees. 'prive' reste separe. */
+const CHAT_CATEGORIES: { id: string; label: string; icon: any }[] = [
+  { id: 'prive', label: 'Privés', icon: 'lock' },
+  { id: 'famille', label: 'Famille', icon: 'home' },
+  { id: 'eglise', label: 'Église', icon: 'church' },
+  { id: 'amis', label: 'Amis', icon: 'heart' },
+  { id: 'collegues', label: 'Collègues', icon: 'users' },
+  { id: 'business', label: 'Business', icon: 'briefcase' },
+  { id: 'ecole', label: 'École', icon: 'book' },
+  { id: 'association', label: 'Association', icon: 'building' },
+  { id: 'voisinage', label: 'Voisinage', icon: 'home' },
+  { id: 'autre', label: 'Autre', icon: 'chat' },
+];
 type Thread =
   | { kind: 'direct'; id: string }
   | { kind: 'group'; id: string; name: string }
@@ -257,18 +272,57 @@ export function ChatScreen({
 
   const peerLabel = (peerId: string) => identityLabel(peerId, peers[String(peerId || '').toUpperCase()]);
 
+  /** Catégorie affichée dans l'onglet Discussions : null = grille des
+   *  catégories, sinon la liste filtrée de cette catégorie. */
+  const [catView, setCatView] = useState<string | null>(null);
+
+  /** Tri demandé : les discussions avec non-lus remontent en premier,
+   *  puis les plus récentes. */
   const filteredConversations = useMemo(() => {
     const lowered = query.trim().toLowerCase();
-    if (!lowered) return conversations;
-    return conversations.filter((entry) => {
-      const label = peerLabel(entry.peer_id);
-      return (
-        label.toLowerCase().includes(lowered) ||
-        String(entry.peer_id || '').toLowerCase().includes(lowered)
-      );
-    });
+    const trie = (list: typeof conversations) =>
+      list
+        .filter((entry) => {
+          if (!lowered) return true;
+          const label = peerLabel(entry.peer_id);
+          return (
+            label.toLowerCase().includes(lowered) ||
+            String(entry.peer_id || '').toLowerCase().includes(lowered)
+          );
+        })
+        .sort((a, b) => {
+          const na = Number(a.non_lus || 0) > 0 ? 1 : 0;
+          const nb = Number(b.non_lus || 0) > 0 ? 1 : 0;
+          if (na !== nb) return nb - na;
+          return (b.timestamp || 0) - (a.timestamp || 0);
+        });
     // eslint-disable-next-line react-hooks/exhaustive-deps
+    return trie(conversations);
   }, [conversations, peers, query]);
+
+  /** Catégorie d'une conversation : celle du contact, 'prive' par défaut. */
+  const categorieDe = (peerId: string): string =>
+    String(contactFor(peerId)?.categorie || 'prive').toLowerCase();
+
+  /** Conversations visibles dans la catégorie choisie. */
+  const conversationsCat = useMemo(() => {
+    if (!catView) return [];
+    return filteredConversations.filter((entry) => categorieDe(entry.peer_id) === catView);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredConversations, catView, contactMap]);
+
+  /** Compteurs par catégorie : nombre de discussions + non lus. */
+  const statsCategories = useMemo(() => {
+    const stats: Record<string, { total: number; nonLus: number }> = {};
+    filteredConversations.forEach((entry) => {
+      const cat = categorieDe(entry.peer_id);
+      const s = (stats[cat] ||= { total: 0, nonLus: 0 });
+      s.total += 1;
+      s.nonLus += Number(entry.non_lus || 0);
+    });
+    return stats;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredConversations, contactMap]);
 
   /** UQ AI reste visible dans la liste sauf si la recherche l'exclut. */
   const aiRowVisible = !query.trim() || /uq\s*-?\s*ai|assistant|intelligence/i.test(query);
@@ -605,6 +659,21 @@ export function ChatScreen({
             setRemovePeer(optionsPeer);
             setOptionsPeer(null);
           }}
+          onSetCategorie={(cat) => {
+            if (!optionsPeer) return;
+            const cible = canoniqueDe(optionsPeer);
+            const label = CHAT_CATEGORIES.find((c) => c.id === cat)?.label || cat;
+            setOptionsPeer(null);
+            setSettingBusy(true);
+            void updateChatSettings({ uq, peer_id: cible, categorie: cat })
+              .then(() => {
+                toast(`Discussion rangée dans « ${label} »`, 'success');
+                contacts.reload();
+                inbox.reload();
+              })
+              .catch((error) => toast(describeError(error, 'Catégorie impossible.'), 'error'))
+              .finally(() => setSettingBusy(false));
+          }}
         />
 
         <MarketplaceSheet peer={ventesPeer} onClose={() => setVentesPeer(null)} />
@@ -780,6 +849,79 @@ export function ChatScreen({
             </div>
           )}
 
+          {/* ===== VUE CATEGORIES : la liste par defaut ne montre pas les
+               conversations mais les compartiments. ===== */}
+          {catView === null && !query.trim() && (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: 10,
+                marginBottom: 14,
+              }}
+            >
+              {CHAT_CATEGORIES.map((cat) => {
+                const s = statsCategories[cat.id] || { total: 0, nonLus: 0 };
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => setCatView(cat.id)}
+                    style={{
+                      position: 'relative',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '14px 6px 12px',
+                      borderRadius: 16,
+                      border: '1px solid var(--v2-line, rgba(255,255,255,0.08))',
+                      background: 'var(--v2-surface, rgba(255,255,255,0.04))',
+                      color: 'var(--v2-ink, #eaf2ff)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {s.nonLus > 0 && (
+                      <span
+                        style={{
+                          position: 'absolute', top: 6, right: 8,
+                          minWidth: 18, height: 18, borderRadius: 9,
+                          background: '#e63946', color: '#fff',
+                          fontSize: 11, fontWeight: 800,
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          padding: '0 5px',
+                        }}
+                      >
+                        {s.nonLus}
+                      </span>
+                    )}
+                    <Icon name={cat.icon} size={22} />
+                    <span style={{ fontSize: 12, fontWeight: 700 }}>{cat.label}</span>
+                    <span style={{ fontSize: 10, color: 'var(--v2-ink-3, #8b98ad)' }}>
+                      {s.total} discussion{s.total > 1 ? 's' : ''}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Filtre catégorie actif : retour + titre */}
+          {catView !== null && (
+            <button
+              onClick={() => setCatView(null)}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 6,
+                marginBottom: 10, padding: '6px 12px', borderRadius: 999,
+                border: '1px solid var(--v2-line, rgba(255,255,255,0.1))',
+                background: 'transparent', color: 'var(--v2-accent, #4cc2ff)',
+                fontSize: 13, fontWeight: 700, cursor: 'pointer',
+              }}
+            >
+              <Icon name="back" size={14} />
+              {CHAT_CATEGORIES.find((c) => c.id === catView)?.label || catView}
+            </button>
+          )}
+
           {inbox.loading ? (
             <Card padded={false} style={{ padding: 16, display: 'grid', gap: 12 }}>
               <Skeleton height={42} radius={14} />
@@ -788,6 +930,45 @@ export function ChatScreen({
             </Card>
           ) : inbox.error ? (
             <ErrorBlock message={inbox.error} onRetry={inbox.reload} />
+          ) : catView === null && !query.trim() ? null : catView !== null ? (
+            conversationsCat.length === 0 ? (
+              <Card>
+                <EmptyState
+                  icon="chat"
+                  title="Aucune discussion ici"
+                  description="Les conversations de cette catégorie apparaîtront ici."
+                />
+              </Card>
+            ) : (
+              <Card padded={false} style={{ overflow: 'hidden' }}>
+                <List plain>
+                  {conversationsCat.map((entry) => {
+                    const label = peerLabel(entry.peer_id);
+                    const nonLus = Number(entry.non_lus || 0);
+                    return (
+                      <Row
+                        key={entry.peer_id}
+                        avatar={{
+                          label: initials(label),
+                          src: identityAvatar(entry.peer_id, peers[String(entry.peer_id || '').toUpperCase()]),
+                          presence: Boolean(entry.en_ligne),
+                        }}
+                        title={label}
+                        subtitle={
+                          <span className="v2-clamp-1" style={{ display: 'block', maxWidth: 200 }}>
+                            {entry.last_message || 'Nouvelle conversation'}
+                          </span>
+                        }
+                        value={entry.timestamp ? formatTime(entry.timestamp) : ''}
+                        right={nonLus > 0 ? <span className="v2-chat-unread">{nonLus}</span> : undefined}
+                        chevron
+                        onClick={() => openDirect(entry.peer_id)}
+                      />
+                    );
+                  })}
+                </List>
+              </Card>
+            )
           ) : (
             <>
               {(aiRowVisible || filteredConversations.length > 0) && (
@@ -1501,6 +1682,7 @@ function ConversationOptions({
   onVentes,
   onReport,
   onRemove,
+  onSetCategorie,
 }: {
   peer: string | null;
   label: string;
@@ -1519,7 +1701,11 @@ function ConversationOptions({
   /** Signalement a la moderation, comptable dans le score de confiance. */
   onReport: () => void;
   onRemove: () => void;
+  /** Range la discussion dans un compartiment (famille, eglise, business…). */
+  onSetCategorie: (cat: string) => void;
 }) {
+  const [catPicker, setCatPicker] = useState(false);
+  const categorie = String(contact?.categorie || 'prive').toLowerCase();
   return (
     <Sheet
       open={Boolean(peer)}
@@ -1590,6 +1776,61 @@ function ConversationOptions({
             onClick={busy ? undefined : onVentes}
             chevron
           />
+          <Row
+            icon="filter"
+            iconTone={categorie !== 'prive' ? 'accent' : 'neutral'}
+            title="Catégorie de discussion"
+            subtitle={
+              catPicker
+                ? undefined
+                : CHAT_CATEGORIES.find((c) => c.id === categorie)?.label || 'Privé'
+            }
+            onClick={() => setCatPicker((v) => !v)}
+            chevron
+          />
+          {catPicker && (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, 1fr)',
+                gap: 8,
+                padding: '4px 14px 14px',
+              }}
+            >
+              {CHAT_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  disabled={busy}
+                  onClick={() => {
+                    setCatPicker(false);
+                    onSetCategorie(cat.id);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '10px 12px',
+                    borderRadius: 12,
+                    border:
+                      categorie === cat.id
+                        ? '1.5px solid var(--v2-accent, #4cc2ff)'
+                        : '1px solid var(--v2-line, rgba(255,255,255,0.1))',
+                    background:
+                      categorie === cat.id
+                        ? 'var(--v2-accent-soft, rgba(76,194,255,0.12))'
+                        : 'transparent',
+                    color: 'var(--v2-ink, #eaf2ff)',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Icon name={cat.icon} size={16} />
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          )}
           <Row
             icon="alert"
             iconTone="neutral"

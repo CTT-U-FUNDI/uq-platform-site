@@ -628,6 +628,8 @@ export interface Step1Response {
   session_id?: string;
   tfa_token?: string;
   is_owner?: boolean;
+  /** Email du compte resolu par le serveur — step2 l'exige dans le body. */
+  uq_email?: string;
   attempts?: number;
   message?: string;
 }
@@ -2444,6 +2446,9 @@ export interface ChatContact {
   locked?: boolean;
   /** Auto-destruction des messages que CE compte envoie dans le fil. */
   ephemere?: boolean;
+  /** Compartiment de la discussion : prive (defaut), famille, eglise, amis,
+   *  collegues, business, ecole, association, voisinage, autre. */
+  categorie?: string;
   zando_item_id?: string | null;
   zando_item_title?: string | null;
 }
@@ -2476,6 +2481,7 @@ export const updateChatSettings = (payload: {
   muted?: boolean;
   locked?: boolean;
   ephemere?: boolean;
+  categorie?: string;
 }) =>
   apiClient
     .post<{ status?: string; contact?: ChatContact | null }>('/api/chat/settings', payload)

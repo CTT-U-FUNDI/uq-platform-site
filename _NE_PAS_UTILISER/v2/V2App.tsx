@@ -17,7 +17,7 @@ import { getZandoItem, BOUTIQUE_SYSTEME_ID, type ZandoItem } from './lib/api';
 import { parseMediaUrls } from './lib/format';
 import { useLearningSync } from './lib/learning';
 import { MobileLoginScreen } from '../app/_hors_v3/screens/MobileLoginScreen';
-import { CreateAccountScreen } from '../app/_hors_v3/screens/CreateAccountScreen';
+import { CreateAccountScreen } from '../screens/CreateAccountScreen';
 import { FeedScreen } from '../app/_hors_v3/screens/FeedScreen';
 import { MarketScreen } from '../app/_hors_v3/screens/MarketScreen';
 import { WalletScreen } from '../app/_hors_v3/screens/WalletScreen';
@@ -486,8 +486,8 @@ function Shell() {
           ) : creating ? (
             <CreateAccountScreen
               onBack={() => setCreating(false)}
-              onGoLogin={(identity) => {
-                setPrefill(identity);
+              onSuccess={(info) => {
+                setPrefill(info);
                 setMontreAuth(true);
                 setCreating(false);
               }}

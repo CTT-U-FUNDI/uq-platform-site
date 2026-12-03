@@ -14,6 +14,15 @@ interface Wallet {
   rate: number;
 }
 
+// Solde multi-wallets (uq_index.db) : balance réelle par devise +
+// taux live BORB + provenance du taux (live = observé, cache = hors-ligne).
+interface FiatWallet {
+  balance: number;
+  borb_equivalent: number;
+  rate_borb: number;
+  rate_source: string;
+}
+
 interface Props {
   uqNumber: string;
   onWalletsChange: (wallets: Array<{ code: string; balance: number }>) => void;
@@ -96,6 +105,8 @@ export function MultiWallets({
 }: Props) {
   // ===== STATES =====
   const [wallets, setWallets] = useState<Wallet[]>([]);
+  const [fiat, setFiat] = useState<Record<string, FiatWallet>>({});
+  const [tauxLiveMeta, setTauxLiveMeta] = useState<{ en_ligne: boolean }>({ en_ligne: true });
   const [borbReserve, setBorbReserve] = useState(0);
   const [borbAvailable, setBorbAvailable] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -144,14 +155,43 @@ export function MultiWallets({
     setLoading(true);
     setWalletError('');
     try {
-      const r = await apiClient.get(`/api/account/wallets/${uqNumber}`);
+      // Deux sources : /api/account/wallets = unités BORB (score),
+      // /api/wallets/multi = soldes fiat réels par devise (multi_wallets).
+      const [r, rm] = await Promise.all([
+        apiClient.get(`/api/account/wallets/${uqNumber}`),
+        apiClient.get(`/api/wallets/multi/${uqNumber}`).catch(() => null),
+      ]);
       if (r.data?.status !== 'success' || !Array.isArray(r.data.wallets)) {
         throw new Error(r.data?.message || 'Réponse de portefeuille invalide.');
       }
       setWallets(r.data.wallets || []);
-      onWalletsChange(r.data.wallets);
       setBorbReserve(r.data.borb_reserve || 0);
       setBorbAvailable(r.data.borb_available || 0);
+
+      const carte: Record<string, FiatWallet> = {};
+      const fusion: Array<{ code: string; balance: number }> = [];
+      if (rm?.data?.status === 'success' && Array.isArray(rm.data.wallets)) {
+        setTauxLiveMeta({ en_ligne: rm.data.en_ligne !== false });
+        for (const w of rm.data.wallets as Array<Record<string, unknown>>) {
+          const code = String(w.currency || '');
+          if (!code) continue;
+          const solde = Number(w.balance) || 0;
+          carte[code] = {
+            balance: solde,
+            borb_equivalent: Number(w.borb_equivalent) || 0,
+            rate_borb: Number(w.rate_borb) || 0,
+            rate_source: String(w.rate_source || ''),
+          };
+          // Le parent (SendModal, soldes) a besoin des codes fiat réels.
+          fusion.push({ code, balance: solde });
+        }
+      }
+      setFiat(carte);
+      // Unités BORB + soldes fiat : le callback expose les deux mondes.
+      onWalletsChange([
+        ...(r.data.wallets || []).map((w: Wallet) => ({ code: w.code, balance: w.balance })),
+        ...fusion,
+      ]);
     } catch (e) {
       const error = e as { response?: { data?: { message?: string } }; message?: string };
       setWalletError(error.response?.data?.message || error.message || 'Impossible de charger les portefeuilles.');
@@ -196,18 +236,32 @@ export function MultiWallets({
     return liste;
   }, [categorie, searchQuery]);
 
+  // ===== SOLDE RÉEL PAR DEVISE =====
+  // Priorité : multi_wallets (fiat). Les « wallets » BORB ne portent que
+  // les unités du score — leurs codes (borb/mborb…) ne matchent jamais
+  // une devise fiat, d'où l'ancien affichage à 0 partout.
+  const soldeDe = (code: string): number => {
+    const f = fiat[code];
+    if (f) return f.balance;
+    const w = wallets.find(x => x.code === code);
+    return w ? w.balance : 0;
+  };
+
   // ===== COMPTEUR DEVISES ACTIVES PAR CATEGORIE =====
   const compterActives = (liste: string[]): number => {
-    return liste.filter(code => {
-      const w = wallets.find(x => x.code === code);
-      return w && w.balance > 0;
-    }).length;
+    return liste.filter(code => soldeDe(code) > 0).length;
   };
   const nbLocales = compterActives(DEVISES_LOCALES);
   const nbIntl = compterActives(DEVISES_INTERNATIONALES);
   const nbCrypto = compterActives(CRYPTOS);
-  const activeWallets = wallets
-    .filter((wallet) => wallet.balance > 0 && wallet.code !== 'BORB' && wallet.code !== 'BORB')
+  const activeWallets = Object.entries(fiat)
+    .filter(([, w]) => w.balance > 0 && w.rate_source !== '')
+    .map(([code, w]) => ({
+      code,
+      balance: w.balance,
+      borb_equivalent: w.borb_equivalent,
+      rate: w.rate_borb,
+    }))
     .slice(0, 3);
   const walletBadgeTone = (code: string) => {
     if (code === 'CDF' || code === 'XAF' || code === 'XOF') return '#F59E0B';
@@ -241,7 +295,7 @@ export function MultiWallets({
     }
     const soldeSource = conversionDirection === 'borb-to-currency'
       ? borbAvailable
-      : wallets.find((wallet) => wallet.code === confirmation.code)?.balance || 0;
+      : soldeDe(confirmation.code);
     if (montant > soldeSource) {
       setMessage(`Solde insuffisant. Disponible : ${fmt(soldeSource)} ${conversionDirection === 'borb-to-currency' ? 'unités de score' : confirmation.code}.`);
       return;
@@ -460,8 +514,8 @@ export function MultiWallets({
             devisesFiltrees.map((code) => {
               const flag = FLAGS[code] || '--';
               const name = NAMES[code] || code;
-              const wallet = wallets.find(w => w.code === code);
-              const solde = wallet ? wallet.balance : 0;
+              const solde = soldeDe(code);
+              const tauxInfo = fiat[code];
               const estActif = solde > 0;
 
               return (
@@ -489,7 +543,9 @@ export function MultiWallets({
                       {fmt(solde, code === 'BTC' ? 8 : 2)}
                     </p>
                     {estActif && (
-                      <p className="text-[9px] text-[#0ECB81]">Solde enregistré</p>
+                      <p className="text-[9px] text-[#0ECB81]">
+                        Solde enregistré{tauxInfo?.rate_source === 'cache' ? ' · taux hors-ligne' : ''}
+                      </p>
                     )}
                   </div>
 
@@ -566,7 +622,7 @@ export function MultiWallets({
               <p className="text-lg font-bold text-white">
                 {conversionDirection === 'borb-to-currency'
                   ? `${fmt(borbAvailable)} / ${fmt(soldeBorb)} unités de score`
-                  : `${fmt(wallets.find((wallet) => wallet.code === confirmation.code)?.balance || 0)} ${confirmation.code}`}
+                  : `${fmt(soldeDe(confirmation.code))} ${confirmation.code}`}
               </p>
             </div>
 

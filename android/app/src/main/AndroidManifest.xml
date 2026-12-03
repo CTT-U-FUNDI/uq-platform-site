@@ -90,6 +90,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Deep links paiement : schéma uqz:// (secours) +
+                 Android App Link https://api.uqplatform.com/pay (vérifié
+                 par /.well-known/assetlinks.json → ouvre l'app directement). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="uqz" />
+                <data android:scheme="uq" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="api.uqplatform.com" android:pathPrefix="/pay" />
+            </intent-filter>
+
         </activity>
 
         <!-- Redemarrage auto de l'app apres une mise a jour OTA -->

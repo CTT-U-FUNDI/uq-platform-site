@@ -172,13 +172,31 @@ export function MultiWalletsSection({ uqNumber, onWalletChange }: Props) {
       return;
     }
     setLoading(true);
-    apiClient.get(`/api/account/wallets/${uqNumber}`)
-      .then((r) => {
+    // Unités BORB + soldes fiat réels (multi_wallets) en parallèle.
+    Promise.all([
+      apiClient.get(`/api/account/wallets/${uqNumber}`),
+      apiClient.get(`/api/wallets/multi/${uqNumber}`).catch(() => null),
+    ])
+      .then(([r, rm]) => {
         const data = r.data;
         if (data.status !== 'success' || !Array.isArray(data.wallets)) {
           throw new Error(data.message || 'Réponse de portefeuille invalide.');
         }
-        setWallets(data.wallets || []);
+        const liste: Wallet[] = [...(data.wallets || [])];
+        // Soldes fiat : les codes BORB (borb/mborb…) ne matchent jamais une
+        // devise — sans cette fusion, chaque ligne affichait 0.
+        const fiatList = (rm?.data?.wallets || []) as Array<Record<string, unknown>>;
+        for (const w of fiatList) {
+          const code = String(w.currency || '');
+          if (!code || code === 'BORB') continue;
+          liste.push({
+            code,
+            balance: Number(w.balance) || 0,
+            rate: Number(w.rate_borb) || 0,
+            borb_equivalent: Number(w.borb_equivalent) || 0,
+          });
+        }
+        setWallets(liste);
         setErreur('');
       })
       .catch((e: any) => setErreur(e.response?.data?.message || e.message || 'Erreur de chargement du portefeuille'))

@@ -1,0 +1,62 @@
+diff --git a/src/v2/V2App.tsx b/src/v2/V2App.tsx
+--- a/src/v2/V2App.tsx
++++ b/src/v2/V2App.tsx
+@@ preview-only V3 integration
++import './styles/v3.css';
++const [previewV3, setPreviewV3] = useState(false);
++const [v3StudioOpen, setV3StudioOpen] = useState(false);
++// FeedScreen receives list presentation while V3 preview is enabled; legacy V2 stays default.
++presentation={previewV3 ? 'list' : 'immersive'}
++onOpenStudioChooser={() => setV3StudioOpen(true)}
++onToggleV3={!previewV3 ? () => setPreviewV3(true) : undefined}
++// Root receives v3-root class only during preview; preview bar offers return to V2.
++<div className={`v2-root${previewV3 ? ' v3-root' : ''}`}
++// Studio chooser presents existing solo-create and boutique/site-create flows.
++<section role="dialog" aria-modal="true" aria-labelledby="v3-studio-title">
++  <button onClick={handleCreateZando}>Annonce solo</button>
++  <button onClick={() => ouvrirStudio('shop')}>Mini-site / boutique</button>
++</section>
+
+diff --git a/src/v2/screens/FeedScreen.tsx b/src/v2/screens/FeedScreen.tsx
+--- a/src/v2/screens/FeedScreen.tsx
++++ b/src/v2/screens/FeedScreen.tsx
+@@ list-presentation props and branch
++import { V3FeedList } from '../components/V3FeedList';
++// Add optional presentation, studio chooser, V3 toggle, profile and notification props.
++if (presentation === 'list') {
++  return <V3FeedList ... onOpenSystemShop={onOpenBoutiqueSysteme} ... />;
++}
+
+diff --git a/src/v2/components/V3FeedList.tsx b/src/v2/components/V3FeedList.tsx
+--- /dev/null
++++ b/src/v2/components/V3FeedList.tsx
+@@ new list-feed component
++// Renders a searchable, categorized vertical publication list with cards.
++// Mini-site cards navigate to the existing shop flow and label the CTA "Explorer".
++// A system Internet-market card is appended to both empty and populated feeds.
++// It opens the existing system connection shop; this component contains no router setup, escrow, reputation, or offline-wallet logic.
+
+diff --git a/src/v2/styles/v3.css b/src/v2/styles/v3.css
+--- /dev/null
++++ b/src/v2/styles/v3.css
+@@ V3 tokens and colors
+-  --v2-accent: #007AFF;
+-  --v2-accent-soft: rgba(0, 122, 255, 0.17);
+-  --v2-positive: #10b981;
+-  --v2-negative: #f43f5e;
++  --rgb-blue: 0, 122, 255;
++  --rgb-green: 16, 185, 129;
++  --rgb-red: 244, 63, 94;
++  --v2-accent: rgb(var(--rgb-blue));
++  --v2-accent-soft: rgba(var(--rgb-blue), 0.17);
++  --v2-positive: rgb(var(--rgb-green));
++  --v2-negative: rgb(var(--rgb-red));
++// All matching V3 accent literals and alpha variants now use --rgb-blue/green/red.
++// V3 background literals #0b091a now reuse --v2-bg.
+@@ safe-area padding
+-.v3-root .v3-preview-bar { padding: 8px 16px; }
++.v3-root .v3-preview-bar { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); }
+-.v3-root .v3-feed-page { padding: 17px 16px 128px; }
++.v3-root .v3-feed-page { padding: 17px calc(16px + env(safe-area-inset-right, 0px)) calc(128px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px)); }
+-.v3-root .v3-studio-backdrop { padding: 16px; }
++.v3-root .v3-studio-backdrop { padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
