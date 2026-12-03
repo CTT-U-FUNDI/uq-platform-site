@@ -17,6 +17,58 @@ function fmt(n) {
   return String(v);
 }
 
+/* Pastilles de reputation (vert/blanc/orange/rouge/noir) — memes
+ * donnees que le tableau React ; tap = detail. */
+const REP_COLORS = { vert: '#22c55e', blanc: '#e5e7eb', orange: '#f97316', rouge: '#ef4444', noir: '#111827' };
+const REP_NOMS = { vert: 'Vert', blanc: 'Blanc', orange: 'Orange', rouge: 'Rouge', noir: 'Noir' };
+const REP_DESC = {
+  vert: 'Bonnes actions récentes',
+  blanc: 'Mémoire — ne s’efface jamais',
+  orange: 'En cours de vérification',
+  rouge: 'Problème confirmé',
+  noir: 'Histoire permanente',
+};
+function repHtml(rep) {
+  if (!rep) return '';
+  const items = Object.keys(REP_COLORS)
+    .map((k) => ({ k, n: Number(rep[k] || 0) }))
+    .filter((x) => x.n > 0);
+  if (!items.length) return '';
+  return '<div data-rep style="display:flex;gap:6px;justify-content:center;margin-top:8px;cursor:pointer" ' +
+    'title="Réputation — toucher pour le détail">' +
+    items.map((x) =>
+      '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;' +
+      'background:rgba(255,255,255,.06);border:1px solid var(--line2);font-size:11px;color:#fff">' +
+      '<span style="width:9px;height:9px;border-radius:50%;background:' + REP_COLORS[x.k] + ';display:inline-block"></span>' +
+      esc(REP_NOMS[x.k]) + ' ' + fmt(x.n) + '</span>').join('') +
+    '</div>';
+}
+function repOverlay(rep, score, note, avis) {
+  const rows = Object.keys(REP_COLORS).map((k) => {
+    const n = Number((rep || {})[k] || 0);
+    const total = Object.keys(REP_COLORS).reduce((s, c) => s + Number((rep || {})[c] || 0), 0) || 1;
+    const pct = Math.round((n / total) * 100);
+    return '<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line2)">' +
+      '<span style="width:12px;height:12px;border-radius:50%;background:' + REP_COLORS[k] + ';flex:0 0 12px"></span>' +
+      '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff">' + REP_NOMS[k].toUpperCase() + '</b>' +
+      '<span class="tiny" style="display:block;opacity:.6">' + esc(REP_DESC[k]) + '</span></div>' +
+      '<b style="font-size:14px;color:#fff">' + fmt(n) + '</b>' +
+      '<span class="tiny" style="width:70px;text-align:right;opacity:.6">' + pct + '%</span>' +
+    '</div>';
+  }).join('');
+  return '<div id="repoverlay" style="position:fixed;inset:0;z-index:300;background:rgba(0,0,0,.6);' +
+    'display:flex;align-items:center;justify-content:center;padding:20px">' +
+    '<div style="width:100%;max-width:420px;max-height:85vh;overflow-y:auto;background:#14141c;' +
+    'border:1px solid var(--line2);border-radius:18px;padding:18px">' +
+    '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">' +
+    '<b style="font-size:16px;color:#fff">Réputation</b>' +
+    (score != null ? '<span class="tiny" style="padding:4px 10px;border-radius:999px;background:rgba(124,58,237,.2);color:#c4b5fd">Confiance ' + esc(score) + '/100</span>' : '') +
+    '</div>' + rows +
+    (note ? '<div class="tiny" style="margin-top:10px;text-align:center;opacity:.7">Note moyenne ' + esc(note) +
+      (avis ? ' (' + fmt(avis) + ' avis)' : '') + '</div>' : '') +
+    '</div></div>';
+}
+
 function field(label, value) {
   if (!value) return '';
   return '<div style="display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line2)">' +
@@ -74,6 +126,7 @@ export function mount(root, ctx) {
             (s.kyc_verifie ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
           '</b>' +
           '<div class="tiny" style="margin-top:2px">' + esc(d.pseudo || '') + (badge ? ' · ' + esc(badge) : '') + '</div>' +
+          repHtml(s.reputation) +
         '</div>' +
         '<div style="display:flex;gap:8px;justify-content:center;margin:14px 0;flex-wrap:wrap">' +
           '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">' + fmt(s.total_publications) + ' publications</span>' +
@@ -141,6 +194,16 @@ export function mount(root, ctx) {
       } catch (err) {
         toast(err && err.message ? err.message : 'Demande impossible');
       } finally { b.disabled = false; }
+    });
+    /* Pastilles reputation → overlay detaille (5 couleurs + %). */
+    qs('[data-rep]', root)?.addEventListener('click', () => {
+      document.getElementById('repoverlay')?.remove();
+      const ov = document.createElement('div');
+      ov.innerHTML = repOverlay(s.reputation, d.score_confiance && d.score_confiance.total,
+        s.note_moyenne, s.nb_avis);
+      const el = ov.firstElementChild;
+      el.addEventListener('click', (ev) => { if (ev.target === el) el.remove(); });
+      document.body.appendChild(el);
     });
     qs('#upfollow', root)?.addEventListener('click', async (e) => {
       const b = e.currentTarget;
