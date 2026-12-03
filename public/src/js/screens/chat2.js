@@ -691,29 +691,24 @@ function conversation(peer) {
         '</div>' +
       '</div>' +
     '</div>' +
-    '<div id="chatmenu" style="display:none;position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.6);align-items:flex-end">' +
-      '<div style="position:relative;width:100%;background:#14141c;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px))">' +
-        '<div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:16px">' +
-          '<span style="position:relative;display:inline-block">' +
-            '<span style="display:block;border-radius:50%;padding:3px;background:linear-gradient(135deg,#7c3aed,#0ea5e9)">' +
-              avatarOf({ pseudo: name, photo: t && t.photo }, 74) + '</span>' +
-            (t && t.online ? '<i style="position:absolute;right:4px;bottom:4px;width:14px;height:14px;border-radius:50%;background:#4ade80;border:2.5px solid #14141c"></i>' : '') +
+    '<div id="chatmenu" style="display:none;position:fixed;inset:0;z-index:400">' +
+      '<div id="chatmenu-panel" style="position:fixed;width:230px;background:#1d1d28;' +
+        'border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:8px;' +
+        'box-shadow:0 12px 40px rgba(0,0,0,.55)">' +
+        '<div style="display:flex;align-items:center;gap:10px;padding:8px 8px 10px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:4px">' +
+          '<span style="position:relative;display:inline-block;flex:0 0 40px">' +
+            '<span style="display:block;border-radius:50%;padding:2px;background:linear-gradient(135deg,#7c3aed,#0ea5e9)">' +
+              avatarOf({ pseudo: name, photo: t && t.photo }, 36) + '</span>' +
+            (t && t.online ? '<i style="position:absolute;right:1px;bottom:1px;width:10px;height:10px;border-radius:50%;background:#4ade80;border:2px solid #1d1d28"></i>' : '') +
           '</span>' +
-          '<div style="text-align:center;min-width:0;max-width:100%">' +
-            '<b style="color:#fff;font-size:16px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
-            '<span class="tiny" style="display:block">' + esc(peer) + '</span>' +
-            '<span class="tiny" style="display:inline-flex;align-items:center;gap:5px;margin-top:4px;' +
-              'padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12)">' +
-              catIcon(cat) + ' ' + esc(catLabel(cat)) + '</span></div>' +
-          '<button class="iconbtn" id="chatmenu-close" aria-label="Fermer" style="position:absolute;top:14px;right:14px">' + icon('close') + '</button></div>' +
-        '<div style="display:flex;flex-direction:column;gap:8px">' +
-          '<button data-menu="cat" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
-            '<span>' + catIcon(cat) + '</span><span>Changer de catégorie</span></button>' +
-          '<button data-menu="profile" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
-            '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + icon('user', 'ic18') + '</span><span>Voir le profil</span></button>' +
-          '<button data-menu="copyuq" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
-            '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + icon('copy', 'ic18') + '</span><span>Copier le numéro UQ</span></button>' +
-        '</div>' +
+          '<div style="min-width:0;flex:1"><b style="color:#fff;font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
+            '<span class="tiny" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(catLabel(cat)) + '</span></div></div>' +
+        '<button data-menu="profile" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px 10px;border:0;border-radius:9px;background:none;color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
+          '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + icon('user', 'ic18') + '</span><span>Voir le profil</span></button>' +
+        '<button data-menu="cat" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px 10px;border:0;border-radius:9px;background:none;color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
+          '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + catIcon(cat, 'ic18') + '</span><span>Changer de catégorie</span></button>' +
+        '<button data-menu="copyuq" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px 10px;border:0;border-radius:9px;background:none;color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
+          '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + icon('copy', 'ic18') + '</span><span>Copier le numéro UQ</span></button>' +
       '</div>' +
     '</div>' +
   '</div>';
@@ -968,10 +963,17 @@ export function mount(root, ctx) {
   qs('[data-tgcall]', root)?.addEventListener('click', () => toast('Appels vocaux — bientôt disponible'));
   qs('[data-tgvideo]', root)?.addEventListener('click', () => toast('Appels vidéo — bientôt disponible'));
 
-  /* Menu ⋮ : fiche contact + actions */
+  /* Menu ⋮ : dropdown flottant ancre au bouton, a droite en dessous. */
   const menu = qs('#chatmenu', root);
-  qs('[data-chatmenu]', root)?.addEventListener('click', () => { if (menu) menu.style.display = 'flex'; });
-  qs('#chatmenu-close', root)?.addEventListener('click', () => { if (menu) menu.style.display = 'none'; });
+  const menuPanel = qs('#chatmenu-panel', root);
+  qs('[data-chatmenu]', root)?.addEventListener('click', (e) => {
+    if (!menu || !menuPanel) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    menuPanel.style.top = Math.round(r.bottom + 6) + 'px';
+    menuPanel.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
+    menuPanel.style.left = 'auto';
+    menu.style.display = 'block';
+  });
   if (menu) menu.addEventListener('click', (e) => { if (e.target === menu) menu.style.display = 'none'; });
   on(root, '[data-menu]', 'click', (el) => {
     if (menu) menu.style.display = 'none';
