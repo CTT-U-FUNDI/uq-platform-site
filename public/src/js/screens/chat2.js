@@ -4,7 +4,7 @@ import {
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite,
   chatV2InviteRespond, chatV2Notifs, chatV2Known,
   pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
-  followAdd, followRemove, networkList, networkAccept, networkReject,
+  followAdd, followRemove, networkList, networkAccept, networkReject, networkRequest,
 } from '../core/api.js';
 import { icon, esc, on, qs, qsa } from '../core/dom.js';
 import { go, back } from '../core/router.js';
@@ -641,6 +641,25 @@ function bindNewContact(root) {
     secsSave(s);
   });
 
+  /* « + Réseau » (invitation qui traine) : ajout au réseau 1 USD + PIN. */
+  box.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-netadd]');
+    if (!b) return;
+    const peer = b.dataset.netadd;
+    const pin = prompt('Code PIN — ajout au réseau (1 USD) pour débloquer la discussion :');
+    if (pin == null) return;
+    b.disabled = true;
+    try {
+      await networkRequest({ destinataire: peer, pin: String(pin).trim() });
+      netReqs = await loadNetReqs();
+      toast('Demande réseau envoyée — 1 USD gelé 12 h');
+      paintHome();
+    } catch (err) {
+      toast(err && err.message ? err.message : 'Ajout impossible');
+      b.disabled = false;
+    }
+  });
+
   const paintHome = () => {
     const knownPeers = new Set(contactsCache.map((c) => c.peer));
     const known = knownCache.filter((k) => !knownPeers.has(k.peer));
@@ -668,6 +687,8 @@ function bindNewContact(root) {
             '<span class="in"><span class="nm">' + esc(p.pseudo || p.name || r.vers) + '</span>' +
             '<span class="ms">Demande envoyée · ' + esc(timeAgo((r.created_at || 0) * 1000)) + '</span></span>' +
           '</button>' +
+          '<button class="btn ghost" data-netadd="' + esc(r.vers) + '" style="padding:6px 10px;font-size:10px" ' +
+            'title="Si la demande traîne : ajout au réseau 1 USD pour débloquer">+ Réseau</button>' +
           '<span class="tiny" style="color:var(--dim)">⏳</span>' +
         '</div>';
       }).join('') : emptyRow;
@@ -885,10 +906,25 @@ async function loadNotifs(force) {
 }
 
 function notifsHtml() {
-  const n = notifsCache || { invitations: [], messages_non_lus: [] };
+  const n = notifsCache || { invitations: [], invitations_refusees: [], messages_non_lus: [] };
   const invs = n.invitations || [];
+  const refusees = n.invitations_refusees || [];
   const unread = n.messages_non_lus || [];
   let html = '';
+  /* Invitations refusees : le demandeur peut debloquer la discussion
+   * en ajoutant le membre au reseau (1 USD, PIN). */
+  if (refusees.length) {
+    html += '<div class="tiny" style="padding:12px 16px 4px;opacity:.6">INVITATIONS REFUSÉES (' + refusees.length + ')</div>';
+    html += refusees.map((i) =>
+      '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2)">' +
+        avatarOf({ pseudo: i.pseudo || i.peer }, 40) +
+        '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff;display:block">' +
+          esc(i.pseudo || i.peer) + '</b>' +
+          '<span class="tiny">A refusé votre invitation · ' + esc(timeAgo((i.created_at || 0) * 1000)) + '</span></div>' +
+        '<button class="btn" data-netadd="' + esc(i.peer) + '" style="padding:6px 12px;font-size:11px" ' +
+          'title="Ajouter au réseau — 1 USD, débloque la discussion">+ Réseau 1$</button>' +
+      '</div>').join('');
+  }
   if (invs.length) {
     html += '<div class="tiny" style="padding:12px 16px 4px;opacity:.6">DEMANDES DE DISCUSSION (' + invs.length + ')</div>';
     html += invs.map((i) =>
@@ -1385,6 +1421,22 @@ export function mount(root, ctx) {
         toast('Invitation refusée');
         window.__uqRender?.();
       } catch (e) { toast(e && e.message ? e.message : 'Action impossible'); }
+    });
+    /* Invitation refusee → ajout au reseau 1 USD (PIN) pour debloquer. */
+    on(root, '[data-netadd]', 'click', async (el) => {
+      const peer = el.dataset.netadd;
+      const pin = prompt('Code PIN — ajout au réseau (1 USD) pour débloquer la discussion :');
+      if (pin == null) return;
+      el.disabled = true;
+      try {
+        await networkRequest({ destinataire: peer, pin: String(pin).trim() });
+        notifsCache = null;
+        toast('Demande réseau envoyée — 1 USD gelé 12 h');
+        window.__uqRender?.();
+      } catch (e) {
+        toast(e && e.message ? e.message : 'Ajout impossible');
+        el.disabled = false;
+      }
     });
     on(root, '#newchatbtn', 'click', openAddContact);
     on(root, '[data-thread]', 'click', (el, e) => {
