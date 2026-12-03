@@ -98,17 +98,64 @@ function catIcon(id, cls) {
   return icon(c ? c.icon : 'grid', cls || 'ic16');
 }
 
+/* ---------- stockage local : contacts + messages ----------
+ * Local-first : les conversations et messages vivent sur l'appareil
+ * (IndexedDB pour les fils, localStorage pour les contacts). Le
+ * serveur n'est qu'un relais — il livre puis oublie. */
+
+function idbOpen() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('uqchat2', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function idbGet(k) {
+  try {
+    const db = await idbOpen();
+    return await new Promise((res, rej) => {
+      const t = db.transaction('kv').objectStore('kv').get(k);
+      t.onsuccess = () => res(t.result);
+      t.onerror = () => rej(t.error);
+    });
+  } catch { return null; }
+}
+async function idbPut(k, v) {
+  try {
+    const db = await idbOpen();
+    await new Promise((res, rej) => {
+      const t = db.transaction('kv', 'readwrite').objectStore('kv').put(v, k);
+      t.onsuccess = () => res();
+      t.onerror = () => rej(t.error);
+    });
+  } catch {}
+}
+const MSG_KEY = (p) => 'm:' + p;
+const CT_KEY = (uq) => 'uq.chat2.contacts.' + uq;
+
 /* ---------- contacts / conversations ---------- */
+
+function contactsLocal(uq) {
+  try { return JSON.parse(localStorage.getItem(CT_KEY(uq)) || '[]') || []; }
+  catch { return []; }
+}
+function contactsSave(uq) {
+  try { localStorage.setItem(CT_KEY(uq), JSON.stringify(contactsCache.slice(0, 300))); } catch {}
+}
 
 async function loadContacts(force) {
   const uq = myUq();
   if (!uq) return contactsCache;
+  /* Graine locale : la liste s'affiche instantanement, meme hors
+   * ligne ou si le serveur a deja purge les fils livres. */
+  if (!contactsCache.length) contactsCache = contactsLocal(uq);
   if (contactsCache.length && !force) return contactsCache;
   if (contactsLoading) return contactsLoading;
   contactsLoading = (async () => {
     try {
       const d = await chatV2Contacts(uq);
-      contactsCache = ((d && d.contacts) || []).map((c) => ({
+      const server = ((d && d.contacts) || []).map((c) => ({
         peer: c.peer_id || '',
         pseudo: c.peer_pseudo || c.peer_id || 'membre',
         name: c.peer_name || '',
@@ -121,6 +168,12 @@ async function loadContacts(force) {
         blocked: !!c.blocked,
         muted: !!c.muted,
       })).filter((c) => c.peer);
+      /* Fusion : le serveur fait foi pour ses contacts ; les pairs
+       * absents (fils purges ou anciens) restent via le local. */
+      const map = new Map(contactsCache.map((c) => [c.peer, c]));
+      for (const s of server) map.set(s.peer, { ...(map.get(s.peer) || {}), ...s });
+      contactsCache = [...map.values()];
+      contactsSave(uq);
       return contactsCache;
     } catch {
       return contactsCache;
@@ -603,26 +656,62 @@ function bindDirectory(root) {
 
 /* ---------- conversation ---------- */
 
+/* Cle de dedoublonnage message : meme message = meme cle. */
+function msgKey(m) {
+  return (m.ts || 0) + '|' + (m.me ? 1 : 0) + '|' + (m.txt || '') +
+    '|' + (m.image ? 'i' : '') + '|' + (m.audio ? 'a' : '');
+}
+
+function mapServerMsg(m, me) {
+  return {
+    me: String(m.sender || '') === me,
+    txt: m.content || '',
+    image: m.image || null,
+    audio: m.audio || null,
+    sticker: !!m.sticker,
+    delivered: !!m.delivered,
+    time: fmtTime(m.timestamp),
+    ts: Number(m.timestamp) || 0,
+  };
+}
+
+function mergeMsgs(local, remote) {
+  const map = new Map();
+  for (const m of local) map.set(msgKey(m), m);
+  for (const m of remote) {
+    const k = msgKey(m);
+    const old = map.get(k);
+    /* Delivered est cumulatif : si l'un des deux dit « lu », c'est lu. */
+    map.set(k, old ? { ...m, delivered: old.delivered || m.delivered } : m);
+  }
+  return [...map.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).slice(-300);
+}
+
+async function saveThread(peer, msgs) {
+  threadMsgs[peer] = msgs;
+  await idbPut(MSG_KEY(peer), msgs);
+}
+
 async function loadThread(peer) {
   const me = myUq();
   if (!me || !peer) return [];
+  /* 1. Local d'abord : le fil s'affiche instantanement, meme hors
+   *    ligne — c'est l'appareil qui garde les messages. */
+  const local = (await idbGet(MSG_KEY(peer))) || [];
+  if (local.length) {
+    threadMsgs[peer] = local;
+  }
+  /* 2. Le serveur relaie ce qu'il reste a livrer puis purge : on
+   *    fusionne dans le local et on purge cote appareil. */
   try {
     const d = await chatV2Thread(peer, me);
     const raw = (d && d.messages) || [];
-    const arr = Array.isArray(raw) ? raw : [];
-    threadMsgs[peer] = arr.map((m) => ({
-      me: String(m.sender || '') === me,
-      txt: m.content || '',
-      image: m.image || null,
-      audio: m.audio || null,
-      sticker: !!m.sticker,
-      delivered: !!m.delivered,
-      time: fmtTime(m.timestamp),
-      ts: Number(m.timestamp) || 0,
-    }));
-    return threadMsgs[peer];
+    const remote = (Array.isArray(raw) ? raw : []).map((m) => mapServerMsg(m, me));
+    const merged = mergeMsgs(local, remote);
+    await saveThread(peer, merged);
+    return merged;
   } catch {
-    return threadMsgs[peer] || [];
+    return threadMsgs[peer] || local;
   }
 }
 
@@ -950,7 +1039,7 @@ export function mount(root, ctx) {
         showPeerLock(root, peerId);
         return;
       }
-      if (t && t.unread) { t.unread = 0; save(); }
+      if (t && t.unread) { t.unread = 0; save(); contactsSave(myUq()); }
       go('/chat/' + encodeURIComponent(peerId));
     });
     on(root, '[data-msgto]', 'click', (el) => {
@@ -1125,7 +1214,10 @@ export function mount(root, ctx) {
   };
 
   const pushLocal = (m) => {
-    (threadMsgs[peer] = threadMsgs[peer] || []).push({ ...m, me: true, time: fmtTime(Date.now() / 1000) });
+    const now = Date.now() / 1000;
+    const arr = (threadMsgs[peer] = threadMsgs[peer] || []);
+    arr.push({ ...m, me: true, time: fmtTime(now), ts: now });
+    saveThread(peer, arr.slice(-300));
     paint();
   };
 
