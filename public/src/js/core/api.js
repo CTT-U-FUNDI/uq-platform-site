@@ -287,6 +287,8 @@ export const chatV2Directory = (q) =>
   get('/api/chat/v2/directory?q=' + encodeURIComponent(q || '') + '&limite=30');
 /* payload : { recipient, content?, image?, audio? } — sender = JWT */
 export const chatV2Send = (payload) => post('/api/chat/v2/send', payload);
+/* Cle publique ECDH P-256 (base64url) — chiffrement de bout en bout. */
+export const chatV2SetKey = (payload) => post('/api/chat/v2/key', payload);
 export const chatV2Thread = (peer, me) =>
   get('/api/chat/v2/thread/' + encodeURIComponent(peer) + '?me=' + encodeURIComponent(me));
 export const chatV2Read = (payload) => post('/api/chat/v2/lire', payload);

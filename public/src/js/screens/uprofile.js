@@ -1,4 +1,4 @@
-import { profilePublic, followAdd, followRemove, chatV2Directory } from '../core/api.js';
+import { profilePublic, followAdd, followRemove, chatV2Directory, chatV2Invite } from '../core/api.js';
 import { icon, esc, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
@@ -77,6 +77,9 @@ export function mount(root, ctx) {
           (uqChat
             ? '<button class="btn" id="upchat" style="flex:1">' + icon('chat', 'ic18') + ' Discuter</button>'
             : '') +
+          (uqChat
+            ? '<button class="btn ghost" id="upinvite" style="flex:1">' + icon('mail', 'ic18') + ' Inviter</button>'
+            : '') +
           '<button class="btn ghost" id="upfollow" style="flex:1">' +
             (d.vous_suivez_deja ? 'Abonné ✓' : 'Suivre') + '</button>' +
         '</div>' +
@@ -96,6 +99,18 @@ export function mount(root, ctx) {
       '</div>';
 
     qs('#upchat', root)?.addEventListener('click', () => go('/chat/' + encodeURIComponent(uqChat)));
+    /* « Inviter » : envoie une invitation chat — elle arrive dans les
+     * notifications du membre (accepter/refuser) avant toute discussion. */
+    qs('#upinvite', root)?.addEventListener('click', async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try {
+        const r = await chatV2Invite({ to: uqChat });
+        toast(r && r.deja_lie ? 'Vous pouvez déjà discuter' : 'Invitation envoyée');
+      } catch (err) {
+        toast(err && err.message ? err.message : 'Invitation impossible');
+      } finally { b.disabled = false; }
+    });
     qs('#upfollow', root)?.addEventListener('click', async (e) => {
       const b = e.currentTarget;
       b.disabled = true;

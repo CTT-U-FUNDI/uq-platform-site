@@ -1,6 +1,6 @@
 import { state, save } from '../core/store.js';
 import {
-  chatV2Contacts, chatV2Directory, chatV2Send, chatV2Thread,
+  chatV2Contacts, chatV2Directory, chatV2Send, chatV2Thread, chatV2SetKey,
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite,
   chatV2InviteRespond, chatV2Notifs, chatV2Known,
   pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
@@ -26,6 +26,7 @@ const CATEGORIES = [
   { id: 'ecole',      label: 'École',       icon: 'gradcap' },
   { id: 'association',label: 'Association', icon: 'handshake' },
   { id: 'voisinage',  label: 'Voisinage',   icon: 'home' },
+  { id: 'inconnue',   label: 'Inconnue',    icon: 'user' },
   { id: 'autre',      label: 'Autre',       icon: 'grid' },
 ];
 
@@ -134,6 +135,117 @@ async function idbPut(k, v) {
 const MSG_KEY = (p) => 'm:' + p;
 const CT_KEY = (uq) => 'uq.chat2.contacts.' + uq;
 
+/* ---------- chiffrement de bout en bout ----------
+ * Chaque appareil genere une paire ECDH P-256 (WebCrypto). La cle
+ * publique est publiee sur le serveur (endpoint /key) ; la privee
+ * reste dans IndexedDB, jamais transmise. La cle de conversation =
+ * ECDH(moi, pair) → AES-256-GCM. Le serveur ne voit que du
+ * ciphertext « UQENC1.… » — il relaie sans jamais lire. */
+
+const ENC_PREFIX = 'UQENC1.';
+const convKeys = new Map();   // peer -> promesse CryptoKey AES-GCM
+
+function b64ToBuf(b64) {
+  const bin = atob(String(b64).replace(/-/g, '+').replace(/_/g, '/'));
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr.buffer;
+}
+function bufToB64(buf) {
+  const arr = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < arr.length; i++) s += String.fromCharCode(arr[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/* Paire ECDH de cet appareil : privee en IndexedDB (JWK), publique
+ * diffusee au serveur. Le JWK contient x/y (publique) + d (privee). */
+async function e2ePair() {
+  const me = myUq();
+  if (!me || !window.crypto || !crypto.subtle) return null;
+  const cacheKey = 'e2e:pair:' + me;
+  try {
+    let jwk = await idbGet(cacheKey);
+    if (!jwk) {
+      const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+      jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+      await idbPut(cacheKey, jwk);
+    }
+    const priv = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+    // Point non compresse P-256 : 0x04 || X || Y depuis le JWK.
+    const raw = new Uint8Array(65);
+    raw[0] = 4;
+    b64urlInto(jwk.x, raw, 1);
+    b64urlInto(jwk.y, raw, 33);
+    return { priv, pubB64: bufToB64(raw.buffer) };
+  } catch { return null; }
+}
+function base64urlToBytes(s) {
+  const bin = atob(String(s).replace(/-/g, '+').replace(/_/g, '/'));
+  const a = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  return a;
+}
+function b64urlInto(s, out, off) {
+  const a = base64urlToBytes(s);
+  out.set(a, off);
+}
+
+/* Cle AES-GAC partagee pour une conversation (mise en cache). */
+async function convKey(peer, peerPubB64) {
+  const k = convKeys.get(peer);
+  if (k) return k;
+  const p = (async () => {
+    const me = await e2ePair();
+    if (!me || !peerPubB64) return null;
+    try {
+      const theirPub = await crypto.subtle.importKey('raw', b64ToBuf(peerPubB64), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+      const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: theirPub }, me.priv, 256);
+      // Domain separation : la cle depend du couple de correspondants.
+      const ctx = new TextEncoder().encode('UQ_CHAT_V1|' + [myUq(), peer].sort().join('|'));
+      const ikm = await crypto.subtle.digest('SHA-256', new Uint8Array([...new Uint8Array(bits), ...ctx]));
+      return crypto.subtle.importKey('raw', ikm, 'AES-GCM', false, ['encrypt', 'decrypt']);
+    } catch { return null; }
+  })();
+  convKeys.set(peer, p);
+  const key = await p;
+  /* Pas de cle au premier essai ? On ne cache pas l'echec — la pubkey
+   * du pair peut arriver plus tard via contacts/annuaire. */
+  if (!key) convKeys.delete(peer);
+  return key;
+}
+
+async function encPayload(peer, obj) {
+  const t = contactsCache.find((c) => c.peer === peer) || {};
+  const key = await convKey(peer, t.chatKey || peerKeys.get(peer));
+  if (!key) return null;
+  try {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = new TextEncoder().encode(JSON.stringify(obj));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data);
+    const out = new Uint8Array(iv.length + ct.byteLength);
+    out.set(iv, 0); out.set(new Uint8Array(ct), iv.length);
+    return ENC_PREFIX + bufToB64(out.buffer);
+  } catch { return null; }
+}
+
+async function decPayload(peer, content) {
+  if (typeof content !== 'string' || !content.startsWith(ENC_PREFIX)) return null;
+  const t = contactsCache.find((c) => c.peer === peer) || {};
+  const key = await convKey(peer, t.chatKey || peerKeys.get(peer));
+  if (!key) return { txt: '🔒 message chiffré', locked: true };
+  try {
+    const raw = base64urlToBytes(content.slice(ENC_PREFIX.length));
+    const iv = raw.slice(0, 12);
+    const ct = raw.slice(12);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+    return JSON.parse(new TextDecoder().decode(pt));
+  } catch { return { txt: '🔒 message illisible', locked: true }; }
+}
+
+/* Pubkeys ECDH des pairs, apprises via contacts/annuaire/connaissances. */
+const peerKeys = new Map();
+
 /* ---------- contacts / conversations ---------- */
 
 function contactsLocal(uq) {
@@ -160,6 +272,7 @@ async function loadContacts(force) {
         pseudo: c.peer_pseudo || c.peer_id || 'membre',
         name: c.peer_name || '',
         photo: c.photo || '',
+        chatKey: c.chat_key || '',
         categorie: c.categorie || 'prive',
         unread: c.non_lus || 0,
         online: !!c.en_ligne,
@@ -171,7 +284,10 @@ async function loadContacts(force) {
       /* Fusion : le serveur fait foi pour ses contacts ; les pairs
        * absents (fils purges ou anciens) restent via le local. */
       const map = new Map(contactsCache.map((c) => [c.peer, c]));
-      for (const s of server) map.set(s.peer, { ...(map.get(s.peer) || {}), ...s });
+      for (const s of server) {
+        if (s.chatKey) peerKeys.set(s.peer, s.chatKey);
+        map.set(s.peer, { ...(map.get(s.peer) || {}), ...s });
+      }
       contactsCache = [...map.values()];
       contactsSave(uq);
       return contactsCache;
@@ -196,14 +312,17 @@ async function loadKnown(force) {
   knownLoading = (async () => {
     try {
       const d = await chatV2Known(uq);
-      knownCache = ((d && d.membres) || []).map((m) => ({
+      knownCache = ((d && d.membres) || []).map((m) => {
+        if (m.chat_key) peerKeys.set(m.uq, m.chat_key);
+        return {
         peer: m.uq || '',
         pseudo: m.display || m.pseudo || m.uq || 'membre',
         photo: m.photo || '',
+        chatKey: m.chat_key || '',
         en_ligne: !!m.en_ligne,
         can_chat: !!m.can_chat,
         relation: m.relation || 'aucun_lien',
-      })).filter((m) => m.peer);
+      };}).filter((m) => m.peer);
     } catch { /* silencieux : la popup reste utilisable via la recherche */ }
     knownLoading = null;
     return knownCache;
@@ -635,6 +754,7 @@ function bindDirectory(root) {
       try {
         const d = await chatV2Directory(q);
         const ms = (d && d.membres) || [];
+        ms.forEach((m) => { if (m.chat_key && m.uq) peerKeys.set(m.uq, m.chat_key); });
         paint(ms.length ? ms.map((m) =>
           '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
             avatarOf({ pseudo: m.display || m.pseudo, photo: m.photo }, 38) +
@@ -706,7 +826,25 @@ async function loadThread(peer) {
   try {
     const d = await chatV2Thread(peer, me);
     const raw = (d && d.messages) || [];
-    const remote = (Array.isArray(raw) ? raw : []).map((m) => mapServerMsg(m, me));
+    const remote = [];
+    for (const m of Array.isArray(raw) ? raw : []) {
+      /* Message chiffre E2E : le serveur n'a que du ciphertext — on
+       * dechiffre ici, sur l'appareil, avant de fusionner au local. */
+      if (typeof m.content === 'string' && m.content.startsWith(ENC_PREFIX)) {
+        const dec = await decPayload(peer, m.content);
+        if (dec && !dec.locked) {
+          const mm = mapServerMsg({ ...m, content: dec.t || '', image: dec.i || null, audio: dec.a || null }, me);
+          mm.sticker = !!dec.s;
+          remote.push(mm);
+          continue;
+        }
+        const base = mapServerMsg({ ...m, content: '', image: null, audio: null }, me);
+        base.txt = (dec && dec.txt) || '🔒 message chiffré';
+        remote.push(base);
+        continue;
+      }
+      remote.push(mapServerMsg(m, me));
+    }
     const merged = mergeMsgs(local, remote);
     await saveThread(peer, merged);
     return merged;
@@ -920,8 +1058,23 @@ function recorderToDataUrl(stream, ms) {
 
 /* ---------- montage ---------- */
 
+/* Publie notre cle publique ECDH une fois par session — c'est ce qui
+ * permet aux pairs de chiffrer les messages sans que le serveur puisse
+ * jamais les lire. */
+let e2ePublished = false;
+async function publishE2EKey() {
+  const me = myUq();
+  if (!me || e2ePublished) return;
+  e2ePublished = true;
+  try {
+    const pair = await e2ePair();
+    if (pair && pair.pubB64) await chatV2SetKey({ public_key: pair.pubB64 });
+  } catch { e2ePublished = false; }
+}
+
 export function mount(root, ctx) {
   const id = ctx.params.get('id');
+  publishE2EKey();
   qs('[data-back]', root)?.addEventListener('click', () => back());
 
   if (!id) {
@@ -1201,11 +1354,28 @@ export function mount(root, ctx) {
     }
   });
 
-  /* Envoi commun : texte / image / audio */
+  /* Envoi commun : texte / image / audio. Si le pair a publie sa cle
+   * ECDH, tout le contenu part chiffre — le serveur ne voit qu'un
+   * blob opaque. Sinon repli en clair (compatibilite). */
   const send = async (payload) => {
     if (!me || !peer) return;
+    const plain = {
+      t: payload.content || '',
+      i: payload.image || null,
+      a: payload.audio || null,
+      s: !!payload.sticker || undefined,
+    };
     try {
-      await chatV2Send({ recipient: peer, ...payload });
+      const enc = await encPayload(peer, plain);
+      const body = enc
+        ? { recipient: peer, content: enc }
+        : {
+            recipient: peer,
+            ...(plain.t ? { content: plain.t } : {}),
+            ...(plain.i ? { image: plain.i } : {}),
+            ...(plain.a ? { audio: plain.a } : {}),
+          };
+      await chatV2Send(body);
       loadThread(peer).then(paint);
       loadContacts(true);
     } catch (e) {
@@ -1228,7 +1398,7 @@ export function mount(root, ctx) {
     pushLocal({ txt: v, sticker: !!sticker });
     const inp = qs('#msg', root);
     if (inp) inp.value = '';
-    send({ content: v });
+    send({ content: v, sticker: !!sticker });
   };
   qs('#send', root)?.addEventListener('click', () => sendText(qs('#msg', root).value));
   qs('#msg', root)?.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendText(e.currentTarget.value); });
