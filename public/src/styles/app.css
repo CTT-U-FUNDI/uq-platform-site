@@ -771,3 +771,7 @@ html.still *{animation:none!important;transition:none!important}
 .ed-canvas.anim-fade{animation:edFade .5s ease both}
 .ed-canvas.anim-zoom{animation:edZoom .55s cubic-bezier(.2,.9,.3,1.2) both}
 .ed-canvas.anim-slide{animation:edSlide .45s ease both}
+
+.msgimg{display:block;max-width:230px;max-height:230px;border-radius:12px;margin-bottom:5px;cursor:pointer}
+.msgaudio{display:block;max-width:230px;height:36px;margin-bottom:4px}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}

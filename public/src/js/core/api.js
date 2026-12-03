@@ -281,6 +281,25 @@ export const chatMessages = (peer, me) =>
 export const chatSend = (payload) => post('/api/chat/send', payload);
 export const chatMarkRead = (payload) => post('/api/chat/read', payload);
 
+/* ===== CHAT V2 : contacts, annuaire, envoi texte/photo/vocal ===== */
+export const chatV2Contacts = (uq) => get('/api/chat/v2/contacts/' + encodeURIComponent(uq));
+export const chatV2Directory = (q) =>
+  get('/api/chat/v2/directory?q=' + encodeURIComponent(q || '') + '&limite=30');
+/* payload : { recipient, content?, image?, audio? } — sender = JWT */
+export const chatV2Send = (payload) => post('/api/chat/v2/send', payload);
+export const chatV2Thread = (peer, me) =>
+  get('/api/chat/v2/thread/' + encodeURIComponent(peer) + '?me=' + encodeURIComponent(me));
+export const chatV2Read = (payload) => post('/api/chat/v2/lire', payload);
+export const chatV2Categorie = (payload) => post('/api/chat/v2/categorie', payload);
+export const chatV2Relation = (me, peer) =>
+  get('/api/chat/v2/relation?me=' + encodeURIComponent(me) + '&peer=' + encodeURIComponent(peer));
+export const chatV2Invite = (payload) => post('/api/chat/v2/invite', payload);
+export const chatV2InviteRespond = (payload) => post('/api/chat/v2/invite/respond', payload);
+export const chatV2Requests = (uq) =>
+  get('/api/chat/v2/requests?uq=' + encodeURIComponent(uq));
+export const chatV2Notifs = (uq) =>
+  get('/api/chat/v2/notifs?uq=' + encodeURIComponent(uq));
+
 /* Demandes d'achat (« je cherche quoi ») : le backend matche la recherche
  * avec l'emploi/profession des comptes et notifie les vendeurs — le nom
  * du demandeur n'est jamais exposé. */

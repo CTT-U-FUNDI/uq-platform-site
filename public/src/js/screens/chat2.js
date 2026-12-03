@@ -1,0 +1,759 @@
+import { state, save } from '../core/store.js';
+import {
+  chatV2Contacts, chatV2Directory, chatV2Send, chatV2Thread,
+  chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite,
+  chatV2InviteRespond, chatV2Notifs,
+} from '../core/api.js';
+import { icon, esc, on, qs, qsa } from '../core/dom.js';
+import { go, back } from '../core/router.js';
+import { toast } from '../ui/kit.js';
+
+/* ==================== CHAT V2 — écran neuf ====================
+ * Sources : /api/chat/v2/* (contacts, annuaire, thread, send, lire,
+ * categorie). Textes, photos et messages vocaux passent par le backend.
+ * Vue courante : 'cats' | id categorie | 'contacts'. */
+
+const CATEGORIES = [
+  { id: 'tous',       label: 'Tous',        emoji: '💬' },
+  { id: 'prive',      label: 'Privés',      emoji: '🔒' },
+  { id: 'famille',    label: 'Famille',     emoji: '👨‍👩‍👧' },
+  { id: 'eglise',     label: 'Église',      emoji: '⛪' },
+  { id: 'amis',       label: 'Amis',        emoji: '😊' },
+  { id: 'collegues',  label: 'Collègues',   emoji: '💼' },
+  { id: 'business',   label: 'Business',    emoji: '🏢' },
+  { id: 'ecole',      label: 'École',       emoji: '🎓' },
+  { id: 'association',label: 'Association', emoji: '🤝' },
+  { id: 'voisinage',  label: 'Voisinage',   emoji: '🏘️' },
+  { id: 'autre',      label: 'Autre',       emoji: '📁' },
+];
+
+let currentView = 'cats';
+let contactsCache = [];
+let contactsLoading = null;
+let notifsCache = null;
+const threadMsgs = {};
+const relState = {}; // peer -> {can_chat, relation}
+
+function myUq() {
+  return (localStorage.getItem('uq_number') || '').trim();
+}
+
+function timeAgo(ts) {
+  const d = typeof ts === 'number' ? ts : Date.parse(ts || '');
+  if (!d) return '';
+  const diff = Date.now() - d;
+  if (diff < 60000) return "à l'instant";
+  if (diff < 3600000) return Math.floor(diff / 60000) + ' min';
+  if (diff < 86400000) return Math.floor(diff / 3600000) + ' h';
+  return Math.floor(diff / 86400000) + ' j';
+}
+
+function fmtTime(ts) {
+  const d = typeof ts === 'number' ? new Date(ts * 1000) : new Date(ts || '');
+  if (isNaN(d)) return '';
+  return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function catLabel(id) {
+  const c = CATEGORIES.find((x) => x.id === id);
+  return c ? c.label : 'Chat';
+}
+
+function catEmoji(id) {
+  const c = CATEGORIES.find((x) => x.id === id);
+  return c ? c.emoji : '📁';
+}
+
+/* ---------- contacts / conversations ---------- */
+
+async function loadContacts(force) {
+  const uq = myUq();
+  if (!uq) return contactsCache;
+  if (contactsCache.length && !force) return contactsCache;
+  if (contactsLoading) return contactsLoading;
+  contactsLoading = (async () => {
+    try {
+      const d = await chatV2Contacts(uq);
+      contactsCache = ((d && d.contacts) || []).map((c) => ({
+        peer: c.peer_id || '',
+        pseudo: c.peer_pseudo || c.peer_id || 'membre',
+        name: c.peer_name || '',
+        photo: c.photo || '',
+        categorie: c.categorie || 'prive',
+        unread: c.non_lus || 0,
+        online: !!c.en_ligne,
+        last: c.last_message || '',
+        ts: Number(c.timestamp) || 0,
+        blocked: !!c.blocked,
+        muted: !!c.muted,
+      })).filter((c) => c.peer);
+      return contactsCache;
+    } catch {
+      return contactsCache;
+    } finally {
+      contactsLoading = null;
+    }
+  })();
+  return contactsLoading;
+}
+
+function sortContacts(list) {
+  return list.slice().sort((a, b) =>
+    (b.unread > 0) - (a.unread > 0) || (b.ts || 0) - (a.ts || 0));
+}
+
+function catStats(catId) {
+  const list = contactsCache.filter((t) =>
+    catId === 'tous' ? true : (t.categorie || 'prive') === catId);
+  const unread = list.reduce((n, t) => n + (t.unread || 0), 0);
+  const lastTs = list.reduce((m, t) => Math.max(m, t.ts || 0), 0);
+  return { count: list.length, unread, lastTs };
+}
+
+/* ---------- rendu liste ---------- */
+
+export function render(ctx) {
+  return ctx.params.get('id') ? conversation(decodeURIComponent(ctx.params.get('id'))) : list();
+}
+
+function list() {
+  void loadContacts();
+  const body = currentView === 'cats' ? catsHtml()
+    : currentView === 'contacts' ? contactsHtml()
+    : currentView === 'notifs' ? notifsHtml()
+    : threadsHtml(currentView);
+  const head = currentView === 'cats'
+    ? '<button class="iconbtn" data-back aria-label="Retour">' + icon('back') + '</button>' +
+      '<div style="flex:1;min-width:0"><h1 style="margin:0">Chat</h1>' +
+      '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div>' +
+      '<button class="iconbtn" data-notifs aria-label="Notifications" title="Notifications">' + icon('bell') + '</button>' +
+      '<button class="iconbtn" data-contacts aria-label="Contacts et annuaire" title="Contacts">' + icon('users') + '</button>' +
+      '<button class="iconbtn" data-newchat aria-label="Nouveau chat" title="Nouveau chat">' + icon('plus') + '</button>'
+    : currentView === 'contacts'
+      ? '<button class="iconbtn" data-cats aria-label="Catégories">' + icon('back') + '</button>' +
+        '<div style="flex:1;min-width:0"><h1 style="margin:0">Contacts</h1>' +
+        '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div>' +
+        '<button class="iconbtn" data-notifs aria-label="Notifications">' + icon('bell') + '</button>'
+    : currentView === 'notifs'
+      ? '<button class="iconbtn" data-cats aria-label="Chat">' + icon('back') + '</button>' +
+        '<h1 style="flex:1">Notifications</h1><span style="width:40px"></span>'
+      : '<button class="iconbtn" data-cats aria-label="Catégories">' + icon('back') + '</button>' +
+        '<h1 style="flex:1">' + esc(catLabel(currentView)) + '</h1>' +
+        '<button class="iconbtn" data-notifs aria-label="Notifications">' + icon('bell') + '</button>' +
+        '<button class="iconbtn" data-contacts aria-label="Contacts">' + icon('users') + '</button>' +
+        '<button class="iconbtn" data-newchat aria-label="Nouveau chat">' + icon('plus') + '</button>';
+  return '<div class="screen">' +
+    '<div class="shead">' + head + '</div>' +
+    '<div id="threads">' + body + '</div>' +
+    '<div class="tiny" style="text-align:center;padding:14px">Messages chiffrés de bout en bout.</div>' +
+    '</div>';
+}
+
+function catsHtml() {
+  const cats = CATEGORIES
+    .map((c) => ({ ...c, ...catStats(c.id) }))
+    .filter((c) => c.id === 'tous' || c.count > 0)
+    .sort((a, b) => (b.unread > 0) - (a.unread > 0) || b.lastTs - a.lastTs);
+  if (!cats.length) {
+    return '<div class="empty">Aucune discussion pour le moment.<br/>Ouvre une conversation depuis un profil ou un article.</div>';
+  }
+  return '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 2px">' +
+    cats.map((c) =>
+      '<button class="cat-tile" data-cat="' + c.id + '" style="' +
+        'display:flex;flex-direction:column;align-items:flex-start;gap:8px;' +
+        'background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);' +
+        'border-radius:16px;padding:14px 12px;text-align:left;cursor:pointer;' +
+        (c.unread ? 'border-color:rgba(0,122,255,.5)' : '') + '">' +
+        '<span style="font-size:22px">' + c.emoji + '</span>' +
+        '<span style="flex:1"><b style="font-size:13px;color:#fff;display:block">' + esc(c.label) + '</b>' +
+        '<span class="tiny">' + c.count + ' discussion' + (c.count > 1 ? 's' : '') + '</span></span>' +
+        (c.unread ? '<span class="un" style="position:static">' + c.unread + '</span>' : '') +
+      '</button>').join('') +
+    '</div>';
+}
+
+function avatarOf(c, size) {
+  const s = size || 42;
+  if (c.photo) {
+    return '<img src="' + esc(c.photo) + '" alt="" style="width:' + s + 'px;height:' + s +
+      'px;border-radius:50%;object-fit:cover;flex:0 0 ' + s + 'px"/>';
+  }
+  return '<span class="av" style="width:' + s + 'px;height:' + s + 'px;flex:0 0 ' + s +
+    'px;font-size:' + Math.round(s * 0.45) + 'px">' + esc((c.pseudo || '?').slice(0, 1).toUpperCase()) + '</span>';
+}
+
+function threadRow(c) {
+  const lastTxt = c.last
+    ? (c.last.length > 40 ? c.last.slice(0, 40) + '…' : c.last)
+    : '…';
+  return '<button class="thread" data-thread="' + esc(c.peer) + '" title="' + esc(c.peer) + '">' +
+    avatarOf(c) +
+    '<span class="in"><span class="nm">' + esc(c.pseudo) +
+      ' <span class="verif">' + icon('check') + '</span>' +
+      ' <span class="tiny" style="opacity:.55">' + esc(c.peer) + '</span>' +
+      (c.online ? ' <span style="color:#7ee2a1;font-size:10px">●</span>' : '') +
+      (c.blocked ? ' <span class="tiny" style="color:#f87171">bloqué</span>' : '') +
+      '<time>' + esc(timeAgo(c.ts)) + '</time></span>' +
+      '<span class="ms">' + esc(lastTxt) + '</span></span>' +
+    (c.unread ? '<span class="un">' + c.unread + '</span>' : '') +
+  '</button>';
+}
+
+function threadsHtml(catId) {
+  const list = sortContacts(contactsCache.filter((t) =>
+    catId === 'tous' ? true : (t.categorie || 'prive') === catId));
+  if (!list.length) {
+    return '<div class="empty">Aucune conversation dans ' + esc(catLabel(catId).toLowerCase()) +
+      '.<br/><button class="btn ghost" data-contacts style="margin-top:10px">📇 Voir les contacts</button></div>';
+  }
+  return list.map(threadRow).join('');
+}
+
+/* ---------- notifications chat ---------- */
+
+async function loadNotifs(force) {
+  const uq = myUq();
+  if (!uq) return notifsCache;
+  if (notifsCache && !force) return notifsCache;
+  try {
+    notifsCache = await chatV2Notifs(uq);
+  } catch {
+    notifsCache = notifsCache || { invitations: [], messages_non_lus: [], total_invitations: 0, total_non_lus: 0 };
+  }
+  return notifsCache;
+}
+
+function notifsHtml() {
+  const n = notifsCache || { invitations: [], messages_non_lus: [] };
+  const invs = n.invitations || [];
+  const unread = n.messages_non_lus || [];
+  let html = '';
+  if (invs.length) {
+    html += '<div class="tiny" style="padding:12px 16px 4px;opacity:.6">DEMANDES DE DISCUSSION (' + invs.length + ')</div>';
+    html += invs.map((i) =>
+      '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2)">' +
+        avatarOf({ pseudo: i.pseudo || i.from }, 40) +
+        '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff;display:block">' +
+          esc(i.pseudo || i.from) + '</b>' +
+          '<span class="tiny">' + esc(i.from) + ' · ' + esc(timeAgo((i.created_at || 0) * 1000)) + '</span></div>' +
+        '<button class="btn" data-inv-accept="' + esc(i.from) + '" style="padding:6px 12px;font-size:11px">Accepter</button>' +
+        '<button class="btn ghost" data-inv-decline="' + esc(i.from) + '" style="padding:6px 12px;font-size:11px">Refuser</button>' +
+      '</div>').join('');
+  }
+  if (unread.length) {
+    html += '<div class="tiny" style="padding:12px 16px 4px;opacity:.6">MESSAGES NON LUS (' + unread.length + ')</div>';
+    html += unread.map((m) =>
+      '<button class="thread" data-thread="' + esc(m.peer) + '">' +
+        avatarOf({ pseudo: m.pseudo || m.peer }, 40) +
+        '<span class="in"><span class="nm">' + esc(m.pseudo || m.peer) + '</span>' +
+        '<span class="ms">' + esc(m.peer) + '</span></span>' +
+        '<span class="un">' + (m.non_lus || 0) + '</span>' +
+      '</button>').join('');
+  }
+  if (!html) {
+    html = '<div class="empty">Aucune notification.<br/>Les invitations et messages non lus apparaîtront ici.</div>';
+  }
+  return html;
+}
+
+/* ---------- vue contacts + annuaire ---------- */
+
+function contactsHtml() {
+  return '<div style="padding:0 0 8px">' +
+    '<button id="newchatbtn" style="' +
+      'display:flex;align-items:center;gap:12px;width:calc(100% - 28px);margin:4px 14px 10px;padding:12px;' +
+      'background:rgba(0,122,255,.12);border:1px dashed rgba(0,122,255,.5);border-radius:14px;' +
+      'color:#fff;cursor:pointer;font-size:13px">' +
+      '<span style="width:38px;height:38px;border-radius:50%;background:rgba(0,122,255,.25);' +
+      'display:flex;align-items:center;justify-content:center;font-size:18px">💬</span>' +
+      '<span style="flex:1;text-align:left"><b>Nouveau chat</b><br/>' +
+      '<span class="tiny">Ajouter un contact et discuter</span></span>' +
+      '<span style="color:#0a84ff">›</span></button>' +
+    '<div class="fld" style="padding:0 14px 10px">' +
+      '<input class="inp" id="dirq" placeholder="🔍 Rechercher un membre (pseudo ou UQ)…" autocomplete="off"/>' +
+    '</div>' +
+    '<div id="dirres"></div>' +
+    '<div class="tiny" style="padding:12px 16px 4px;opacity:.6">MES CONTACTS</div>' +
+    '<div id="mycontacts">' +
+      sortContacts(contactsCache).map((c) =>
+        '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
+          avatarOf(c, 38) +
+          '<button class="thread" data-thread="' + esc(c.peer) + '" style="flex:1;min-width:0;border:0">' +
+            '<span class="in"><span class="nm">' + esc(c.pseudo) + '</span>' +
+            '<span class="ms">' + esc(c.peer) + ' · ' + esc(catEmoji(c.categorie) + ' ' + catLabel(c.categorie)) + '</span></span>' +
+          '</button>' +
+          '<button class="iconbtn" data-catpick="' + esc(c.peer) + '" aria-label="Catégorie" title="Catégorie">' +
+            '<span style="font-size:14px">' + catEmoji(c.categorie) + '</span></button>' +
+        '</div>').join('') +
+    '</div>' +
+    (!contactsCache.length ? '<div class="empty">Aucun contact pour le moment.<br/>Cherche un membre ci-dessus pour commencer.</div>' : '') +
+  '</div>';
+}
+
+let dirTimer = null;
+function bindDirectory(root) {
+  const inp = qs('#dirq', root);
+  const box = qs('#dirres', root);
+  if (!inp || !box) return;
+  const paint = (html) => { box.innerHTML = html; };
+  inp.addEventListener('input', () => {
+    clearTimeout(dirTimer);
+    const q = inp.value.trim();
+    if (q.length < 2) { paint(''); return; }
+    paint('<div class="tiny" style="padding:10px 16px">Recherche…</div>');
+    dirTimer = setTimeout(async () => {
+      try {
+        const d = await chatV2Directory(q);
+        const ms = (d && d.membres) || [];
+        paint(ms.length ? ms.map((m) =>
+          '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
+            avatarOf({ pseudo: m.pseudo || m.uq, photo: m.photo }, 38) +
+            '<div style="flex:1;min-width:0">' +
+              '<b style="font-size:12.5px;color:#fff;display:block">' + esc(m.display || m.pseudo) + '</b>' +
+              '<span class="tiny" style="display:block">' + esc(m.uq || '') + '</span>' +
+              '<span class="tiny">' + esc([m.emploi, m.ville].filter(Boolean).join(' · ')) + '</span>' +
+            '</div>' +
+            (m.kyc ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
+            (m.en_ligne ? '<span style="color:#7ee2a1;font-size:10px">●</span>' : '') +
+            '<button class="btn" data-msgto="' + esc(m.uq) + '" style="padding:6px 12px;font-size:11px">💬</button>' +
+          '</div>').join('')
+        : '<div class="empty">Aucun membre trouvé pour « ' + esc(q) + ' ».</div>');
+      } catch {
+        paint('<div class="tiny" style="padding:10px 16px;color:#f87171">Recherche impossible.</div>');
+      }
+    }, 350);
+  });
+}
+
+/* ---------- conversation ---------- */
+
+async function loadThread(peer) {
+  const me = myUq();
+  if (!me || !peer) return [];
+  try {
+    const d = await chatV2Thread(peer, me);
+    const raw = (d && d.messages) || [];
+    const arr = Array.isArray(raw) ? raw : [];
+    threadMsgs[peer] = arr.map((m) => ({
+      me: String(m.sender || '') === me,
+      txt: m.content || '',
+      image: m.image || null,
+      audio: m.audio || null,
+      sticker: !!m.sticker,
+      time: fmtTime(m.timestamp),
+      ts: Number(m.timestamp) || 0,
+    }));
+    return threadMsgs[peer];
+  } catch {
+    return threadMsgs[peer] || [];
+  }
+}
+
+function msgHtml(m) {
+  let inner = '';
+  if (m.image) inner += '<img src="' + esc(m.image) + '" alt="photo" class="msgimg"/>';
+  if (m.audio) inner += '<audio controls preload="none" class="msgaudio" src="' + esc(m.audio) + '"></audio>';
+  if (m.txt) inner += '<span>' + esc(m.txt) + '</span>';
+  if (!m.txt && !m.image && !m.audio) inner += '<span>…</span>';
+  return '<div class="msg ' + (m.me ? 'me' : '') + (m.sticker ? ' emoji' : '') + '">' +
+    inner + '<time>' + esc(m.time) + '</time></div>';
+}
+
+function conversation(peer) {
+  const t = contactsCache.find((x) => x.peer === peer);
+  const name = t ? (t.pseudo || peer) : peer;
+  const cat = (t && t.categorie) || 'prive';
+  return '<div class="screen" style="padding-bottom:0;display:flex;flex-direction:column;overflow:hidden">' +
+    '<div class="shead" style="gap:8px;position:relative">' +
+      '<button class="iconbtn" data-back aria-label="Retour">' + icon('back') + '</button>' +
+      avatarOf({ pseudo: name, photo: t && t.photo }, 36) +
+      '<div style="flex:1;min-width:0"><b style="font-size:14px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
+        '<span class="tiny" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' +
+        esc(peer) + (t && t.online ? ' · <span style="color:#7ee2a1">en ligne</span>' : '') + '</span></div>' +
+      '<button class="iconbtn" data-chatmenu aria-label="Options" title="Options">' + icon('more') + '</button>' +
+      '<button class="iconbtn" data-catpick aria-label="Catégorie" title="' + esc(catLabel(cat)) + '">' +
+        '<span style="font-size:15px">' + catEmoji(cat) + '</span></button>' +
+    '</div>' +
+    '<div class="msgs" id="msgs"></div>' +
+    '<div id="invitebar" style="display:none;padding:12px 14px;background:rgba(20,20,28,.96);border-top:1px solid var(--line2)"></div>' +
+    '<div id="recbar" style="display:none;position:absolute;left:0;right:0;bottom:calc(76px + env(safe-area-inset-bottom,0px));padding:10px 14px;background:rgba(20,20,28,.96);border-top:1px solid var(--line2);align-items:center;gap:10px">' +
+      '<span style="width:10px;height:10px;border-radius:50%;background:#ef4444;animation:blink 1s infinite"></span>' +
+      '<b id="rectime" style="color:#fff;font-size:13px">0:00</b>' +
+      '<span class="tiny" style="flex:1">Enregistrement…</span>' +
+      '<button class="btn ghost" id="reccancel" style="padding:6px 12px;font-size:11px">✕</button>' +
+      '<button class="btn" id="recsend" style="padding:6px 14px;font-size:11px;background:#ef4444">Envoyer</button>' +
+    '</div>' +
+    '<div class="composer">' +
+      '<div class="stk">' +
+        ['👍🏽', '🔥', '🙏🏽', '😄', '💜', '🤝'].map((e) =>
+          '<button data-sticker="' + e + '" aria-label="Sticker ' + e + '">' + e + '</button>').join('') +
+      '</div>' +
+      '<div class="cbar">' +
+        '<button class="send" id="photo" aria-label="Photo" style="background:rgba(255,255,255,.08);border:1px solid var(--line2)">📎</button>' +
+        '<input class="inp" id="msg" placeholder="Écrire un message…" autocomplete="off"/>' +
+        '<button class="send" id="mic" aria-label="Message vocal" style="background:rgba(255,255,255,.08);border:1px solid var(--line2)">🎤</button>' +
+        '<button class="send" id="send" aria-label="Envoyer">' + icon('send') + '</button>' +
+      '</div>' +
+      '<input type="file" id="photofile" accept="image/*" style="display:none"/>' +
+    '</div>' +
+    '<div id="catpick" style="display:none;position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.6);align-items:flex-end">' +
+      '<div style="width:100%;background:#14141c;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px))">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">' +
+          '<b style="color:#fff;font-size:14px">Catégorie de discussion</b>' +
+          '<button class="iconbtn" id="catpick-close" aria-label="Fermer">' + icon('close') + '</button></div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+          CATEGORIES.filter((c) => c.id !== 'tous').map((c) =>
+            '<button data-setcat="' + c.id + '" style="' +
+              'display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;cursor:pointer;' +
+              'background:' + (c.id === cat ? 'rgba(0,122,255,.18)' : 'rgba(255,255,255,.05)') + ';' +
+              'border:1px solid ' + (c.id === cat ? 'rgba(0,122,255,.55)' : 'rgba(255,255,255,.09)') + ';color:#fff;font-size:12.5px">' +
+              '<span>' + c.emoji + '</span><span>' + esc(c.label) + '</span></button>').join('') +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div id="chatmenu" style="display:none;position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.6);align-items:flex-end">' +
+      '<div style="width:100%;background:#14141c;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px))">' +
+        '<div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">' +
+          avatarOf({ pseudo: name, photo: t && t.photo }, 46) +
+          '<div style="flex:1;min-width:0"><b style="color:#fff;font-size:14px;display:block">' + esc(name) + '</b>' +
+            '<span class="tiny" style="display:block">' + esc(peer) + ' · ' + esc(catLabel(cat)) + '</span></div>' +
+          '<button class="iconbtn" id="chatmenu-close" aria-label="Fermer">' + icon('close') + '</button></div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px">' +
+          '<button data-menu="cat" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
+            '<span>' + catEmoji(cat) + '</span><span>Changer de catégorie</span></button>' +
+          '<button data-menu="profile" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
+            '<span>👤</span><span>Voir le profil</span></button>' +
+          '<button data-menu="copyuq" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
+            '<span>🔗</span><span>Copier le numéro UQ</span></button>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+/* ---------- média : photo + vocal ---------- */
+
+/* Redimensionne une image à max 1600px, JPEG 0.8 → data URL. */
+function fileToDataUrl(file, maxPx = 1600, quality = 0.8) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxPx / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      cv.getContext('2d').drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      resolve(cv.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Image illisible')); };
+    img.src = url;
+  });
+}
+
+/* MediaRecorder → data URL audio/webm. */
+function recorderToDataUrl(stream, ms) {
+  return new Promise((resolve, reject) => {
+    const rec = new MediaRecorder(stream);
+    const chunks = [];
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(new Error('Lecture audio impossible'));
+      r.readAsDataURL(blob);
+    };
+    rec.onerror = () => { stream.getTracks().forEach((t) => t.stop()); reject(new Error('Enregistrement impossible')); };
+    rec.start();
+    setTimeout(() => { try { rec.stop(); } catch {} }, ms);
+  });
+}
+
+/* ---------- montage ---------- */
+
+export function mount(root, ctx) {
+  const id = ctx.params.get('id');
+  qs('[data-back]', root)?.addEventListener('click', () => back());
+
+  if (!id) {
+    const paintList = () => {
+      const box = qs('#threads', root);
+      if (!box) return;
+      box.innerHTML = currentView === 'cats' ? catsHtml()
+        : currentView === 'contacts' ? contactsHtml()
+        : currentView === 'notifs' ? notifsHtml()
+        : threadsHtml(currentView);
+      if (currentView === 'contacts') bindDirectory(root);
+    };
+    loadContacts(true).then(paintList);
+    if (currentView === 'notifs') loadNotifs(true).then(paintList);
+    on(root, '[data-cat]', 'click', (el) => { currentView = el.dataset.cat; go('/chat'); });
+    on(root, '[data-cats]', 'click', () => { currentView = 'cats'; go('/chat'); });
+    on(root, '[data-contacts]', 'click', () => { currentView = 'contacts'; go('/chat'); });
+    on(root, '[data-newchat]', 'click', () => { currentView = 'contacts'; go('/chat'); });
+    on(root, '[data-notifs]', 'click', () => { currentView = 'notifs'; go('/chat'); });
+    on(root, '[data-inv-accept]', 'click', async (el) => {
+      try {
+        await chatV2InviteRespond({ uq: myUq(), from: el.dataset.invAccept, accept: true });
+        notifsCache = null; contactsCache = [];
+        toast('Invitation acceptée — discussion ouverte');
+        go('/chat/' + encodeURIComponent(el.dataset.invAccept));
+      } catch (e) { toast(e && e.message ? e.message : 'Action impossible'); }
+    });
+    on(root, '[data-inv-decline]', 'click', async (el) => {
+      try {
+        await chatV2InviteRespond({ uq: myUq(), from: el.dataset.invDecline, accept: false });
+        notifsCache = null;
+        toast('Invitation refusée');
+        window.__uqRender?.();
+      } catch (e) { toast(e && e.message ? e.message : 'Action impossible'); }
+    });
+    on(root, '#newchatbtn', 'click', () => {
+      const inp = qs('#dirq', root);
+      if (inp) { inp.focus(); inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    });
+    on(root, '[data-catpick]', 'click', async (el) => {
+      const peer = el.dataset.catpick;
+      if (!peer) return;
+      const c = contactsCache.find((x) => x.peer === peer);
+      const cats = CATEGORIES.filter((x) => x.id !== 'tous');
+      const pick = cats.map((x) => x.emoji + ' ' + x.label).join(' · ');
+      const choix = prompt('Catégorie pour ' + (c ? c.pseudo : peer) + ' :\n' + pick + '\n\nTape le nom (ex: famille):');
+      if (!choix) return;
+      const found = cats.find((x) => x.label.toLowerCase().startsWith(choix.trim().toLowerCase()) || x.id === choix.trim().toLowerCase());
+      if (!found) { toast('Catégorie inconnue'); return; }
+      try {
+        await chatV2Categorie({ uq: myUq(), peer_id: peer, categorie: found.id });
+        if (c) c.categorie = found.id;
+        toast('Classé dans ' + found.label);
+        window.__uqRender?.();
+      } catch (e) {
+        toast(e && e.message ? e.message : 'Catégorie impossible');
+      }
+    });
+    on(root, '[data-thread]', 'click', (el) => {
+      const t = contactsCache.find((x) => x.peer === el.dataset.thread);
+      if (t && t.unread) { t.unread = 0; save(); }
+      go('/chat/' + encodeURIComponent(el.dataset.thread));
+    });
+    on(root, '[data-msgto]', 'click', (el) => {
+      go('/chat/' + encodeURIComponent(el.dataset.msgto));
+    });
+    return;
+  }
+
+  /* ---------- conversation ---------- */
+  const peer = decodeURIComponent(id);
+  const me = myUq();
+  const box = qs('#msgs', root);
+  const paint = () => {
+    const msgs = threadMsgs[peer] || [];
+    if (box) {
+      box.innerHTML = msgs.map(msgHtml).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+  };
+
+  loadContacts();
+  loadThread(peer).then(() => {
+    paint();
+    chatV2Read({ user_id: me, peer_id: peer }).catch(() => {});
+  });
+
+  /* Relation : sans invitation acceptee (ni historique/contact), on
+   * ne peut pas ecrire — on propose d'envoyer l'invitation a la place. */
+  const composerEl = qs('.composer', root);
+  const invitebar = qs('#invitebar', root);
+  const lockComposer = (html) => {
+    if (invitebar) { invitebar.innerHTML = html; invitebar.style.display = 'block'; }
+    if (composerEl) composerEl.style.display = 'none';
+  };
+  (async () => {
+    if (!me || !peer) return;
+    let r = null;
+    try { r = await chatV2Relation(me, peer); } catch { return; }
+    relState[peer] = r;
+    if (!r || r.can_chat) return;
+    const t = contactsCache.find((x) => x.peer === peer);
+    const nm = (t && t.pseudo) || peer;
+    if (r.relation === 'invitation_envoyee') {
+      lockComposer('<div style="display:flex;align-items:center;gap:10px">' +
+        '<span style="font-size:18px">⏳</span>' +
+        '<span class="tiny" style="flex:1">Invitation envoyée à <b>' + esc(nm) + '</b> — en attente d\'acceptation.</span></div>');
+    } else if (r.relation === 'invitation recue') {
+      lockComposer('<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+        '<span style="font-size:18px">👋</span>' +
+        '<span class="tiny" style="flex:1;min-width:180px"><b>' + esc(nm) + '</b> vous a invité à discuter.</span>' +
+        '<button class="btn" data-gonotif style="padding:6px 12px;font-size:11px">Voir</button></div>');
+      qs('[data-gonotif]', root)?.addEventListener('click', () => { currentView = 'notifs'; go('/chat'); });
+    } else {
+      lockComposer('<div style="display:flex;align-items:center;gap:10px">' +
+        '<span style="font-size:18px">🔒</span>' +
+        '<span class="tiny" style="flex:1">Pour discuter avec <b>' + esc(nm) + '</b>, envoyez-lui une invitation.</span>' +
+        '<button class="btn" id="sendinv" style="padding:6px 14px;font-size:11px">Inviter</button></div>');
+      qs('#sendinv', root)?.addEventListener('click', async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true; b.textContent = '…';
+        try {
+          await chatV2Invite({ to: peer });
+          lockComposer('<div style="display:flex;align-items:center;gap:10px">' +
+            '<span style="font-size:18px">⏳</span>' +
+            '<span class="tiny" style="flex:1">Invitation envoyée à <b>' + esc(nm) + '</b> — en attente d\'acceptation.</span></div>');
+          toast('Invitation envoyée');
+        } catch (err) {
+          b.disabled = false; b.textContent = 'Inviter';
+          toast(err && err.message ? err.message : 'Invitation impossible');
+        }
+      });
+    }
+  })();
+
+  /* Menu ⋮ : fiche contact + actions */
+  const menu = qs('#chatmenu', root);
+  qs('[data-chatmenu]', root)?.addEventListener('click', () => { if (menu) menu.style.display = 'flex'; });
+  qs('#chatmenu-close', root)?.addEventListener('click', () => { if (menu) menu.style.display = 'none'; });
+  if (menu) menu.addEventListener('click', (e) => { if (e.target === menu) menu.style.display = 'none'; });
+  on(root, '[data-menu]', 'click', (el) => {
+    if (menu) menu.style.display = 'none';
+    const a = el.dataset.menu;
+    if (a === 'cat') { const s = qs('#catpick', root); if (s) s.style.display = 'flex'; }
+    else if (a === 'profile') go('/u/' + encodeURIComponent(peer));
+    else if (a === 'copyuq') {
+      try { navigator.clipboard.writeText(peer); toast('Numéro UQ copié'); }
+      catch { toast(peer); }
+    }
+  });
+
+  /* Catégorie */
+  const sheet = qs('#catpick', root);
+  qs('[data-catpick]', root)?.addEventListener('click', () => { if (sheet) sheet.style.display = 'flex'; });
+  qs('#catpick-close', root)?.addEventListener('click', () => { if (sheet) sheet.style.display = 'none'; });
+  if (sheet) sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.style.display = 'none'; });
+  on(root, '[data-setcat]', 'click', async (el) => {
+    if (sheet) sheet.style.display = 'none';
+    try {
+      await chatV2Categorie({ uq: me, peer_id: peer, categorie: el.dataset.setcat });
+      const t = contactsCache.find((x) => x.peer === peer);
+      if (t) t.categorie = el.dataset.setcat;
+      toast('Discussion rangée dans ' + catLabel(el.dataset.setcat));
+    } catch (e) {
+      toast(e && e.message ? e.message : 'Catégorie impossible');
+    }
+  });
+
+  /* Envoi commun : texte / image / audio */
+  const send = async (payload) => {
+    if (!me || !peer) return;
+    try {
+      await chatV2Send({ recipient: peer, ...payload });
+      loadThread(peer).then(paint);
+      loadContacts(true);
+    } catch (e) {
+      toast(e && e.message ? e.message : 'Envoi impossible');
+    }
+  };
+
+  const pushLocal = (m) => {
+    (threadMsgs[peer] = threadMsgs[peer] || []).push({ ...m, me: true, time: fmtTime(Date.now() / 1000) });
+    paint();
+  };
+
+  /* Texte + stickers */
+  const sendText = (txt, sticker) => {
+    const v = (txt || '').trim();
+    if (!v) return;
+    pushLocal({ txt: v, sticker: !!sticker });
+    const inp = qs('#msg', root);
+    if (inp) inp.value = '';
+    send({ content: v });
+  };
+  qs('#send', root)?.addEventListener('click', () => sendText(qs('#msg', root).value));
+  qs('#msg', root)?.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendText(e.currentTarget.value); });
+  on(root, '[data-sticker]', 'click', (el) => sendText(el.dataset.sticker, true));
+
+  /* Photo */
+  const fileInp = qs('#photofile', root);
+  qs('#photo', root)?.addEventListener('click', () => fileInp && fileInp.click());
+  fileInp?.addEventListener('change', async () => {
+    const f = fileInp.files && fileInp.files[0];
+    fileInp.value = '';
+    if (!f) return;
+    try {
+      const dataUrl = await fileToDataUrl(f);
+      pushLocal({ image: dataUrl });
+      send({ image: dataUrl });
+    } catch {
+      toast('Photo illisible');
+    }
+  });
+
+  /* Message vocal : appui = enregistrement, relâché = envoi */
+  const micBtn = qs('#mic', root);
+  const recbar = qs('#recbar', root);
+  let mediaStream = null;
+  let recStart = 0;
+  let recTimer = null;
+  const MAX_REC_MS = 120000; // 2 minutes max
+
+  const stopRecUI = () => {
+    if (recbar) recbar.style.display = 'none';
+    if (recTimer) { clearInterval(recTimer); recTimer = null; }
+    if (micBtn) { micBtn.style.background = 'rgba(255,255,255,.08)'; micBtn.textContent = '🎤'; }
+  };
+
+  micBtn?.addEventListener('click', async () => {
+    if (mediaStream) { // déjà en cours → arrêter et envoyer
+      try { mediaStream.getTracks().forEach((t) => t.stop()); } catch {}
+      mediaStream = null;
+      stopRecUI();
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast('Micro non disponible sur cet appareil');
+      return;
+    }
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      toast('Autorise le micro pour envoyer des vocaux');
+      return;
+    }
+    recStart = Date.now();
+    if (recbar) recbar.style.display = 'flex';
+    if (micBtn) { micBtn.style.background = 'rgba(239,68,68,.25)'; micBtn.textContent = '⏹'; }
+    const tick = () => {
+      const el = qs('#rectime', root);
+      const s = Math.floor((Date.now() - recStart) / 1000);
+      if (el) el.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      if (s * 1000 >= MAX_REC_MS) finishRec();
+    };
+    recTimer = setInterval(tick, 500);
+    tick();
+
+    // Auto-stop après MAX_REC_MS ou clic sur Envoyer/✕
+    window.__uqRecFinish = finishRec;
+    async function finishRec() {
+      if (!mediaStream) return;
+      const stream = mediaStream;
+      mediaStream = null;
+      stopRecUI();
+      try {
+        const dataUrl = await recorderToDataUrl(stream, 50);
+        pushLocal({ audio: dataUrl });
+        send({ audio: dataUrl });
+      } catch {
+        toast('Enregistrement vocal impossible');
+      }
+    }
+  });
+
+  qs('#recsend', root)?.addEventListener('click', () => { if (window.__uqRecFinish) window.__uqRecFinish(); });
+  qs('#reccancel', root)?.addEventListener('click', () => {
+    if (mediaStream) { try { mediaStream.getTracks().forEach((t) => t.stop()); } catch {} mediaStream = null; }
+    stopRecUI();
+  });
+}
