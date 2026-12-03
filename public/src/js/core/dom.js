@@ -43,16 +43,23 @@ const P = {
   phone: 'M6.8 4.5h2.6l1.4 4-2 1.6a12.5 12.5 0 0 0 5.6 5.6l1.6-2 4 1.4v2.6a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.8 6.7a2 2 0 0 1 2-2.2Z',
   mute: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Zm13.5 2.5a3.6 3.6 0 0 0-2-3.2v6.4a3.6 3.6 0 0 0 2-3.2Z',
   thumbtack: 'M9.5 4.5h5l-.6 5.2 3 3.3H7.1l3-3.3Z',
+  family: 'M9.5 11a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM4 19.5c.7-3.1 2.7-4.7 5.5-4.7s4.8 1.6 5.5 4.7M16.5 10.8a2.4 2.4 0 1 0 0-4.8M18 14.6c1.3.7 2.2 2.1 2.5 4.4',
+  church: 'M5 21V9.8L12 4l7 5.8V21M3.5 21h17M9.5 21v-5h5v5',
+  smile: 'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM8.6 20c.7-3.3 1.9-4.9 3.4-4.9s2.7 1.6 3.4 4.9M9.2 10.4h.01M14.8 10.4h.01',
+  briefcase: 'M4.5 7.5h15v10.5h-15ZM4.5 7.5V6a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v1.5M9.5 11.5h5',
+  building: 'M5 21V5.8L12 3.5l7 2.3V21M3.5 21h17M9.5 9h1.6M13.4 9H15M9.5 13h1.6M13.4 13H15M9.5 17h1.6M13.4 17H15',
+  gradcap: 'M12 4.8 21 9.2l-9 4.4L3 9.2Zm-9 4.4v5.4c0 1.6 4 2.9 9 2.9s9-1.3 9-2.9V9.2M21 13.6v4.6',
+  handshake: 'M8.5 13.5 5.8 16.2a2.6 2.6 0 0 0 3.7 3.7l1.9-1.9M15.5 13.5l2.7 2.7a2.6 2.6 0 0 1-3.7 3.7l-1.9-1.9M12 4.5v7M8.8 8.2l3.2-3.7 3.2 3.7'
 };
 
 export function icon(name, cls = '') {
   const d = P[name] || P.more;
-  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="' + cls + '" aria-hidden="true"><path d="' + d + '"/></svg>';
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="24" height="24" class="' + cls + '" aria-hidden="true"><path d="' + d + '"/></svg>';
 }
 
 export function filled(name, cls = '') {
   const d = P[name] || P.more;
-  return '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none" class="' + cls + '" aria-hidden="true"><path d="' + d + '"/></svg>';
+  return '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none" width="24" height="24" class="' + cls + '" aria-hidden="true"><path d="' + d + '"/></svg>';
 }
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

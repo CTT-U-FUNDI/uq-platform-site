@@ -14,18 +14,18 @@ import { toast } from '../ui/kit.js';
  * Vue courante : 'cats' | id categorie | 'contacts'. */
 
 const CATEGORIES = [
-  { id: 'tous',       label: 'Tous',        emoji: '💬' },
-  { id: 'prive',      label: 'Privés',      emoji: '🔒' },
-  { id: 'famille',    label: 'Famille',     emoji: '👨‍👩‍👧' },
-  { id: 'eglise',     label: 'Église',      emoji: '⛪' },
-  { id: 'amis',       label: 'Amis',        emoji: '😊' },
-  { id: 'clients',    label: 'Clients',     emoji: '🛍️' },
-  { id: 'collegues',  label: 'Collègues',   emoji: '💼' },
-  { id: 'business',   label: 'Business',    emoji: '🏢' },
-  { id: 'ecole',      label: 'École',       emoji: '🎓' },
-  { id: 'association',label: 'Association', emoji: '🤝' },
-  { id: 'voisinage',  label: 'Voisinage',   emoji: '🏘️' },
-  { id: 'autre',      label: 'Autre',       emoji: '📁' },
+  { id: 'tous',       label: 'Tous',        icon: 'chat' },
+  { id: 'prive',      label: 'Privés',      icon: 'lock' },
+  { id: 'famille',    label: 'Famille',     icon: 'family' },
+  { id: 'eglise',     label: 'Église',      icon: 'church' },
+  { id: 'amis',       label: 'Amis',        icon: 'smile' },
+  { id: 'clients',    label: 'Clients',     icon: 'cart' },
+  { id: 'collegues',  label: 'Collègues',   icon: 'briefcase' },
+  { id: 'business',   label: 'Business',    icon: 'building' },
+  { id: 'ecole',      label: 'École',       icon: 'gradcap' },
+  { id: 'association',label: 'Association', icon: 'handshake' },
+  { id: 'voisinage',  label: 'Voisinage',   icon: 'home' },
+  { id: 'autre',      label: 'Autre',       icon: 'grid' },
 ];
 
 let currentView = 'tous'; // 'tous' | id categorie | 'contacts' | 'notifs'
@@ -60,9 +60,9 @@ function catLabel(id) {
   return c ? c.label : 'Chat';
 }
 
-function catEmoji(id) {
+function catIcon(id, cls) {
   const c = CATEGORIES.find((x) => x.id === id);
-  return c ? c.emoji : '📁';
+  return icon(c ? c.icon : 'grid', cls || 'ic16');
 }
 
 /* ---------- contacts / conversations ---------- */
@@ -211,7 +211,7 @@ function chipsHtml() {
         'background:' + (active ? 'rgba(0,122,255,.22)' : 'rgba(255,255,255,.05)') + ';' +
         'border:1px solid ' + (active ? 'rgba(0,122,255,.6)' : 'rgba(255,255,255,.1)') + ';' +
         'color:' + (active ? '#fff' : 'var(--muted)') + '">' +
-        '<span>' + c.emoji + '</span><span>' + esc(c.label) + '</span>' +
+        '<span>' + catIcon(c.id) + '</span><span>' + esc(c.label) + '</span>' +
         (c.unread ? '<span style="min-width:16px;height:16px;padding:0 4px;border-radius:999px;' +
           'background:#a855f7;color:#fff;font-size:9.5px;display:inline-flex;align-items:center;justify-content:center">' +
           c.unread + '</span>' : '') +
@@ -241,7 +241,7 @@ function threadRow(c) {
       '<time>' + esc(timeAgo(c.ts)) + '</time></span>' +
       '<span class="tg-prev">' +
         (prive ? '<span style="color:var(--dim);display:inline-flex">' + icon('lock', 'icem') + '</span>' :
-          '<span style="font-size:11px;opacity:.65">' + catEmoji(c.categorie) + '</span>') +
+          '<span style="font-size:11px;opacity:.65">' + catIcon(c.categorie) + '</span>') +
         (c.muted ? '<span style="display:inline-flex;color:var(--dim)">' + icon('mute', 'icem') + '</span>' : '') +
         '<span class="tg-prev-txt">' + esc(lastTxt) + '</span>' +
       '</span></span>' +
@@ -277,7 +277,7 @@ function threadsHtml(catId) {
     return keys.map((k) => {
       const list = sortContacts(groups.get(k));
       const cat = CATEGORIES.find((c) => c.id === k);
-      return sectionHeader(cat ? cat.emoji : '📁', cat ? cat.label : k, list.length) +
+      return sectionHeader(catIcon(cat ? cat.id : 'autre', 'ic15'), cat ? cat.label : k, list.length) +
         list.map(threadRow).join('');
     }).join('');
   }
@@ -343,10 +343,10 @@ function contactRow(c) {
     avatarOf(c, 38) +
     '<button class="thread" data-thread="' + esc(c.peer) + '" style="flex:1;min-width:0;border:0">' +
       '<span class="in"><span class="nm">' + esc(c.pseudo) + '</span>' +
-      '<span class="ms">' + esc(catEmoji(c.categorie) + ' ' + catLabel(c.categorie)) + '</span></span>' +
+      '<span class="ms" style="display:flex;align-items:center;gap:5px">' + catIcon(c.categorie, 'ic13') + esc(catLabel(c.categorie)) + '</span></span>' +
     '</button>' +
     '<button class="iconbtn" data-catpick="' + esc(c.peer) + '" aria-label="Catégorie" title="Catégorie">' +
-      '<span style="font-size:14px">' + catEmoji(c.categorie) + '</span></button>' +
+      '<span style="font-size:14px">' + catIcon(c.categorie) + '</span></button>' +
   '</div>';
 }
 
@@ -366,7 +366,7 @@ function contactsHtml() {
   });
   const myContacts = keys.map((k) => {
     const cat = CATEGORIES.find((c) => c.id === k);
-    return sectionHeader(cat ? cat.emoji : '📁', cat ? cat.label : k, groups.get(k).length) +
+    return sectionHeader(catIcon(cat ? cat.id : 'autre', 'ic15'), cat ? cat.label : k, groups.get(k).length) +
       sortContacts(groups.get(k)).map(contactRow).join('');
   }).join('');
 
@@ -534,7 +534,7 @@ function conversation(peer) {
               'display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;cursor:pointer;' +
               'background:' + (c.id === cat ? 'rgba(0,122,255,.18)' : 'rgba(255,255,255,.05)') + ';' +
               'border:1px solid ' + (c.id === cat ? 'rgba(0,122,255,.55)' : 'rgba(255,255,255,.09)') + ';color:#fff;font-size:12.5px">' +
-              '<span>' + c.emoji + '</span><span>' + esc(c.label) + '</span></button>').join('') +
+              '<span>' + catIcon(c.id) + '</span><span>' + esc(c.label) + '</span></button>').join('') +
         '</div>' +
       '</div>' +
     '</div>' +
@@ -547,7 +547,7 @@ function conversation(peer) {
           '<button class="iconbtn" id="chatmenu-close" aria-label="Fermer">' + icon('close') + '</button></div>' +
         '<div style="display:flex;flex-direction:column;gap:8px">' +
           '<button data-menu="cat" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
-            '<span>' + catEmoji(cat) + '</span><span>Changer de catégorie</span></button>' +
+            '<span>' + catIcon(cat) + '</span><span>Changer de catégorie</span></button>' +
           '<button data-menu="profile" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
             '<span>👤</span><span>Voir le profil</span></button>' +
           '<button data-menu="copyuq" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
@@ -712,7 +712,7 @@ export function mount(root, ctx) {
       if (!peer) return;
       const c = contactsCache.find((x) => x.peer === peer);
       const cats = CATEGORIES.filter((x) => x.id !== 'tous');
-      const pick = cats.map((x) => x.emoji + ' ' + x.label).join(' · ');
+      const pick = cats.map((x) => x.label).join(' · ');
       const choix = prompt('Catégorie pour ' + (c ? c.pseudo : peer) + ' :\n' + pick + '\n\nTape le nom (ex: famille):');
       if (!choix) return;
       const found = cats.find((x) => x.label.toLowerCase().startsWith(choix.trim().toLowerCase()) || x.id === choix.trim().toLowerCase());
