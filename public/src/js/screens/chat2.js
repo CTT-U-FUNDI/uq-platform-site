@@ -281,13 +281,21 @@ function contactsSave(uq) {
   try { localStorage.setItem(CT_KEY(uq), JSON.stringify(contactsCache.slice(0, 300))); } catch {}
 }
 
+let contactsFetchedAt = 0;
+const CONTACTS_TTL = 20000; // 20 s : le serveur fait foi, le local est la peinture instantanee
+
 async function loadContacts(force) {
   const uq = myUq();
   if (!uq) return contactsCache;
   /* Graine locale : la liste s'affiche instantanement, meme hors
    * ligne ou si le serveur a deja purge les fils livres. */
   if (!contactsCache.length) contactsCache = contactsLocal(uq);
-  if (contactsCache.length && !force) return contactsCache;
+  /* Sans force, on re-fetch des que le cache a plus de 20 s : un
+   * pseudo/photo mis a jour cote serveur doit apparaitre — le local
+   * n'est qu'un affichage provisoire, jamais la verite. */
+  if (contactsCache.length && !force && Date.now() - contactsFetchedAt < CONTACTS_TTL) {
+    return contactsCache;
+  }
   if (contactsLoading) return contactsLoading;
   contactsLoading = (async () => {
     try {
@@ -326,6 +334,7 @@ async function loadContacts(force) {
         map.set(s.peer, { ...(map.get(s.peer) || {}), ...s });
       }
       contactsCache = [...map.values()];
+      contactsFetchedAt = Date.now();
       contactsSave(uq);
       return contactsCache;
     } catch {
