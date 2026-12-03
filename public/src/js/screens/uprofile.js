@@ -33,12 +33,11 @@ function repHtml(rep, score, peer, counters) {
   if (!rep) return '';
   const items = Object.keys(REP_COLORS)
     .map((k) => ({ k, n: Number(rep[k] || 0) }));
-  const total = items.reduce((s, x) => s + x.n, 0);
-  /* Points tout petits ; le compteur de chaque couleur est affiche
-   * en petit AU-DESSUS de son point (style TikTok). */
+  /* Points minuscules + compteurs au-dessus ; tout tient sur UNE
+   * ligne : couleurs, puis bouclier confiance et (i) colles a droite. */
   const bulles = items.map((x) =>
     '<span class="repb" data-rep style="position:relative;display:inline-flex;flex-direction:column;' +
-    'align-items:center;gap:1px;padding:9px 4px 2px;cursor:pointer;' + (x.n ? '' : 'opacity:.45') + '" ' +
+    'align-items:center;gap:1px;padding:2px 3px;cursor:pointer;' + (x.n ? '' : 'opacity:.45') + '" ' +
     'title="' + REP_NOMS[x.k] + ' — ' + REP_DESC[x.k] + ' : ' + x.n + '">' +
     '<span style="font-size:8px;line-height:1;color:#fff;font-weight:700">' + (x.n ? fmt(x.n) : '') + '</span>' +
     '<span style="width:7px;height:7px;border-radius:50%;background:' + REP_COLORS[x.k] + ';display:block"></span>' +
@@ -58,24 +57,21 @@ function repHtml(rep, score, peer, counters) {
       (cnt.lien != null ? compteur(icon('users', 'ic13'), fmt(cnt.lien), 'Réseau') : '') +
       '</div>'
     : '';
-  /* A droite : bouclier confiance (ouvre le detail) + (i) menu. */
   const conf = (score != null && score !== '')
     ? '<span data-rep role="button" title="Réputation & confiance — toucher pour le détail" ' +
-      'style="display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border-radius:999px;' +
-      'background:rgba(124,58,237,.18);color:#c4b5fd;font-size:10px;cursor:pointer">' +
-      icon('shield', 'ic14') + esc(score) + '</span>'
+      'style="display:inline-flex;align-items:center;gap:2px;padding:2px 6px;border-radius:999px;' +
+      'background:rgba(124,58,237,.18);color:#c4b5fd;font-size:9px;cursor:pointer">' +
+      icon('shield', 'ic13') + esc(score) + '</span>'
     : '';
   const infobtn =
     '<button class="iconbtn" data-infomenu="' + esc(peer || '') + '" aria-label="Informations et actions" ' +
-    'title="Infos & signalement" style="width:24px;height:24px;flex:0 0 24px;font-size:11px;font-weight:700;' +
-    'color:var(--dim);border:1px solid var(--line2);border-radius:50%">i</button>';
-  return '<div style="position:relative;margin-top:8px">' +
-    '<div style="position:absolute;right:2px;top:0;display:flex;flex-direction:column;gap:6px;align-items:center">' +
-    conf + infobtn + '</div>' +
-    '<div style="display:flex;justify-content:center;gap:2px;flex-wrap:wrap">' + bulles + '</div>' +
+    'title="Infos & signalement" style="width:20px;height:20px;flex:0 0 20px;font-size:10px;font-weight:700;' +
+    'padding:0;color:var(--dim);border:1px solid var(--line2);border-radius:50%">i</button>';
+  return '<div style="margin-top:8px">' +
+    '<div style="display:flex;align-items:flex-end;justify-content:center;gap:6px;flex-wrap:wrap">' +
+    bulles + conf + infobtn + '</div>' +
     compteurs +
-    '</div>' +
-    (total === 0 ? '<div class="tiny" style="text-align:center;opacity:.4;margin-top:2px">Aucune réputation enregistrée</div>' : '');
+    '</div>';
 }
 /* Menu contextuel (i) : actions sur le profil — signalement, UQ, reseau. */
 const REP_MOTIFS = [
