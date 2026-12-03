@@ -1608,6 +1608,18 @@ export function mount(root, ctx) {
       loadThread(peer).then(paint);
       loadContacts(true);
     } catch (e) {
+      /* Envoi refuse (quota inconnu, invitation requise...) : le message
+       * avait ete affiche localement — on le retire pour ne pas laisser
+       * croire qu'il est parti. */
+      const arr = threadMsgs[peer];
+      if (arr && arr.length) {
+        const last = arr[arr.length - 1];
+        if (last.me && (Date.now() / 1000 - (last.ts || 0)) < 20) {
+          arr.pop();
+          saveThread(peer, arr);
+          paint();
+        }
+      }
       toast(e && e.message ? e.message : 'Envoi impossible');
     }
   };
