@@ -696,7 +696,7 @@ function bindNewContact(root) {
     const secAmis = recues.length ? recues.map((r) => {
         const p = profileGet(r.de) || {};
         return '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2)">' +
-          avatarOf({ pseudo: p.pseudo || p.name || r.de, photo: p.photo }, 42) +
+          avatarOf({ peer: r.de, pseudo: p.pseudo || p.name || r.de, photo: p.photo || (profileGet(r.de) || {}).photo }, 42) +
           '<button class="thread" data-ncprofile="' + esc(r.de) + '" style="flex:1;min-width:0;border:0">' +
             '<span class="in"><span class="nm" style="display:flex;align-items:center;gap:6px">' +
               esc(p.pseudo || p.name || r.de) + friendTag(r.de) + '</span>' +
@@ -709,7 +709,7 @@ function bindNewContact(root) {
     const secAttente = envoyees.length ? envoyees.map((r) => {
         const p = profileGet(r.vers) || {};
         return '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2);opacity:.75">' +
-          avatarOf({ pseudo: p.pseudo || p.name || r.vers, photo: p.photo }, 38) +
+          avatarOf({ peer: r.vers, pseudo: p.pseudo || p.name || r.vers, photo: p.photo || (profileGet(r.vers) || {}).photo }, 38) +
           '<button class="thread" data-ncprofile="' + esc(r.vers) + '" style="flex:1;min-width:0;border:0">' +
             '<span class="in"><span class="nm">' + esc(p.pseudo || p.name || r.vers) + '</span>' +
             '<span class="ms">Demande envoyée · ' + esc(timeAgo((r.created_at || 0) * 1000)) + '</span></span>' +
@@ -1119,7 +1119,7 @@ function bindDirectory(root) {
         });
         paint(ms.length ? ms.map((m) =>
           '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
-            avatarOf({ pseudo: m.display || m.pseudo, photo: m.photo }, 38) +
+            avatarOf({ peer: m.uq, pseudo: m.display || m.pseudo, photo: m.photo }, 38) +
             '<button class="thread" data-profile="' + esc(m.uq) + '" style="flex:1;min-width:0;border:0">' +
               '<span class="in"><span class="nm" style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:#fff">' +
                 esc(m.display || m.pseudo) + friendTag(m.uq) + '</span>' +
@@ -1324,7 +1324,7 @@ function conversation(peer) {
   return '<div class="screen" style="padding-bottom:0;display:flex;flex-direction:column;overflow:hidden">' +
     '<div class="shead tg-shead" style="gap:8px;position:relative">' +
       '<button class="iconbtn" data-back aria-label="Retour">' + icon('back') + '</button>' +
-      '<span class="tg-ava" style="flex:0 0 40px;width:40px;height:40px">' + avatarOf({ pseudo: name, photo: t && t.photo }, 40) +
+      '<span class="tg-ava" style="flex:0 0 40px;width:40px;height:40px">' + avatarOf({ peer, pseudo: name, photo: t && t.photo }, 40) +
         (t && t.online ? '<i class="tg-dot" style="width:11px;height:11px"></i>' : '') + '</span>' +
       '<div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;line-height:1.25">' +
         '<b style="font-size:14.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
@@ -1379,7 +1379,7 @@ function conversation(peer) {
         '<div style="display:flex;align-items:center;gap:10px;padding:8px 8px 10px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:4px">' +
           '<span style="position:relative;display:inline-block;flex:0 0 40px">' +
             '<span style="display:block;border-radius:50%;padding:2px;background:linear-gradient(135deg,#7c3aed,#0ea5e9)">' +
-              avatarOf({ pseudo: name, photo: t && t.photo }, 36) + '</span>' +
+              avatarOf({ peer, pseudo: name, photo: t && t.photo }, 36) + '</span>' +
             (t && t.online ? '<i style="position:absolute;right:1px;bottom:1px;width:10px;height:10px;border-radius:50%;background:#4ade80;border:2px solid #1d1d28"></i>' : '') +
           '</span>' +
           '<div style="min-width:0;flex:1"><b style="color:#fff;font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
