@@ -1,4 +1,4 @@
-import { state, save } from '../core/store.js';
+import { state, save, profileSave } from '../core/store.js';
 import {
   chatV2Contacts, chatV2Directory, chatV2Send, chatV2Thread, chatV2SetKey,
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite,
@@ -286,6 +286,12 @@ async function loadContacts(force) {
       const map = new Map(contactsCache.map((c) => [c.peer, c]));
       for (const s of server) {
         if (s.chatKey) peerKeys.set(s.peer, s.chatKey);
+        /* Miroir local du profil contact : pseudo/photo/categorie —
+         * le serveur reste la source, l'appareil garde une copie. */
+        profileSave(s.peer, {
+          pseudo: s.pseudo, name: s.name, photo: s.photo,
+          chat_key: s.chatKey, categorie: s.categorie,
+        });
         map.set(s.peer, { ...(map.get(s.peer) || {}), ...s });
       }
       contactsCache = [...map.values()];
@@ -314,6 +320,7 @@ async function loadKnown(force) {
       const d = await chatV2Known(uq);
       knownCache = ((d && d.membres) || []).map((m) => {
         if (m.chat_key) peerKeys.set(m.uq, m.chat_key);
+        profileSave(m.uq, { pseudo: m.pseudo, photo: m.photo, chat_key: m.chat_key });
         return {
         peer: m.uq || '',
         pseudo: m.display || m.pseudo || m.uq || 'membre',
@@ -761,7 +768,10 @@ function bindDirectory(root) {
       try {
         const d = await chatV2Directory(q);
         const ms = (d && d.membres) || [];
-        ms.forEach((m) => { if (m.chat_key && m.uq) peerKeys.set(m.uq, m.chat_key); });
+        ms.forEach((m) => {
+          if (m.chat_key && m.uq) peerKeys.set(m.uq, m.chat_key);
+          if (m.uq) profileSave(m.uq, { pseudo: m.display || m.pseudo, photo: m.photo, chat_key: m.chat_key });
+        });
         paint(ms.length ? ms.map((m) =>
           '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
             avatarOf({ pseudo: m.display || m.pseudo, photo: m.photo }, 38) +

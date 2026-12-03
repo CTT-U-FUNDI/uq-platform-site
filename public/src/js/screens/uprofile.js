@@ -1,4 +1,5 @@
 import { profilePublic, followAdd, followRemove, chatV2Directory, chatV2Invite } from '../core/api.js';
+import { profileGet, profileSave } from '../core/store.js';
 import { icon, esc, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
@@ -134,6 +135,20 @@ export function mount(root, ctx) {
     });
   };
 
+  /* Profil deja connu localement (contact/ami) : affichage instantane
+   * depuis le miroir, puis le serveur rafraichit les donnees. */
+  const cached = profileGet(handle);
+  if (cached) {
+    paint({
+      pseudo: cached.pseudo || cached.uq_pseudo,
+      name: cached.name,
+      avatar_url: cached.photo,
+      public_profile: cached.public || {},
+      stats: cached.stats || {},
+      vous_suivez_deja: !!cached.following,
+    }, cached.uq || null);
+  }
+
   (async () => {
     try {
       const d = await profilePublic(handle);
@@ -150,6 +165,13 @@ export function mount(root, ctx) {
         } catch {}
       }
       cache[handle] = d;
+      /* Miroir local : le profil public est conserve sur l'appareil
+       * (amis = sync locale) ; le serveur reste la source de verite. */
+      profileSave(uqChat || (/^UQ-/i.test(handle) ? handle : d.pseudo) || handle, {
+        pseudo: d.pseudo, name: d.name, photo: d.avatar_url,
+        public: d.public_profile || null, stats: d.stats || null,
+        following: !!d.vous_suivez_deja,
+      });
       paint(d, uqChat);
     } catch (e) {
       body.innerHTML = '<div class="empty">' + esc(e && e.message ? e.message : 'Profil introuvable') + '</div>';

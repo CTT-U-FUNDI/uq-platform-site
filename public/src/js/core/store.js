@@ -244,6 +244,58 @@ export function sendMoney(kind, to, amount) {
   return { ok: true };
 }
 
+/* ==================== PROFILS LOCAUX (miroir local-first) ====================
+ * Regle : les infos IMPORTANTES (stats, KYC, profil public, photo) vivent
+ * sur le serveur et sont MIRROREES ici pour affichage instantane et
+ * hors-ligne. Les infos non critiques (categorie chat, cle E2E, dernier
+ * message, blocage) restent purement locales — jamais renvoyees.
+ * Cle = numero UQ du membre (canonique). */
+
+const PKEY = 'uq.profiles.v1';
+
+function profilesAll() {
+  try { return JSON.parse(localStorage.getItem(PKEY) || '{}') || {}; }
+  catch { return {}; }
+}
+function profilesWrite(map) {
+  try { localStorage.setItem(PKEY, JSON.stringify(map)); } catch {}
+}
+
+/* Enregistre/cumule un instantane de profil. `pub` = champs publics
+ * venus de /api/profile/stats (optionnel). */
+export function profileSave(uq, fields) {
+  const key = String(uq || '').trim().toUpperCase();
+  if (!key || key === 'undefined') return;
+  const map = profilesAll();
+  const old = map[key] || {};
+  map[key] = { ...old, ...fields, uq: key, ts: Date.now() };
+  profilesWrite(map);
+}
+
+/* Retrouve un profil par UQ ou par pseudo (insensible a la casse). */
+export function profileGet(id) {
+  const map = profilesAll();
+  const k = String(id || '').trim();
+  if (!k) return null;
+  const up = k.toUpperCase();
+  if (map[up]) return map[up];
+  const lk = k.toLowerCase().replace(/^uq@/, '');
+  for (const p of Object.values(map)) {
+    if (String(p.pseudo || '').toLowerCase() === lk ||
+        String(p.uq_pseudo || '').toLowerCase() === lk) return p;
+  }
+  return null;
+}
+
+/* Instantane du PROPPE profil (serveur fait foi, local = repli). */
+const ME_KEY = 'uq.me.v1';
+export function meCacheSave(d) {
+  try { localStorage.setItem(ME_KEY, JSON.stringify({ ...d, ts: Date.now() })); } catch {}
+}
+export function meCacheGet() {
+  try { return JSON.parse(localStorage.getItem(ME_KEY) || 'null'); } catch { return null; }
+}
+
 export function receiveMoney(kind, amount) {
   if (!(amount > 0)) return { ok: false, error: 'Montant invalide' };
   if (kind === 'USD') state.wallet.usd += amount; else state.wallet.cdf += amount;

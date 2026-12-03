@@ -1,5 +1,5 @@
 import { PROFILE, COVERS } from '../data/seed.js';
-import { state, allListings, myShops } from '../core/store.js';
+import { state, allListings, myShops, meCacheGet, meCacheSave } from '../core/store.js';
 import { meData, loadMe, remoteListings, refresh, loadStats, loadReputation, loadSeries, seriesData, statsData, repData } from '../core/remote.js';
 import { followAdd, followRemove, profileNote } from '../core/api.js';
 import { icon, filled, esc, stars, compact, on, qs, usd, slug } from '../core/dom.js';
@@ -38,12 +38,21 @@ function realProfile() {
   if (!uq) return null;
   const st = statsData(uq);
   const rep = repData(uq);
-  const s = (st && st.stats) || {};
-  const repj = (s.reputation) || rep || {};
+  /* Miroir local du profil : le serveur reste la source, l'appareil
+   * garde une copie pour affichage instantane et hors-ligne. */
+  const mc = st ? null : meCacheGet();
+  if (st) meCacheSave({
+    pseudo: st.pseudo, name: st.name, avatar_url: st.avatar_url,
+    cover_url: st.cover_url, public_profile: st.public_profile, stats: st.stats,
+    couleur_anneau: st.couleur_anneau,
+  });
+  const s = (st && st.stats) || (mc && mc.stats) || {};
+  const stPub = (st && st.public_profile) || (mc && mc.public_profile) || {};
+  const pseudo = (st && st.pseudo) || (mc && mc.pseudo) || (m && m.pseudo) || localStorage.getItem('uq_pseudo') || uq;
+  const name = (st && st.name) || (mc && mc.name) || pseudo;
+  const ville = (m && (m.ville_actuelle || m.ville_provenance)) || stPub.city || '';
+  const repj = s.reputation || rep || {};
   const b = (d && d.balance && d.balance.borb) || 0;
-  const pseudo = (st && st.pseudo) || (m && m.pseudo) || localStorage.getItem('uq_pseudo') || uq;
-  const name = (st && st.name) || pseudo;
-  const ville = (m && (m.ville_actuelle || m.ville_provenance)) || (st && st.public_profile && st.public_profile.city) || '';
   return {
     pseudo: pseudo ? 'uq@' + String(pseudo).replace(/^uq@/i, '') : 'membre',
     handle: pseudo,
@@ -52,11 +61,11 @@ function realProfile() {
     kyc: s.kyc_verifie ? 2 : 1,
     note: Number(s.note_moyenne) || 0,
     nbAvis: s.nb_avis || 0,
-    bio: (m && m.description) || (st && st.public_profile && st.public_profile.description) || '',
+    bio: (m && m.description) || stPub.description || '',
     cityPro: ville, cityNow: ville || 'UQ', birthday: '', love: '',
     cover: hash(String(uq)) % COVERS.length,
     avatar: (st && st.avatar_url) || '🧑🏽',
-    avatarUrl: st && st.avatar_url,
+    avatarUrl: (st && st.avatar_url) || (mc && mc.avatar_url),
     borb: b,
     ventes: s.ventes || 0,
     anciennete: s.anciennete_jours || 0,
@@ -75,8 +84,8 @@ function realProfile() {
       v: repj.vert || 0, w: repj.blanc || 0, y: repj.orange || 0,
       r: repj.rouge || 0, k: repj.noir || 0
     },
-    couleurAnneau: st && st.couleur_anneau,
-    coverUrl: st && st.cover_url,
+    couleurAnneau: (st && st.couleur_anneau) || (mc && mc.couleur_anneau),
+    coverUrl: (st && st.cover_url) || (mc && mc.cover_url),
     statsBrutes: st
   };
 }
