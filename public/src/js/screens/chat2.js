@@ -363,14 +363,27 @@ function addContactSheet() {
   '</div></div>';
 }
 
+/* Dégradé stable par pseudo : chaque membre a sa couleur, jamais moche. */
+const AVA_HUES = [262, 199, 152, 24, 330, 210, 96, 280];
+function avaGradient(pseudo) {
+  let h = 0;
+  const s = String(pseudo || '?');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  const a = AVA_HUES[h % AVA_HUES.length];
+  const b = AVA_HUES[(h >> 3) % AVA_HUES.length];
+  return 'linear-gradient(135deg,hsl(' + a + ',70%,45%),hsl(' + b + ',75%,38%))';
+}
+
 function avatarOf(c, size) {
   const s = size || 42;
   if (c.photo) {
     return '<img src="' + esc(c.photo) + '" alt="" style="width:' + s + 'px;height:' + s +
-      'px;border-radius:50%;object-fit:cover;flex:0 0 ' + s + 'px"/>';
+      'px;border-radius:50%;object-fit:cover;flex:0 0 ' + s + 'px;background:#14141c"/>';
   }
+  const ini = (c.pseudo || c.display || c.name || '?').slice(0, 1).toUpperCase();
   return '<span class="av" style="width:' + s + 'px;height:' + s + 'px;flex:0 0 ' + s +
-    'px;font-size:' + Math.round(s * 0.45) + 'px">' + esc((c.pseudo || '?').slice(0, 1).toUpperCase()) + '</span>';
+    'px;font-size:' + Math.round(s * 0.45) + 'px;background:' + avaGradient(c.pseudo || c.display || c.name) +
+    ';border:0">' + esc(ini) + '</span>';
 }
 
 function threadRow(c) {
