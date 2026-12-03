@@ -241,6 +241,8 @@ export const me = () => get('/api/me');
  * /api/profile/stats/{uq} (déjà câblé via profileStats). profilePublic
  * reste comme alias pour ne casser aucun import existant. */
 export const profilePublic = (uq) => get('/api/profile/stats/' + encodeURIComponent(uq));
+export const followAdd = (uq) => post('/api/follow/' + encodeURIComponent(uq), {});
+export const followRemove = (uq) => del('/api/follow/' + encodeURIComponent(uq));
 export const marketplaceTransactions = (payload) => post('/api/marketplace/transactions', payload);
 export const marketplaceMes = () => get('/api/marketplace/mes');
 

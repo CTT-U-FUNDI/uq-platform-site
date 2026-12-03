@@ -1,0 +1,140 @@
+import { profilePublic, followAdd, followRemove, chatV2Directory } from '../core/api.js';
+import { icon, esc, qs } from '../core/dom.js';
+import { go, back } from '../core/router.js';
+import { toast } from '../ui/kit.js';
+
+/* ==================== PROFIL PUBLIC (/u/{handle}) ====================
+ * Affiche le vrai profil public backend : /api/profile/stats/{uq}
+ * (pseudo, nom, avatar, cover, champs publics, stats, score, KYC).
+ * Le handle peut etre un numero UQ ou un pseudo public. */
+
+let cache = {};
+
+function fmt(n) {
+  const v = Number(n || 0);
+  if (v >= 1000) return (v / 1000).toFixed(1).replace('.0', '') + 'k';
+  return String(v);
+}
+
+function field(label, value) {
+  if (!value) return '';
+  return '<div style="display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line2)">' +
+    '<span class="tiny" style="width:110px;flex:0 0 110px;opacity:.6">' + esc(label) + '</span>' +
+    '<b style="font-size:13px;color:#fff;font-weight:500">' + esc(value) + '</b></div>';
+}
+
+export function render(ctx) {
+  const handle = ctx.params.get('handle') || '';
+  return '<div class="screen">' +
+    '<div class="shead tg-shead" style="gap:8px">' +
+      '<button class="iconbtn" data-back aria-label="Retour">' + icon('back') + '</button>' +
+      '<h1 style="flex:1;margin:0;font-size:16px">Profil</h1>' +
+    '</div>' +
+    '<div id="upbody"><div class="empty">Chargement du profil…</div></div>' +
+  '</div>';
+}
+
+export function mount(root, ctx) {
+  qs('[data-back]', root)?.addEventListener('click', () => back('/chat'));
+  const handle = ctx.params.get('handle') || '';
+  const body = qs('#upbody', root);
+  if (!body || !handle) return;
+
+  const paint = (d, uqChat) => {
+    const p = d.public_profile || {};
+    const s = d.stats || {};
+    const items = s.items || {};
+    const badge = (d.score_confiance && d.score_confiance.badge) || '';
+    const ring = d.couleur_anneau || '';
+    const ringCss = /^#[0-9a-f]{3,8}$/i.test(ring) ? ring : '#7c3aed';
+    const cover = d.cover_url
+      ? '<img src="' + esc(d.cover_url) + '" alt="" style="width:100%;height:150px;object-fit:cover;display:block"/>'
+      : '<div style="height:110px;background:linear-gradient(135deg,#1e1b4b,#0ea5e9)"></div>';
+
+    body.innerHTML =
+      cover +
+      '<div style="padding:0 16px 20px">' +
+        '<div style="display:flex;justify-content:center;margin-top:-52px;position:relative;z-index:2">' +
+          '<span style="display:block;border-radius:50%;padding:4px;background:' + esc(ringCss) + ';box-shadow:0 4px 18px rgba(0,0,0,.5)">' +
+            (d.avatar_url
+              ? '<img src="' + esc(d.avatar_url) + '" alt="" style="width:96px;height:96px;border-radius:50%;object-fit:cover;display:block;background:#14141c"/>'
+              : '<span class="av" style="width:96px;height:96px;font-size:38px;border-radius:50%;display:grid;place-items:center">' + esc((d.pseudo || d.name || '?').slice(0, 1).toUpperCase()) + '</span>') +
+          '</span></div>' +
+        '<div style="text-align:center;margin-top:10px">' +
+          '<b style="font-size:18px;color:#fff;display:inline-flex;align-items:center;gap:6px">' +
+            esc(d.name || d.pseudo || handle) +
+            (s.kyc_verifie ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
+          '</b>' +
+          '<div class="tiny" style="margin-top:2px">' + esc(d.pseudo || '') + (badge ? ' · ' + esc(badge) : '') + '</div>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;justify-content:center;margin:14px 0;flex-wrap:wrap">' +
+          '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">' + fmt(s.total_publications) + ' publications</span>' +
+          '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">' + fmt(s.total_abonnes) + ' abonnés</span>' +
+          (s.note_moyenne ? '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">★ ' + esc(s.note_moyenne) + ' (' + fmt(s.nb_avis) + ')</span>' : '') +
+          (s.ventes ? '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">' + fmt(s.ventes) + ' ventes</span>' : '') +
+        '</div>' +
+        '<div style="display:flex;gap:10px;margin-bottom:16px">' +
+          (uqChat
+            ? '<button class="btn" id="upchat" style="flex:1">' + icon('chat', 'ic18') + ' Discuter</button>'
+            : '') +
+          '<button class="btn ghost" id="upfollow" style="flex:1">' +
+            (d.vous_suivez_deja ? 'Abonné ✓' : 'Suivre') + '</button>' +
+        '</div>' +
+        '<div style="background:rgba(255,255,255,.04);border:1px solid var(--line2);border-radius:14px;padding:4px 14px">' +
+          field('Description', p.description) +
+          field('Ville', p.city) +
+          field('Ville d’origine', p.origin_city) +
+          field('Occupation', p.occupation) +
+          field('Situation', p.marital_status) +
+          (items.vues || items.likes || items.partages
+            ? field('Annonces', (items.vues || 0) + ' vues · ' + (items.likes || 0) + ' j’aime · ' + (items.partages || 0) + ' partages')
+            : '') +
+          (s.anciennete_jours != null
+            ? field('Membre depuis', s.anciennete_jours + ' jour' + (s.anciennete_jours > 1 ? 's' : ''))
+            : '') +
+        '</div>' +
+      '</div>';
+
+    qs('#upchat', root)?.addEventListener('click', () => go('/chat/' + encodeURIComponent(uqChat)));
+    qs('#upfollow', root)?.addEventListener('click', async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try {
+        if (d.vous_suivez_deja) {
+          await followRemove(handle);
+          d.vous_suivez_deja = false;
+          b.textContent = 'Suivre';
+        } else {
+          await followAdd(handle);
+          d.vous_suivez_deja = true;
+          b.textContent = 'Abonné ✓';
+        }
+        if (d.stats) d.stats.total_abonnes = (d.stats.total_abonnes || 0) + (d.vous_suivez_deja ? 1 : -1);
+      } catch (err) {
+        toast(err && err.message ? err.message : 'Action impossible');
+      } finally { b.disabled = false; }
+    });
+  };
+
+  (async () => {
+    try {
+      const d = await profilePublic(handle);
+      if (!d || d.status !== 'success') throw new Error((d && d.message) || 'Profil introuvable');
+      /* « Discuter » a besoin du numero UQ : si le handle est un pseudo,
+       * on le resout via l'annuaire chat. */
+      let uqChat = /^UQ-/i.test(handle) ? handle : null;
+      if (!uqChat && d.pseudo) {
+        try {
+          const dir = await chatV2Directory(d.pseudo);
+          const hit = ((dir && dir.membres) || []).find((m) =>
+            (m.display || m.pseudo || '').toLowerCase() === String(d.pseudo).toLowerCase());
+          uqChat = hit && hit.uq;
+        } catch {}
+      }
+      cache[handle] = d;
+      paint(d, uqChat);
+    } catch (e) {
+      body.innerHTML = '<div class="empty">' + esc(e && e.message ? e.message : 'Profil introuvable') + '</div>';
+    }
+  })();
+}

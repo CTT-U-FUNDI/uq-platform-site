@@ -16,6 +16,7 @@ import * as activity from './screens/activity.js';
 import * as me from './screens/me.js';
 import * as network from './screens/network.js';
 import * as profileEdit from './screens/profileEdit.js';
+import * as uprofile from './screens/uprofile.js';
 import * as myshop from './screens/myshop.js';
 import * as shops from './screens/shops.js';
 import * as shopstudio from './screens/shopstudio.js';
@@ -80,6 +81,7 @@ function pick(c) {
   if (p === '/notifications') return { mod: activity, kind: 'notifications' };
   if (p.indexOf('/analytics/item/') === 0) return { mod: activity, kind: 'analytics-item' };
   if (p === '/analytics') return { mod: activity, kind: 'analytics' };
+  if (p.indexOf('/u/') === 0) return { mod: uprofile };
   if (p.indexOf('/me/') === 0) return { mod: me };
   return { mod: feed };
 }
