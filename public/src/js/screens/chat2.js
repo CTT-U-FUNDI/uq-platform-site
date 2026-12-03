@@ -612,19 +612,42 @@ function bindNewContact(root) {
     return netReqs;
   };
 
+  /* Sections repliables : etat memorise en localStorage. */
+  const SEC_KEY = 'uq.chat2.ncsec.v1';
+  const secsCollapsed = () => {
+    try { return new Set(JSON.parse(localStorage.getItem(SEC_KEY) || '[]')); }
+    catch { return new Set(); }
+  };
+  const secsSave = (s) => { try { localStorage.setItem(SEC_KEY, JSON.stringify([...s])); } catch {} };
+  const section = (key, label, inner) => {
+    const col = secsCollapsed().has(key);
+    return '<div data-ncsec="' + key + '" style="display:flex;align-items:center;gap:8px;padding:12px 16px 2px;cursor:pointer;user-select:none">' +
+      '<span class="ncchev" style="display:inline-flex;color:var(--dim);transform:' + (col ? 'none' : 'rotate(90deg)') + ';transition:transform .15s">' + icon('chev', 'ic18') + '</span>' +
+      '<span class="tiny" style="opacity:.6;flex:1">' + label + '</span>' +
+    '</div>' +
+    '<div data-ncbody="' + key + '" style="display:' + (col ? 'none' : 'block') + '">' + inner + '</div>';
+  };
+  box.addEventListener('click', (e) => {
+    const h = e.target.closest('[data-ncsec]');
+    if (!h) return;
+    const key = h.dataset.ncsec;
+    const body = box.querySelector('[data-ncbody="' + key + '"]');
+    const chev = h.querySelector('.ncchev');
+    const nowCol = body ? body.style.display === 'none' : false;
+    if (body) body.style.display = nowCol ? '' : 'none';
+    if (chev) chev.style.transform = nowCol ? 'rotate(90deg)' : 'none';
+    const s = secsCollapsed();
+    if (nowCol) s.delete(key); else s.add(key);
+    secsSave(s);
+  });
+
   const paintHome = () => {
     const knownPeers = new Set(contactsCache.map((c) => c.peer));
     const known = knownCache.filter((k) => !knownPeers.has(k.peer));
-    let html = '';
-    /* Demandes d'amitie : recues en attente (accepter/refuser, PIN),
-     * envoyees en attente d'acceptation. */
-    const recues = (netReqs && netReqs.recues) || [];
-    const envoyees = (netReqs && netReqs.envoyees) || [];
     const emptyRow = '<div class="tiny" style="padding:8px 16px 10px;opacity:.45">Aucune pour le moment</div>';
-    /* Demandes d'amitie : recues en attente (accepter/refuser, PIN),
-     * envoyees en attente d'acceptation. Sections toujours visibles. */
-    html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">DEMANDES D’AMITIÉ (' + recues.length + ')</div>';
-    html += recues.length ? recues.map((r) => {
+    /* Sections repliables : demandes d'amitie (recues/en attente),
+     * contacts existants, reseau (abonnes). */
+    const secAmis = recues.length ? recues.map((r) => {
         const p = profileGet(r.de) || {};
         return '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2)">' +
           avatarOf({ pseudo: p.pseudo || p.name || r.de, photo: p.photo }, 42) +
@@ -637,8 +660,7 @@ function bindNewContact(root) {
           '<button class="btn ghost" data-netreject="' + esc(r.de) + '" style="padding:6px 12px;font-size:11px">Refuser</button>' +
         '</div>';
       }).join('') : emptyRow;
-    html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">EN ATTENTE (' + envoyees.length + ')</div>';
-    html += envoyees.length ? envoyees.map((r) => {
+    const secAttente = envoyees.length ? envoyees.map((r) => {
         const p = profileGet(r.vers) || {};
         return '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2);opacity:.75">' +
           avatarOf({ pseudo: p.pseudo || p.name || r.vers, photo: p.photo }, 38) +
@@ -649,13 +671,15 @@ function bindNewContact(root) {
           '<span class="tiny" style="color:var(--dim)">⏳</span>' +
         '</div>';
       }).join('') : emptyRow;
-    html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">VOS CONTACTS (' + contactsCache.length + ')</div>' +
-      (contactsCache.length
-        ? sortContacts(contactsCache).slice(0, 50).map(rowContact).join('')
-        : emptyRow);
-    html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">RÉSEAU (' + known.length + ')</div>' +
-      (known.length ? known.slice(0, 40).map(rowKnown).join('') : emptyRow);
-    box.innerHTML = html || '<div class="empty">Aucun contact — cherche un membre ci-dessus.</div>';
+    const secContacts = contactsCache.length
+      ? sortContacts(contactsCache).slice(0, 50).map(rowContact).join('')
+      : emptyRow;
+    const secReseau = known.length ? known.slice(0, 40).map(rowKnown).join('') : emptyRow;
+    box.innerHTML =
+      section('amis', 'DEMANDES D’AMITIÉ (' + recues.length + ')', secAmis) +
+      section('attente', 'EN ATTENTE (' + envoyees.length + ')', secAttente) +
+      section('contacts', 'VOS CONTACTS (' + contactsCache.length + ')', secContacts) +
+      section('reseau', 'RÉSEAU (' + known.length + ')', secReseau);
   };
 
   Promise.all([loadContacts(), loadKnown(), loadNetReqs()]).then(paintHome);
