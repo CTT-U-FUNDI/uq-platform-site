@@ -816,3 +816,5 @@ html.still *{animation:none!important;transition:none!important}
 }
 .ic13{width:13px;height:13px;flex:0 0 13px}
 .ic15{width:15px;height:15px;flex:0 0 15px}
+.ic18{width:18px;height:18px;flex:0 0 18px}
+.lockkey:active{transform:scale(.94);background:rgba(168,85,247,.25)!important}

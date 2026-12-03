@@ -3,6 +3,7 @@ import {
   chatV2Contacts, chatV2Directory, chatV2Send, chatV2Thread,
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite,
   chatV2InviteRespond, chatV2Notifs, chatV2Known,
+  pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
 } from '../core/api.js';
 import { icon, esc, on, qs, qsa } from '../core/dom.js';
 import { go, back } from '../core/router.js';
@@ -29,6 +30,33 @@ const CATEGORIES = [
 ];
 
 let currentView = 'tous'; // 'tous' | id categorie | 'contacts' | 'notifs'
+
+/* Verrouillage du chat : biometrie (WebAuthn) si l'appareil en a une,
+ * sinon le code PIN du compte. sessionStorage = debloque jusqu'a
+ * fermeture de l'onglet/app. */
+const LOCK_KEY = 'uq.chat.locked.v1';
+let unlocked = false;
+try { unlocked = sessionStorage.getItem(LOCK_KEY) === '1'; } catch {}
+function setUnlocked(v) {
+  unlocked = v;
+  try { sessionStorage.setItem(LOCK_KEY, v ? '1' : '0'); } catch {}
+}
+
+/* base64url <-> ArrayBuffer pour WebAuthn. */
+function b64urlToBuf(s) {
+  const b64 = String(s).replace(/-/g, '+').replace(/_/g, '/');
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const bin = atob(b64 + pad);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr.buffer;
+}
+function bufToB64url(buf) {
+  const arr = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < arr.length; i++) s += String.fromCharCode(arr[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
 let contactsCache = [];
 let contactsLoading = null;
 let notifsCache = null;
@@ -130,18 +158,123 @@ function sortContacts(list) {
     (b.unread > 0) - (a.unread > 0) || (b.ts || 0) - (a.ts || 0));
 }
 
-function catStats(catId) {
-  const list = contactsCache.filter((t) =>
-    catId === 'tous' ? true : (t.categorie || 'prive') === catId);
-  const unread = list.reduce((n, t) => n + (t.unread || 0), 0);
-  const lastTs = list.reduce((m, t) => Math.max(m, t.ts || 0), 0);
-  return { count: list.length, unread, lastTs };
-}
-
 /* ---------- rendu liste ---------- */
 
 export function render(ctx) {
+  if (!unlocked) return lockScreen();
   return ctx.params.get('id') ? conversation(decodeURIComponent(ctx.params.get('id'))) : list();
+}
+
+/* ---------- ecran de verrouillage : biometrie ou code ---------- */
+
+function lockScreen() {
+  const bio = !!(window.PublicKeyCredential &&
+    typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function');
+  return '<div class="screen" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px">' +
+    '<span class="tg-logo" style="width:64px;height:64px;border-radius:18px;font-size:24px">UQ</span>' +
+    '<div style="text-align:center"><b style="font-size:17px;color:#fff;display:block">Chat verrouillé</b>' +
+    '<span class="tiny">' + (bio ? 'Déverrouillez avec votre biométrie ou votre code' : 'Entrez votre code pour ouvrir le chat') + '</span></div>' +
+    (bio ? '<button class="tg-fab" id="lockbio" aria-label="Déverrouiller par biométrie" style="position:static;width:64px;height:64px" title="Biométrie">' + icon('user') + '</button>' : '') +
+    '<div id="lockerr" class="tiny" style="color:#f87171;min-height:16px"></div>' +
+    '<div id="lockdots" style="display:flex;gap:14px;justify-content:center"></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(3,64px);gap:12px;justify-content:center">' +
+      ['1','2','3','4','5','6','7','8','9','','0','⌫'].map((k) =>
+        k === '' ? '<span></span>'
+        : '<button class="lockkey" data-key="' + k + '" style="' +
+          'width:64px;height:64px;border-radius:50%;border:1px solid rgba(255,255,255,.14);' +
+          'background:rgba(255,255,255,.06);color:#fff;font-size:20px;cursor:pointer">' + k + '</button>').join('') +
+    '</div>' +
+    '<button class="btn ghost" id="lockcancel" style="font-size:12px">Retour</button>' +
+  '</div>';
+}
+
+function paintDots(root, n) {
+  const box = qs('#lockdots', root);
+  if (box) box.innerHTML = Array.from({ length: 6 }, (_, i) =>
+    '<span style="width:12px;height:12px;border-radius:50%;' +
+    'background:' + (i < n ? '#a855f7' : 'rgba(255,255,255,.18)') + '"></span>').join('');
+}
+
+async function tryUnlockBio(root) {
+  const uq = myUq();
+  const err = qs('#lockerr', root);
+  if (!uq) return;
+  try {
+    const b = await webauthnLoginBegin(uq);
+    if (!b || !b.challenge) { if (err) err.textContent = 'Biométrie indisponible'; return; }
+    const cred = await navigator.credentials.get({
+      publicKey: {
+        challenge: b64urlToBuf(b.challenge),
+        rpId: b.rpId,
+        allowCredentials: (b.allowCredentials || []).map((c) => ({
+          type: 'public-key', id: b64urlToBuf(c.id),
+        })),
+        userVerification: 'required',
+        timeout: b.timeout || 60000,
+      },
+    });
+    if (!cred) return;
+    const r = cred.response;
+    const rawId = bufToB64url(cred.rawId);
+    const d = await webauthnLoginComplete({
+      uq_number: uq,
+      challenge: b.challenge,
+      credential_id: rawId,
+      signature: bufToB64url(r.signature),
+      authenticator_data: bufToB64url(r.authenticatorData),
+      client_data_json: bufToB64url(r.clientDataJSON),
+    });
+    if (d && (d.status === 'success' || d.valide || d.ok)) {
+      if (d.token) setToken(d.token);
+      setUnlocked(true);
+      window.__uqRender?.();
+    } else if (err) {
+      err.textContent = (d && d.message) || 'Déverrouillage refusé';
+    }
+  } catch (e) {
+    if (err && e && e.name !== 'NotAllowedError') {
+      const d = e && e.data;
+      err.textContent = (d && d.palier === 'aucun_appareil')
+        ? 'Aucune biométrie enregistrée — utilisez le code'
+        : 'Biométrie indisponible — utilisez le code';
+    }
+  }
+}
+
+function bindLock(root) {
+  let pin = '';
+  paintDots(root, 0);
+  qs('#lockbio', root)?.addEventListener('click', () => tryUnlockBio(root));
+  qs('#lockcancel', root)?.addEventListener('click', () => back());
+  on(root, '[data-key]', 'click', async (el) => {
+    const k = el.dataset.key;
+    const err = qs('#lockerr', root);
+    if (k === '⌫') { pin = pin.slice(0, -1); paintDots(root, pin.length); return; }
+    if (pin.length >= 6) return;
+    pin += k;
+    paintDots(root, pin.length);
+    if (pin.length >= 4) {
+      // On tente la verification a 4 chiffres ; si le compte exige plus,
+      // l'utilisateur continue jusqu'a 6.
+      try {
+        const d = await pinVerify(myUq(), pin);
+        if (d && d.valid) {
+          setUnlocked(true);
+          window.__uqRender?.();
+          return;
+        }
+        if (d && d.pin_configured === false) {
+          setUnlocked(true);
+          window.__uqRender?.();
+          return;
+        }
+      } catch { /* reessai */ }
+      if (pin.length === 6) {
+        if (err) err.textContent = 'Code incorrect';
+        pin = ''; paintDots(root, 0);
+      }
+    }
+  });
 }
 
 function list() {
@@ -149,7 +282,7 @@ function list() {
   const isChatView = currentView !== 'contacts' && currentView !== 'notifs';
   const body = currentView === 'contacts' ? contactsHtml()
     : currentView === 'notifs' ? notifsHtml()
-    : chipsHtml() + threadsHtml(currentView);
+    : threadsHtml(currentView);
   const head = isChatView
     ? '<div class="tg-brand" style="flex:1;min-width:0;display:flex;align-items:center;gap:10px">' +
       '<span class="tg-logo">UQ</span>' +
@@ -196,27 +329,6 @@ function addContactSheet() {
     '<div id="acknown">' +
       '<div class="tiny" style="padding:8px 0">Chargement…</div></div>' +
   '</div></div>';
-}
-
-/* Filtres categories en chips horizontales — style WhatsApp/Telegram. */
-function chipsHtml() {
-  const cats = CATEGORIES
-    .map((c) => ({ ...c, ...catStats(c.id) }));
-  return '<div class="chips" style="display:flex;gap:7px;overflow-x:auto;padding:8px 14px 10px;scrollbar-width:none">' +
-    cats.map((c) => {
-      const active = currentView === c.id;
-      return '<button data-chip="' + c.id + '" style="' +
-        'flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;' +
-        'font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;' +
-        'background:' + (active ? 'rgba(0,122,255,.22)' : 'rgba(255,255,255,.05)') + ';' +
-        'border:1px solid ' + (active ? 'rgba(0,122,255,.6)' : 'rgba(255,255,255,.1)') + ';' +
-        'color:' + (active ? '#fff' : 'var(--muted)') + '">' +
-        '<span>' + catIcon(c.id) + '</span><span>' + esc(c.label) + '</span>' +
-        (c.unread ? '<span style="min-width:16px;height:16px;padding:0 4px;border-radius:999px;' +
-          'background:#a855f7;color:#fff;font-size:9.5px;display:inline-flex;align-items:center;justify-content:center">' +
-          c.unread + '</span>' : '') +
-      '</button>';
-    }).join('') + '</div>';
 }
 
 function avatarOf(c, size) {
@@ -338,37 +450,22 @@ function notifsHtml() {
 
 /* ---------- vue contacts + annuaire ---------- */
 
-function contactRow(c) {
-  return '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
-    avatarOf(c, 38) +
-    '<button class="thread" data-thread="' + esc(c.peer) + '" style="flex:1;min-width:0;border:0">' +
-      '<span class="in"><span class="nm">' + esc(c.pseudo) + '</span>' +
-      '<span class="ms" style="display:flex;align-items:center;gap:5px">' + catIcon(c.categorie, 'ic13') + esc(catLabel(c.categorie)) + '</span></span>' +
-    '</button>' +
-    '<button class="iconbtn" data-catpick="' + esc(c.peer) + '" aria-label="Catégorie" title="Catégorie">' +
-      '<span style="font-size:14px">' + catIcon(c.categorie) + '</span></button>' +
-  '</div>';
+function catRow(c) {
+  const list = contactsCache.filter((x) => (x.categorie || 'prive') === c.id);
+  const unread = list.reduce((n, x) => n + (x.unread || 0), 0);
+  return '<button class="tg-row" data-catopen="' + c.id + '" style="padding:11px 14px">' +
+    '<span style="width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.07);' +
+    'display:grid;place-items:center;color:var(--muted);flex:0 0 42px">' + catIcon(c.id, 'ic18') + '</span>' +
+    '<span class="tg-main"><span class="tg-top"><b>' + esc(c.label) + '</b>' +
+      (unread ? '<span class="tg-un">' + unread + '</span>' : '') + '</span>' +
+      '<span class="tg-prev"><span class="tg-prev-txt">' +
+        list.length + ' contact' + (list.length > 1 ? 's' : '') + '</span></span></span>' +
+    '<span style="color:var(--dim);font-size:18px">›</span></button>';
 }
 
 function contactsHtml() {
-  // Contacts de discussion groupes par categorie (prive, famille,
-  // eglise, amis, clients...) — comme demande.
-  const groups = new Map();
-  for (const c of contactsCache) {
-    const k = c.categorie || 'prive';
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(c);
-  }
-  const order = CATEGORIES.map((c) => c.id);
-  const keys = [...groups.keys()].sort((a, b) => {
-    const ia = order.indexOf(a), ib = order.indexOf(b);
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-  });
-  const myContacts = keys.map((k) => {
-    const cat = CATEGORIES.find((c) => c.id === k);
-    return sectionHeader(catIcon(cat ? cat.id : 'autre', 'ic15'), cat ? cat.label : k, groups.get(k).length) +
-      sortContacts(groups.get(k)).map(contactRow).join('');
-  }).join('');
+  // Categories : chaque ligne ouvre la liste de ses conversations.
+  const catRows = CATEGORIES.filter((c) => c.id !== 'tous').map(catRow).join('');
 
   // Connaissances : amis/abonnes reels pas encore dans les discussions.
   const knownPeers = new Set(contactsCache.map((c) => c.peer));
@@ -402,10 +499,8 @@ function contactsHtml() {
       '<input class="inp" id="dirq" placeholder="🔍 Rechercher un membre (pseudo)…" autocomplete="off"/>' +
     '</div>' +
     '<div id="dirres"></div>' +
+    '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">CATÉGORIES</div>' + catRows +
     knownHtml +
-    (myContacts
-      ? '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">MES DISCUSSIONS</div>' + myContacts
-      : '') +
     (!contactsCache.length && !known.length
       ? '<div class="empty">Aucun contact pour le moment.<br/>Cherche un membre ci-dessus pour commencer.</div>'
       : '') +
@@ -603,6 +698,7 @@ function recorderToDataUrl(stream, ms) {
 /* ---------- montage ---------- */
 
 export function mount(root, ctx) {
+  if (!unlocked) { bindLock(root); return; }
   const id = ctx.params.get('id');
   qs('[data-back]', root)?.addEventListener('click', () => back());
 
@@ -612,7 +708,7 @@ export function mount(root, ctx) {
       if (!box) return;
       box.innerHTML = currentView === 'contacts' ? contactsHtml()
         : currentView === 'notifs' ? notifsHtml()
-        : chipsHtml() + threadsHtml(currentView);
+        : threadsHtml(currentView);
       if (currentView === 'contacts') bindDirectory(root);
     };
     loadContacts(true).then(paintList);
@@ -682,9 +778,9 @@ export function mount(root, ctx) {
       if (peer) go('/chat/' + encodeURIComponent(peer));
     });
 
-    on(root, '[data-chip]', 'click', (el) => {
-      currentView = el.dataset.chip;
-      paintList();
+    on(root, '[data-catopen]', 'click', (el) => {
+      currentView = el.dataset.catopen || 'tous';
+      window.__uqRender?.();
     });
     on(root, '[data-chatview]', 'click', () => { currentView = 'tous'; paintList(); });
     on(root, '[data-contacts]', 'click', () => { currentView = 'contacts'; go('/chat'); });
@@ -707,25 +803,6 @@ export function mount(root, ctx) {
       } catch (e) { toast(e && e.message ? e.message : 'Action impossible'); }
     });
     on(root, '#newchatbtn', 'click', openAddContact);
-    on(root, '[data-catpick]', 'click', async (el) => {
-      const peer = el.dataset.catpick;
-      if (!peer) return;
-      const c = contactsCache.find((x) => x.peer === peer);
-      const cats = CATEGORIES.filter((x) => x.id !== 'tous');
-      const pick = cats.map((x) => x.label).join(' · ');
-      const choix = prompt('Catégorie pour ' + (c ? c.pseudo : peer) + ' :\n' + pick + '\n\nTape le nom (ex: famille):');
-      if (!choix) return;
-      const found = cats.find((x) => x.label.toLowerCase().startsWith(choix.trim().toLowerCase()) || x.id === choix.trim().toLowerCase());
-      if (!found) { toast('Catégorie inconnue'); return; }
-      try {
-        await chatV2Categorie({ uq: myUq(), peer_id: peer, categorie: found.id });
-        if (c) c.categorie = found.id;
-        toast('Classé dans ' + found.label);
-        window.__uqRender?.();
-      } catch (e) {
-        toast(e && e.message ? e.message : 'Catégorie impossible');
-      }
-    });
     on(root, '[data-thread]', 'click', (el) => {
       const t = contactsCache.find((x) => x.peer === el.dataset.thread);
       if (t && t.unread) { t.unread = 0; save(); }
@@ -824,7 +901,6 @@ export function mount(root, ctx) {
 
   /* Catégorie */
   const sheet = qs('#catpick', root);
-  qs('[data-catpick]', root)?.addEventListener('click', () => { if (sheet) sheet.style.display = 'flex'; });
   qs('#catpick-close', root)?.addEventListener('click', () => { if (sheet) sheet.style.display = 'none'; });
   if (sheet) sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.style.display = 'none'; });
   on(root, '[data-setcat]', 'click', async (el) => {
