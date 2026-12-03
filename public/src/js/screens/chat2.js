@@ -182,7 +182,7 @@ function threadRow(c) {
   return '<button class="thread" data-thread="' + esc(c.peer) + '" title="' + esc(c.peer) + '">' +
     avatarOf(c) +
     '<span class="in"><span class="nm">' + esc(c.pseudo) +
-      (prive ? ' <span style="color:var(--dim);display:inline-flex;vertical-align:-2px">' + icon('lock', 'ic14') + '</span>' :
+      (prive ? ' <span style="color:var(--dim);display:inline-flex;vertical-align:-2px;font-size:12px">' + icon('lock', 'icem') + '</span>' :
         ' <span style="font-size:10px;opacity:.6">' + catEmoji(c.categorie) + '</span>') +
       ' <span class="verif">' + icon('check') + '</span>' +
       (c.online ? ' <span style="color:#7ee2a1;font-size:10px">●</span>' : '') +

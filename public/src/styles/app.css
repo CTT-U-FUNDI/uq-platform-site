@@ -777,3 +777,7 @@ html.still *{animation:none!important;transition:none!important}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
 .ic14{width:13px;height:13px;flex:0 0 13px}
 .ic16{width:16px;height:16px;flex:0 0 16px}
+
+/* icones SVG chat : taille relative au texte (1em), jamais de deformation */
+.icem{width:1em;height:1em;flex:0 0 1em;vertical-align:-0.14em}
+.thread svg,.shead svg,.composer svg,.msg svg,.sheet svg,.btn svg,.catpick svg{aspect-ratio:1/1;flex:0 0 auto}
