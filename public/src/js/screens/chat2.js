@@ -373,7 +373,9 @@ export function render(ctx) {
   const fromOutside = !lastChatRaw.startsWith('/chat');
   lastChatRaw = ctx.raw;
   if (ctx.path === '/chat' && !ctx.params.get('id') && fromOutside) currentView = 'tous';
-  return ctx.params.get('id') ? conversation(decodeURIComponent(ctx.params.get('id'))) : list();
+  const id = ctx.params.get('id');
+  if (id === 'new') return newContactScreen();
+  return id ? conversation(decodeURIComponent(id)) : list();
 }
 
 /* ---------- verrou d'une conversation « prive » ----------
@@ -540,30 +542,132 @@ function list() {
     (isChatView
       ? '<button class="tg-fab" data-newchat aria-label="Nouveau chat" title="Nouveau chat">' + icon('plus') + '</button>'
       : '') +
-    addContactSheet() +
     '</div>';
 }
 
-/* Popup « + » : ajout d'un contact — pseudos uniquement, jamais le
- * numero UQ en clair. Recherche annuaire + contacts reels (amis). */
-function addContactSheet() {
-  return '<div id="addcontact" style="display:none;position:fixed;inset:0;z-index:500;' +
-    'background:rgba(0,0,0,.62);align-items:flex-end">' +
-    '<div style="width:100%;max-height:78%;overflow-y:auto;background:#14141c;' +
-    'border-radius:20px 20px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px))">' +
-    '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">' +
-      '<span style="width:38px;height:38px;border-radius:50%;background:rgba(0,122,255,.2);color:#0a84ff;' +
-      'display:flex;align-items:center;justify-content:center">' + icon('contact', 'ic18') + '</span>' +
-      '<div style="flex:1"><b style="color:#fff;font-size:14px;display:block">Ajouter un contact</b>' +
-      '<span class="tiny">Cherche un membre par son pseudo</span></div>' +
-      '<button class="iconbtn" id="acclose" aria-label="Fermer">' + icon('close') + '</button></div>' +
-    '<div class="fld" style="padding:0 0 8px">' +
-      '<input class="inp" id="acq" placeholder="🔍 pseudo…" autocomplete="off"/></div>' +
-    '<div id="acres"></div>' +
-    '<div class="tiny" style="padding:12px 0 4px;opacity:.6">VOS CONTACTS</div>' +
-    '<div id="acknown">' +
-      '<div class="tiny" style="padding:8px 0">Chargement…</div></div>' +
-  '</div></div>';
+/* ---------- ecran « nouveau contact » (/chat/new) ----------
+ * Recherche dediee : annuaire pseudo + contacts existants + reseau.
+ * Appui sur le nom → profil public ; bulle → discussion ; + → reseau. */
+
+function ncRow(m) {
+  const peer = m.peer || m.uq || '';
+  const canChat = m.can_chat !== false;
+  return '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2)">' +
+    avatarOf({ pseudo: m.pseudo || m.display, photo: m.photo }, 42) +
+    '<button class="thread" data-ncprofile="' + esc(peer) + '" style="flex:1;min-width:0;border:0">' +
+      '<span class="in"><span class="nm" style="display:flex;align-items:center;gap:6px">' +
+        esc(m.display || m.pseudo || peer) + friendTag(peer) + '</span>' +
+      '<span class="ms">' + esc(m.meta || (canChat ? 'Discussion possible' : 'Invitation requise')) + '</span></span>' +
+    '</button>' +
+    (m.kyc ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
+    (m.en_ligne ? '<span style="color:#7ee2a1;font-size:10px">●</span>' : '') +
+    '<button class="btn" data-ncchat="' + esc(peer) + '" title="' + (canChat ? 'Discuter' : 'Inviter') + '" ' +
+      'style="padding:6px 12px;font-size:11px;display:inline-flex;align-items:center;gap:5px">' +
+      icon(canChat ? 'chat' : 'mail', 'ic18') + '</button>' +
+  '</div>';
+}
+
+function newContactScreen() {
+  return '<div class="screen" style="padding-bottom:0;display:flex;flex-direction:column;overflow:hidden">' +
+    '<div class="shead tg-shead" style="gap:8px">' +
+      '<button class="iconbtn" data-back aria-label="Retour">' + icon('back') + '</button>' +
+      '<div style="flex:1;min-width:0"><h1 style="margin:0;font-size:16px">Nouveau contact</h1>' +
+      '<span class="tiny" style="display:block">Cherche un membre par son pseudo</span></div>' +
+      '<button class="iconbtn" data-contacts aria-label="Contacts" title="Contacts">' + icon('contact') + '</button>' +
+    '</div>' +
+    '<div class="fld" style="padding:12px 14px 6px">' +
+      '<input class="inp" id="ncq" placeholder="Pseudo, nom ou métier…" autocomplete="off"/>' +
+    '</div>' +
+    '<div id="ncres" style="flex:1;overflow-y:auto;padding-bottom:20px"></div>' +
+  '</div>';
+}
+
+function bindNewContact(root) {
+  const inp = qs('#ncq', root);
+  const box = qs('#ncres', root);
+  if (!inp || !box) return;
+  let timer = null;
+
+  const rowContact = (c) => ncRow({
+    peer: c.peer, pseudo: c.pseudo, photo: c.photo,
+    meta: catLabel(c.categorie || 'prive'), can_chat: true,
+  });
+  const rowKnown = (k) => ncRow({
+    peer: k.peer, pseudo: k.pseudo, photo: k.photo,
+    meta: k.can_chat ? 'Prêt à discuter' : 'Invitation requise',
+    can_chat: !!k.can_chat, en_ligne: k.en_ligne,
+  });
+  const rowDir = (m) => ncRow({
+    peer: m.uq, pseudo: m.display || m.pseudo, display: m.display || m.pseudo,
+    photo: m.photo, meta: [m.emploi, m.ville].filter(Boolean).join(' · '),
+    can_chat: true, en_ligne: m.en_ligne, kyc: m.kyc,
+  });
+
+  const paintHome = () => {
+    const knownPeers = new Set(contactsCache.map((c) => c.peer));
+    const known = knownCache.filter((k) => !knownPeers.has(k.peer));
+    let html = '';
+    if (contactsCache.length) {
+      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">VOS CONTACTS (' + contactsCache.length + ')</div>' +
+        sortContacts(contactsCache).slice(0, 50).map(rowContact).join('');
+    }
+    if (known.length) {
+      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">VOTRE RÉSEAU (' + known.length + ')</div>' +
+        known.slice(0, 40).map(rowKnown).join('');
+    }
+    box.innerHTML = html || '<div class="empty">Aucun contact — cherche un membre ci-dessus.</div>';
+  };
+
+  Promise.all([loadContacts(), loadKnown()]).then(paintHome);
+
+  inp.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = inp.value.trim();
+    if (q.length < 2) { paintHome(); return; }
+    box.innerHTML = '<div class="tiny" style="padding:14px 16px">Recherche…</div>';
+    timer = setTimeout(async () => {
+      try {
+        const d = await chatV2Directory(q);
+        const ms = (d && d.membres) || [];
+        ms.forEach((m) => {
+          if (m.chat_key && m.uq) peerKeys.set(m.uq, m.chat_key);
+          if (m.uq) profileSave(m.uq, { pseudo: m.display || m.pseudo, photo: m.photo, chat_key: m.chat_key });
+        });
+        box.innerHTML = ms.length
+          ? '<div class="tiny" style="padding:12px 16px 4px;opacity:.6">RÉSULTATS (' + ms.length + ')</div>' +
+            ms.map(rowDir).join('')
+          : '<div class="empty">Aucun membre trouvé pour « ' + esc(q) + ' ».</div>';
+      } catch {
+        box.innerHTML = '<div class="tiny" style="padding:14px 16px;color:#f87171">Recherche impossible.</div>';
+      }
+    }, 350);
+  });
+
+  /* Nom → profil public ; bulle → discussion (ou invitation) ;
+   * + → ajout au reseau sans quitter l'ecran. */
+  on(root, '[data-ncprofile]', 'click', (el, e) => {
+    if (e.target.closest('[data-addnet]')) return;
+    go('/u/' + encodeURIComponent(el.dataset.ncprofile));
+  });
+  on(root, '[data-ncchat]', 'click', (el) => {
+    go('/chat/' + encodeURIComponent(el.dataset.ncchat));
+  });
+  on(root, '[data-addnet]', 'click', async (el, e) => {
+    e.stopPropagation();
+    const peerId = el.dataset.addnet;
+    if (!peerId || isFriend(peerId)) return;
+    el.style.opacity = '.5';
+    try {
+      await followAdd(peerId);
+      extraFriends.add(peerId); friendSet.add(peerId);
+      profileSave(peerId, { friend: true });
+      toast('Ajouté à votre réseau');
+      paintHome();
+    } catch (err) {
+      el.style.opacity = '';
+      toast(err && err.message ? err.message : 'Ajout impossible');
+    }
+  });
 }
 
 /* Dégradé stable par pseudo : chaque membre a sa couleur, jamais moche. */
@@ -1137,6 +1241,9 @@ export function mount(root, ctx) {
   publishE2EKey();
   qs('[data-back]', root)?.addEventListener('click', () => back());
 
+  /* /chat/new : ecran dedie de recherche de contact. */
+  if (id === 'new') { bindNewContact(root); return; }
+
   if (!id) {
     const paintList = () => {
       const box = qs('#threads', root);
@@ -1155,69 +1262,8 @@ export function mount(root, ctx) {
       chatQuery = e.target.value || '';
       paintList();
     });
-    /* Popup « + » : ajout d'un contact — pseudos uniquement. */
-    const acSheet = qs('#addcontact', root);
-    const acQ = qs('#acq', root);
-    const acRes = qs('#acres', root);
-    const acKnown = qs('#acknown', root);
-    let acTimer = null;
-
-    const acRow = (m) =>
-      '<div style="display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--line2)">' +
-        avatarOf({ pseudo: m.pseudo || m.display, photo: m.photo }, 38) +
-        '<button class="thread" data-acpeer="' + esc(m.peer || m.uq) + '" style="flex:1;min-width:0;border:0">' +
-          '<span class="in"><span class="nm">' + esc(m.display || m.pseudo) + '</span>' +
-          '<span class="ms">' + (m.can_chat === false ? 'Invitation requise' : 'Discussion possible') + '</span></span>' +
-        '</button></div>';
-
-    const paintKnown = () => {
-      if (!acKnown) return;
-      acKnown.innerHTML = knownCache.length
-        ? knownCache.slice(0, 30).map(acRow).join('')
-        : '<div class="tiny" style="padding:8px 0">Aucun contact — utilise la recherche.</div>';
-    };
-
-    const openAddContact = () => {
-      if (!acSheet) return;
-      acSheet.style.display = 'flex';
-      acKnown && (acKnown.innerHTML = '<div class="tiny" style="padding:8px 0">Chargement…</div>');
-      loadKnown(true).then(paintKnown);
-      setTimeout(() => acQ && acQ.focus(), 60);
-    };
-    const closeAddContact = () => { if (acSheet) acSheet.style.display = 'none'; };
-
-    qs('#acclose', root)?.addEventListener('click', closeAddContact);
-    acSheet?.addEventListener('click', (e) => { if (e.target === acSheet) closeAddContact(); });
-    acQ?.addEventListener('input', () => {
-      clearTimeout(acTimer);
-      const q = acQ.value.trim();
-      if (q.length < 2) {
-        if (acRes) acRes.innerHTML = '';
-        paintKnown();
-        return;
-      }
-      if (acRes) acRes.innerHTML = '<div class="tiny" style="padding:10px 4px">Recherche…</div>';
-      acTimer = setTimeout(async () => {
-        try {
-          const d = await chatV2Directory(q);
-          const ms = (d && d.membres) || [];
-          if (acRes) {
-            acRes.innerHTML = ms.length ? ms.map((m) => ({
-              peer: m.uq, pseudo: m.display || m.pseudo, display: m.display || m.pseudo,
-              photo: m.photo, can_chat: true,
-            })).map(acRow).join('')
-              : '<div class="empty">Aucun membre trouvé.</div>';
-          }
-        } catch {
-          if (acRes) acRes.innerHTML = '<div class="tiny" style="padding:10px 4px;color:#f87171">Recherche impossible.</div>';
-        }
-      }, 350);
-    });
-    on(root, '[data-acpeer]', 'click', (el) => {
-      closeAddContact();
-      const peer = el.dataset.acpeer;
-      if (peer) go('/chat/' + encodeURIComponent(peer));
-    });
+    /* « + » et « Nouveau chat » → ecran dedie de recherche de contact. */
+    const openAddContact = () => go('/chat/new');
 
     on(root, '[data-catopen]', 'click', (el) => {
       currentView = el.dataset.catopen || 'tous';
