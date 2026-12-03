@@ -1153,12 +1153,41 @@ function mapServerMsg(m, me) {
 
 function mergeMsgs(local, remote) {
   const map = new Map();
-  for (const m of local) map.set(msgKey(m), m);
+  const index = new Map(); // signature contenu → cles ( tolerance timestamp )
+  const sig = (m) => (m.me ? 1 : 0) + '|' + (m.txt || '') +
+    '|' + (m.image ? 'i' : '') + '|' + (m.audio ? 'a' : '') + '|' + (m.sticker ? 's' : '');
+  for (const m of local) {
+    const k = msgKey(m);
+    map.set(k, m);
+    const s = sig(m);
+    if (!index.has(s)) index.set(s, []);
+    index.get(s).push(k);
+  }
   for (const m of remote) {
     const k = msgKey(m);
     const old = map.get(k);
-    /* Delivered est cumulatif : si l'un des deux dit « lu », c'est lu. */
-    map.set(k, old ? { ...m, delivered: old.delivered || m.delivered } : m);
+    if (old) {
+      /* Delivered est cumulatif : si l'un des deux dit « lu », c'est lu. */
+      map.set(k, { ...m, delivered: old.delivered || m.delivered });
+      continue;
+    }
+    /* Le push local horodate en float, le serveur en secondes : la cle
+     * exacte rate -> on cherche le meme contenu a ±3 s avant de creer
+     * un doublon. */
+    const candidats = index.get(sig(m)) || [];
+    const doublon = candidats.find((ck) => {
+      const cm = map.get(ck);
+      return cm && Math.abs((cm.ts || 0) - (m.ts || 0)) <= 3;
+    });
+    if (doublon) {
+      const cm = map.get(doublon);
+      map.set(doublon, { ...m, ts: cm.ts, delivered: cm.delivered || m.delivered });
+      continue;
+    }
+    map.set(k, m);
+    const s = sig(m);
+    if (!index.has(s)) index.set(s, []);
+    index.get(s).push(k);
   }
   return [...map.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).slice(-300);
 }
@@ -1755,7 +1784,9 @@ export function mount(root, ctx) {
   const pushLocal = (m) => {
     const now = Date.now() / 1000;
     const arr = (threadMsgs[peer] = threadMsgs[peer] || []);
-    arr.push({ ...m, me: true, time: fmtTime(now), ts: now });
+    /* ts en secondes entieres — comme le timestamp serveur : la cle de
+     * dedoublonnage coincide des l'envoi, pas de doublon local+serveur. */
+    arr.push({ ...m, me: true, time: fmtTime(now), ts: Math.floor(now) });
     saveThread(peer, arr.slice(-300));
     paint();
   };
