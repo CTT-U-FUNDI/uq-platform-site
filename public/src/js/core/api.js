@@ -342,6 +342,7 @@ export const followList = (uq, kind) =>
 export const networkList = () => get('/api/network/list');
 export const networkRequest = (payload) => post('/api/network/request', payload);
 export const chatReport = (payload) => post('/api/chat/report', payload);
+export const chatReportReponse = (id, payload) => post('/api/chat/report/' + encodeURIComponent(id) + '/reponse', payload);
 export const networkAccept = (payload) => post('/api/network/accept', payload);
 export const networkReject = (payload) => post('/api/network/reject', payload);
 export const profileNote = (uq, note) =>

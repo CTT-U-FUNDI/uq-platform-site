@@ -70,13 +70,74 @@ function infoMenuHtml(peer, d) {
     '<button class="menuitem" data-imenu="reseau" style="width:100%;text-align:left;padding:10px 12px;border:0;background:none;color:#fff;font-size:13px;cursor:pointer;border-radius:10px">' +
       'Ajouter au réseau (1 USD)</button>' +
     '<div style="border-top:1px solid var(--line2);margin:6px 4px"></div>' +
-    '<div class="tiny" style="padding:6px 12px 2px;opacity:.6">SIGNALER</div>' +
-    REP_MOTIFS.map((m) =>
-      '<button class="menuitem" data-imotif="' + m[0] + '" data-uptarget="' + esc(uq) + '" ' +
-      'style="width:100%;text-align:left;padding:9px 12px;border:0;background:none;color:#fff;font-size:13px;cursor:pointer;border-radius:10px">' +
-      esc(m[1]) + '</button>').join('') +
+    '<button class="menuitem" data-imenu="signaler" style="width:100%;text-align:left;padding:10px 12px;border:0;background:none;color:#f87171;font-size:13px;cursor:pointer;border-radius:10px">' +
+      '⚑ Signaler ce membre</button>' +
     '<button class="menuitem" data-imenu="close" style="width:100%;text-align:left;padding:10px 12px;border:0;background:none;color:var(--dim);font-size:13px;cursor:pointer;border-radius:10px;margin-top:4px">Fermer</button>' +
     '</div></div>';
+}
+/* Formulaire de signalement : motif + raisons OBLIGATOIRES. La copie
+ * part vers la personne signalee (contestation possible) et vers la
+ * moderation UQ — le backend distribue. */
+const REP_MOTIFS_DETAIL = [
+  ['spam', 'Spam', 'Publications, messages ou demandes répétés sans rapport avec les services UQ'],
+  ['frauduleux', 'Frauduleux', 'Arnaque, fausse identité, paiement ou bien non reçu via UQ'],
+  ['illegal', 'Illégal', 'Contenu ou activité contraire à la loi via les services UQ'],
+  ['hors_sujet', 'Hors sujet', 'Abus des services UQ sans rapport avec la plateforme'],
+];
+function openReportForm(uq, d) {
+  document.getElementById('reportform')?.remove();
+  const ov = document.createElement('div');
+  ov.innerHTML =
+    '<div id="reportform" style="position:fixed;inset:0;z-index:330;background:rgba(0,0,0,.6);display:grid;place-items:center;padding:16px">' +
+    '<div style="width:100%;max-width:420px;max-height:88vh;overflow:auto;background:#14141c;' +
+    'border:1px solid var(--line2);border-radius:18px;padding:18px">' +
+    '<b style="color:#fff;font-size:15px">Signaler ' + esc(d.pseudo || d.name || uq) + '</b>' +
+    '<div class="tiny" style="margin:4px 0 12px;opacity:.6">Votre signalement est transmis à la personne concernée ' +
+    '(qui peut contester) et à la modération UQ.</div>' +
+    '<div class="tiny" style="margin-bottom:6px;opacity:.7">MOTIF</div>' +
+    REP_MOTIFS_DETAIL.map((m, i) =>
+      '<label style="display:flex;gap:10px;align-items:flex-start;padding:9px 10px;margin-bottom:6px;' +
+      'border:1px solid var(--line2);border-radius:12px;cursor:pointer;background:rgba(255,255,255,.03)">' +
+      '<input type="radio" name="rptmotif" value="' + m[0] + '"' + (i === 0 ? ' checked' : '') +
+      ' style="margin-top:3px">' +
+      '<span><b style="font-size:13px;color:#fff">' + esc(m[1]) + '</b><br>' +
+      '<span class="tiny" style="opacity:.65">' + esc(m[2]) + '</span></span></label>').join('') +
+    '<div class="tiny" style="margin:12px 0 6px;opacity:.7">RAISONS DU SIGNALEMENT <span style="color:#f87171">*</span></div>' +
+    '<textarea id="rptdesc" rows="4" maxlength="1000" placeholder="Expliquez les faits : dates, messages, transactions UQ concernées… (10 caractères minimum)" ' +
+    'style="width:100%;box-sizing:border-box;background:rgba(255,255,255,.05);border:1px solid var(--line2);' +
+    'border-radius:12px;color:#fff;padding:10px;font-size:13px;resize:vertical"></textarea>' +
+    '<div class="tiny" id="rptchar" style="text-align:right;opacity:.5;margin-top:2px">0 / 10 min</div>' +
+    '<div style="display:flex;gap:10px;margin-top:14px">' +
+    '<button class="btn ghost" id="rptcancel" style="flex:1">Annuler</button>' +
+    '<button class="btn" id="rptsend" style="flex:2">Envoyer le signalement</button>' +
+    '</div></div></div>';
+  document.body.appendChild(ov.firstElementChild);
+  const form = document.getElementById('reportform');
+  const desc = form.querySelector('#rptdesc');
+  const char = form.querySelector('#rptchar');
+  const send = form.querySelector('#rptsend');
+  desc.addEventListener('input', () => {
+    const n = desc.value.trim().length;
+    char.textContent = n + ' / 10 min';
+    char.style.color = n >= 10 ? '#4ade80' : '';
+  });
+  form.querySelector('#rptcancel').addEventListener('click', () => form.remove());
+  form.addEventListener('click', (ev) => { if (ev.target === form) form.remove(); });
+  send.addEventListener('click', async () => {
+    const motif = (form.querySelector('input[name="rptmotif"]:checked') || {}).value || '';
+    const texte = desc.value.trim();
+    if (!motif) { toast('Choisissez un motif'); return; }
+    if (texte.length < 10) { toast('Décrivez les raisons (10 caractères minimum)'); desc.focus(); return; }
+    send.disabled = true;
+    try {
+      await chatReport({ cible_uq: uq, motif, description: texte });
+      toast('Signalement envoyé — la personne et la modération UQ sont informées');
+      form.remove();
+    } catch (err) {
+      toast(err && err.message ? err.message : 'Signalement impossible');
+      send.disabled = false;
+    }
+  });
 }
 function repOverlay(rep, score, note, avis) {
   const rows = Object.keys(REP_COLORS).map((k) => {
@@ -265,16 +326,9 @@ export function mount(root, ctx) {
         } catch (err) { toast(err && err.message ? err.message : 'Ajout impossible'); }
       }));
       el.querySelectorAll('[data-imenu="close"]').forEach((b) => b.addEventListener('click', () => el.remove()));
-      el.querySelectorAll('[data-imotif]').forEach((b) => b.addEventListener('click', async () => {
-        const cible = b.getAttribute('data-uptarget') || '';
-        const motif = b.getAttribute('data-imotif') || '';
-        const desc = prompt('Précisez le motif du signalement (optionnel) :') || '';
-        if (desc === null) return;
-        try {
-          await chatReport({ cible_uq: cible, motif, description: desc });
-          toast('Signalement envoyé — merci');
-          el.remove();
-        } catch (err) { toast(err && err.message ? err.message : 'Signalement impossible'); }
+      el.querySelectorAll('[data-imenu="signaler"]').forEach((b) => b.addEventListener('click', () => {
+        el.remove();
+        openReportForm(uqChat || (/^UQ-/i.test(handle) ? handle : d.pseudo) || '', d);
       }));
     });
     qs('#upfollow', root)?.addEventListener('click', async (e) => {

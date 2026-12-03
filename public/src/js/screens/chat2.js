@@ -5,6 +5,7 @@ import {
   chatV2InviteRespond, chatV2Notifs, chatV2Known,
   pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
   followAdd, followRemove, networkList, networkAccept, networkReject, networkRequest,
+  chatReportReponse,
 } from '../core/api.js';
 import { icon, esc, on, qs, qsa } from '../core/dom.js';
 import { go, back } from '../core/router.js';
@@ -947,7 +948,28 @@ function notifsHtml() {
   const invs = n.invitations || [];
   const refusees = n.invitations_refusees || [];
   const unread = n.messages_non_lus || [];
+  const signales = n.signalements || [];
   let html = '';
+  /* Signalements contre moi : la personne signalee voit les raisons
+   * et peut contester — la reponse part vers l'emetteur + moderation. */
+  if (signales.length) {
+    html += '<div class="tiny" style="padding:12px 16px 4px;opacity:.6">VOUS ÊTES SIGNALÉ (' + signales.length + ')</div>';
+    html += signales.map((sg) =>
+      '<div style="padding:10px 14px;border-bottom:1px solid var(--line2)">' +
+        '<div style="display:flex;align-items:center;gap:10px">' +
+          avatarOf({ peer: sg.reporter_uq, pseudo: sg.pseudo || sg.reporter_uq }, 40) +
+          '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff;display:block">' +
+            esc(dispPseudo(sg.reporter_uq, sg.pseudo || sg.reporter_uq)) + '</b>' +
+            '<span class="tiny">vous signale · ' + esc(sg.motif || '') + ' · ' + esc(timeAgo((sg.created_at || 0) * 1000)) + '</span></div>' +
+          (!sg.a_conteste
+            ? '<button class="btn" data-contest="' + sg.id + '" style="padding:6px 12px;font-size:11px">Contester</button>'
+            : '<span class="tiny" style="color:#4ade80">Contesté ✓</span>') +
+        '</div>' +
+        '<div class="tiny" style="margin:8px 0 0 50px;padding:8px 10px;background:rgba(248,113,113,.08);' +
+          'border-left:2px solid #f87171;border-radius:0 8px 8px 0;color:#fca5a5">' +
+          esc(sg.description || '—') + '</div>' +
+      '</div>').join('');
+  }
   /* Invitations refusees : le demandeur peut debloquer la discussion
    * en ajoutant le membre au reseau (1 USD, PIN). */
   if (refusees.length) {
@@ -985,7 +1007,7 @@ function notifsHtml() {
       '</button>').join('');
   }
   if (!html) {
-    html = '<div class="empty">Aucune notification.<br/>Les invitations et messages non lus apparaîtront ici.</div>';
+    html = '<div class="empty">Aucune notification.<br/>Invitations, signalements et messages non lus apparaîtront ici.</div>';
   }
   return html;
 }
@@ -1472,6 +1494,23 @@ export function mount(root, ctx) {
         window.__uqRender?.();
       } catch (e) {
         toast(e && e.message ? e.message : 'Ajout impossible');
+        el.disabled = false;
+      }
+    });
+    /* Contestation d'un signalement : justification obligatoire
+     * (10 caracteres min) — copie a l'emetteur + moderation UQ. */
+    on(root, '[data-contest]', 'click', async (el) => {
+      const texte = prompt('Votre justification — expliquez les faits (10 caractères minimum) :');
+      if (texte == null) return;
+      if (texte.trim().length < 10) { toast('Décrivez votre justification (10 caractères minimum)'); return; }
+      el.disabled = true;
+      try {
+        await chatReportReponse(el.dataset.contest, { reponse: texte.trim() });
+        notifsCache = null;
+        toast('Contestation envoyée — la modération en tiendra compte');
+        window.__uqRender?.();
+      } catch (e) {
+        toast(e && e.message ? e.message : 'Envoi impossible');
         el.disabled = false;
       }
     });
