@@ -1,4 +1,4 @@
-import { profilePublic, followAdd, followRemove, chatV2Directory, chatV2Invite, networkRequest } from '../core/api.js';
+import { profilePublic, followAdd, followRemove, chatV2Directory, chatV2Invite, networkRequest, chatReport } from '../core/api.js';
 import { profileGet, profileSave } from '../core/store.js';
 import { icon, esc, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
@@ -17,8 +17,9 @@ function fmt(n) {
   return String(v);
 }
 
-/* Pastilles de reputation (vert/blanc/orange/rouge/noir) — memes
- * donnees que le tableau React ; tap = detail. */
+/* Pastilles de reputation SERREES (petites bulles) + a droite :
+ * icone confiance (score) et (i) → menu contextuel (signaler, UQ...).
+ * Tap sur les bulles = detail ; tap sur (i) = menu d'actions. */
 const REP_COLORS = { vert: '#22c55e', blanc: '#e5e7eb', orange: '#f97316', rouge: '#ef4444', noir: '#111827' };
 const REP_NOMS = { vert: 'Vert', blanc: 'Blanc', orange: 'Orange', rouge: 'Rouge', noir: 'Noir' };
 const REP_DESC = {
@@ -28,21 +29,54 @@ const REP_DESC = {
   rouge: 'Problème confirmé',
   noir: 'Histoire permanente',
 };
-function repHtml(rep) {
+function repHtml(rep, score, peer) {
   if (!rep) return '';
-  /* Toujours les 5 couleurs — un profil a 0 partout doit quand meme
-   * montrer le graphique (le membre voit que sa reputation est vide). */
   const items = Object.keys(REP_COLORS)
     .map((k) => ({ k, n: Number(rep[k] || 0) }));
-  return '<div data-rep style="display:flex;gap:6px;justify-content:center;margin-top:8px;cursor:pointer" ' +
-    'title="Réputation — toucher pour le détail">' +
-    items.map((x) =>
-      '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;' +
-      'background:rgba(255,255,255,.06);border:1px solid var(--line2);font-size:11px;color:#fff;' +
-      (x.n ? '' : 'opacity:.4') + '">' +
-      '<span style="width:9px;height:9px;border-radius:50%;background:' + REP_COLORS[x.k] + ';display:inline-block"></span>' +
-      esc(REP_NOMS[x.k]) + ' ' + fmt(x.n) + '</span>').join('') +
-    '</div>';
+  const total = items.reduce((s, x) => s + x.n, 0);
+  const bulles = items.map((x) =>
+    '<span class="repb" data-rep style="display:inline-flex;align-items:center;gap:3px;padding:2px 7px;' +
+    'border-radius:999px;background:rgba(255,255,255,.06);border:1px solid var(--line2);' +
+    'font-size:10px;color:#fff;cursor:pointer;' + (x.n ? '' : 'opacity:.4') + '" ' +
+    'title="' + REP_NOMS[x.k] + ' — ' + REP_DESC[x.k] + ' : ' + x.n + '">' +
+    '<span style="width:8px;height:8px;border-radius:50%;background:' + REP_COLORS[x.k] + ';display:inline-block"></span>' +
+    (x.n || '') + '</span>').join('');
+  const conf = (score != null && score !== '')
+    ? '<span class="tiny" title="Score de confiance" style="display:inline-flex;align-items:center;gap:3px;' +
+      'padding:2px 7px;border-radius:999px;background:rgba(124,58,237,.18);color:#c4b5fd;font-size:10px">' +
+      icon('shield', 'ic18') + esc(score) + '</span>'
+    : '';
+  return '<div style="display:flex;align-items:center;gap:6px;justify-content:center;margin-top:8px;flex-wrap:wrap">' +
+    '<span style="display:inline-flex;gap:3px;flex-wrap:wrap;justify-content:center">' + bulles + '</span>' +
+    conf +
+    '<button class="iconbtn" data-infomenu="' + esc(peer || '') + '" aria-label="Informations et actions" ' +
+      'title="Infos & signalement" style="width:26px;height:26px;flex:0 0 26px;font-size:12px;font-weight:700;' +
+      'color:var(--dim);border:1px solid var(--line2);border-radius:50%">i</button>' +
+    '</div>' +
+    (total === 0 ? '<div class="tiny" style="text-align:center;opacity:.4;margin-top:2px">Aucune réputation enregistrée</div>' : '');
+}
+/* Menu contextuel (i) : actions sur le profil — signalement, UQ, reseau. */
+const REP_MOTIFS = [
+  ['spam', 'Spam'], ['frauduleux', 'Frauduleux'], ['illegal', 'Illégal'], ['hors_sujet', 'Hors sujet'],
+];
+function infoMenuHtml(peer, d) {
+  const uq = peer || '';
+  return '<div id="infomenu" style="position:fixed;inset:0;z-index:320;background:rgba(0,0,0,.5)">' +
+    '<div style="position:absolute;top:14%;left:50%;transform:translateX(-50%);width:280px;' +
+    'background:#14141c;border:1px solid var(--line2);border-radius:16px;padding:8px;box-shadow:0 16px 48px rgba(0,0,0,.6)">' +
+    '<div class="tiny" style="padding:8px 10px 6px;opacity:.6">' + esc(d.pseudo || uq) + '</div>' +
+    '<button class="menuitem" data-imenu="uq" style="width:100%;text-align:left;padding:10px 12px;border:0;background:none;color:#fff;font-size:13px;cursor:pointer;border-radius:10px">' +
+      'Copier le numéro UQ</button>' +
+    '<button class="menuitem" data-imenu="reseau" style="width:100%;text-align:left;padding:10px 12px;border:0;background:none;color:#fff;font-size:13px;cursor:pointer;border-radius:10px">' +
+      'Ajouter au réseau (1 USD)</button>' +
+    '<div style="border-top:1px solid var(--line2);margin:6px 4px"></div>' +
+    '<div class="tiny" style="padding:6px 12px 2px;opacity:.6">SIGNALER</div>' +
+    REP_MOTIFS.map((m) =>
+      '<button class="menuitem" data-imotif="' + m[0] + '" data-uptarget="' + esc(uq) + '" ' +
+      'style="width:100%;text-align:left;padding:9px 12px;border:0;background:none;color:#fff;font-size:13px;cursor:pointer;border-radius:10px">' +
+      esc(m[1]) + '</button>').join('') +
+    '<button class="menuitem" data-imenu="close" style="width:100%;text-align:left;padding:10px 12px;border:0;background:none;color:var(--dim);font-size:13px;cursor:pointer;border-radius:10px;margin-top:4px">Fermer</button>' +
+    '</div></div>';
 }
 function repOverlay(rep, score, note, avis) {
   const rows = Object.keys(REP_COLORS).map((k) => {
@@ -129,7 +163,7 @@ export function mount(root, ctx) {
           '<div class="tiny" style="margin-top:2px">' +
             (d.pseudo && d.pseudo !== (d.name || '') ? esc(d.pseudo) + (badge ? ' · ' : '') : '') +
             (badge ? esc(badge) : '') + '</div>' +
-          repHtml(s.reputation) +
+          repHtml(s.reputation, d.score_confiance && d.score_confiance.total, uqChat || (/^UQ-/i.test(handle) ? handle : d.pseudo)) +
         '</div>' +
         '<div style="display:flex;gap:8px;justify-content:center;margin:14px 0;flex-wrap:wrap">' +
           '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">' + fmt(s.total_publications) + ' publications</span>' +
@@ -199,14 +233,49 @@ export function mount(root, ctx) {
       } finally { b.disabled = false; }
     });
     /* Pastilles reputation → overlay detaille (5 couleurs + %). */
-    qs('[data-rep]', root)?.addEventListener('click', () => {
+    root.querySelectorAll('[data-rep]').forEach((el) => el.addEventListener('click', () => {
       document.getElementById('repoverlay')?.remove();
       const ov = document.createElement('div');
       ov.innerHTML = repOverlay(s.reputation, d.score_confiance && d.score_confiance.total,
         s.note_moyenne, s.nb_avis);
+      const el2 = ov.firstElementChild;
+      el2.addEventListener('click', (ev) => { if (ev.target === el2) el2.remove(); });
+      document.body.appendChild(el2);
+    }));
+    /* Bouton (i) → menu contextuel : copier UQ / reseau / signalement. */
+    qs('[data-infomenu]', root)?.addEventListener('click', () => {
+      document.getElementById('infomenu')?.remove();
+      const ov = document.createElement('div');
+      ov.innerHTML = infoMenuHtml(uqChat || (/^UQ-/i.test(handle) ? handle : d.pseudo), d);
       const el = ov.firstElementChild;
       el.addEventListener('click', (ev) => { if (ev.target === el) el.remove(); });
       document.body.appendChild(el);
+      el.querySelectorAll('[data-imenu="uq"]').forEach((b) => b.addEventListener('click', () => {
+        const uq = uqChat || (/^UQ-/i.test(handle) ? handle : d.pseudo) || '';
+        navigator.clipboard && navigator.clipboard.writeText(uq).then(() => toast('Numéro UQ copié'));
+        el.remove();
+      }));
+      el.querySelectorAll('[data-imenu="reseau"]').forEach((b) => b.addEventListener('click', async () => {
+        el.remove();
+        const pin = prompt('Code PIN pour l’ajout au réseau (1 USD) :');
+        if (pin == null) return;
+        try {
+          await networkRequest({ destinataire: uqChat || handle, pin: String(pin).trim() });
+          toast('Demande d’amitié envoyée — le réseau s’ajoute à l’acceptation');
+        } catch (err) { toast(err && err.message ? err.message : 'Ajout impossible'); }
+      }));
+      el.querySelectorAll('[data-imenu="close"]').forEach((b) => b.addEventListener('click', () => el.remove()));
+      el.querySelectorAll('[data-imotif]').forEach((b) => b.addEventListener('click', async () => {
+        const cible = b.getAttribute('data-uptarget') || '';
+        const motif = b.getAttribute('data-imotif') || '';
+        const desc = prompt('Précisez le motif du signalement (optionnel) :') || '';
+        if (desc === null) return;
+        try {
+          await chatReport({ cible_uq: cible, motif, description: desc });
+          toast('Signalement envoyé — merci');
+          el.remove();
+        } catch (err) { toast(err && err.message ? err.message : 'Signalement impossible'); }
+      }));
     });
     qs('#upfollow', root)?.addEventListener('click', async (e) => {
       const b = e.currentTarget;
