@@ -193,9 +193,39 @@ function threadRow(c) {
   '</button>';
 }
 
+function sectionHeader(emoji, label, count) {
+  return '<div style="display:flex;align-items:center;gap:7px;padding:12px 16px 5px">' +
+    '<span style="font-size:13px">' + emoji + '</span>' +
+    '<b style="font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px">' + esc(label) + '</b>' +
+    '<span class="tiny" style="opacity:.55">' + count + '</span></div>';
+}
+
 function threadsHtml(catId) {
-  const list = sortContacts(contactsCache.filter((t) =>
-    catId === 'tous' ? true : (t.categorie || 'prive') === catId));
+  const all = contactsCache;
+  if (!all.length) {
+    return '<div class="empty">Aucune discussion pour le moment.<br/>Appuie sur ＋ pour ajouter un contact.</div>';
+  }
+  // Vue « Tous » : sections par categorie, triees par non-lus puis recent.
+  if (catId === 'tous') {
+    const groups = new Map();
+    for (const c of all) {
+      const k = c.categorie || 'prive';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(c);
+    }
+    const order = CATEGORIES.map((c) => c.id);
+    const keys = [...groups.keys()].sort((a, b) => {
+      const ia = order.indexOf(a), ib = order.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+    return keys.map((k) => {
+      const list = sortContacts(groups.get(k));
+      const cat = CATEGORIES.find((c) => c.id === k);
+      return sectionHeader(cat ? cat.emoji : '📁', cat ? cat.label : k, list.length) +
+        list.map(threadRow).join('');
+    }).join('');
+  }
+  const list = sortContacts(all.filter((t) => (t.categorie || 'prive') === catId));
   if (!list.length) {
     return '<div class="empty">Aucune conversation dans ' + esc(catLabel(catId).toLowerCase()) +
       '.<br/><button class="btn ghost" data-contacts style="margin-top:10px">📇 Voir les contacts</button></div>';
