@@ -1,4 +1,4 @@
-import { profilePublic, followAdd, followRemove, chatV2Directory, chatV2Invite } from '../core/api.js';
+import { profilePublic, followAdd, followRemove, chatV2Directory, chatV2Invite, networkRequest } from '../core/api.js';
 import { profileGet, profileSave } from '../core/store.js';
 import { icon, esc, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
@@ -48,6 +48,10 @@ export function mount(root, ctx) {
     const badge = (d.score_confiance && d.score_confiance.badge) || '';
     const ring = d.couleur_anneau || '';
     const ringCss = /^#[0-9a-f]{3,8}$/i.test(ring) ? ring : '#7c3aed';
+    /* Suivi (abonnes) reserve aux createurs ; les membres ordinaires
+     * n'ont que le reseau = amitie privee. */
+    const createur = !!d.est_createur;
+    const reseau = s.total_reseaux || 0;
     const cover = d.cover_url
       ? '<img src="' + esc(d.cover_url) + '" alt="" style="width:100%;height:150px;object-fit:cover;display:block"/>'
       : '<div style="height:110px;background:linear-gradient(135deg,#1e1b4b,#0ea5e9)"></div>';
@@ -73,7 +77,9 @@ export function mount(root, ctx) {
         '</div>' +
         '<div style="display:flex;gap:8px;justify-content:center;margin:14px 0;flex-wrap:wrap">' +
           '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">' + fmt(s.total_publications) + ' publications</span>' +
-          '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">' + fmt(s.total_abonnes) + ' abonnés</span>' +
+          (createur
+            ? '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">' + fmt(s.total_abonnes) + ' abonnés</span>'
+            : '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">' + fmt(reseau) + ' réseau</span>') +
           (s.note_moyenne ? '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">★ ' + esc(s.note_moyenne) + ' (' + fmt(s.nb_avis) + ')</span>' : '') +
           (s.ventes ? '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">' + fmt(s.ventes) + ' ventes</span>' : '') +
         '</div>' +
@@ -84,8 +90,11 @@ export function mount(root, ctx) {
           (uqChat
             ? '<button class="btn ghost" id="upinvite" style="flex:1">' + icon('mail', 'ic18') + ' Inviter</button>'
             : '') +
-          '<button class="btn ghost" id="upfollow" style="flex:1">' +
-            (d.vous_suivez_deja ? 'Abonné ✓' : 'Suivre') + '</button>' +
+          (createur
+            ? '<button class="btn ghost" id="upfollow" style="flex:1">' +
+              (d.vous_suivez_deja ? 'Abonné ✓' : 'Suivre') + '</button>'
+            : '<button class="btn ghost" id="upami" style="flex:1">' +
+              (d.demande_envoyee_par_moi ? 'Demande envoyée…' : 'Demander en amitié') + '</button>') +
         '</div>' +
         '<div style="background:rgba(255,255,255,.04);border:1px solid var(--line2);border-radius:14px;padding:4px 14px">' +
           field('Description', p.description) +
@@ -113,6 +122,24 @@ export function mount(root, ctx) {
         toast(r && r.deja_lie ? 'Vous pouvez déjà discuter' : 'Invitation envoyée');
       } catch (err) {
         toast(err && err.message ? err.message : 'Invitation impossible');
+      } finally { b.disabled = false; }
+    });
+    /* « Demander en amitie » : PIN requis (1 USD gele 12 h, rembourse
+     * si refuse/expire). L'amitie reste privee — jamais affichee sur
+     * le profil public. */
+    qs('#upami', root)?.addEventListener('click', async (e) => {
+      const b = e.currentTarget;
+      if (d.demande_envoyee_par_moi) { toast('Demande déjà envoyée'); return; }
+      const pin = prompt('Code PIN pour envoyer la demande d’amitié :');
+      if (pin == null) return;
+      b.disabled = true;
+      try {
+        await networkRequest({ destinataire: uqChat || handle, pin: String(pin).trim() });
+        d.demande_envoyee_par_moi = true;
+        b.textContent = 'Demande envoyée…';
+        toast('Demande d’amitié envoyée');
+      } catch (err) {
+        toast(err && err.message ? err.message : 'Demande impossible');
       } finally { b.disabled = false; }
     });
     qs('#upfollow', root)?.addEventListener('click', async (e) => {
@@ -146,6 +173,8 @@ export function mount(root, ctx) {
       public_profile: cached.public || {},
       stats: cached.stats || {},
       vous_suivez_deja: !!cached.following,
+      est_createur: !!cached.createur,
+      demande_envoyee_par_moi: !!cached.demande_envoyee,
     }, cached.uq || null);
   }
 
@@ -171,6 +200,8 @@ export function mount(root, ctx) {
         pseudo: d.pseudo, name: d.name, photo: d.avatar_url,
         public: d.public_profile || null, stats: d.stats || null,
         following: !!d.vous_suivez_deja,
+        createur: !!d.est_createur,
+        demande_envoyee: !!d.demande_envoyee_par_moi,
       });
       paint(d, uqChat);
     } catch (e) {

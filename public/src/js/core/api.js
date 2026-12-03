@@ -327,6 +327,7 @@ export const followList = (uq, kind) =>
 
 /* Demandes d'amitie (reseau a 1 USD, PIN requis pour repondre). */
 export const networkList = () => get('/api/network/list');
+export const networkRequest = (payload) => post('/api/network/request', payload);
 export const networkAccept = (payload) => post('/api/network/accept', payload);
 export const networkReject = (payload) => post('/api/network/reject', payload);
 export const profileNote = (uq, note) =>
