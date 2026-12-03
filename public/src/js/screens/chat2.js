@@ -291,11 +291,16 @@ async function loadContacts(force) {
   contactsLoading = (async () => {
     try {
       const d = await chatV2Contacts(uq);
-      const server = ((d && d.contacts) || []).map((c) => ({
-        peer: c.peer_id || '',
-        pseudo: c.peer_pseudo || c.peer_id || 'membre',
-        name: c.peer_name || '',
-        photo: c.photo || '',
+      const server = ((d && d.contacts) || []).map((c) => {
+        const peer = c.peer_id || '';
+        /* Le pseudo affiche ne doit JAMAIS etre le numero UQ brut :
+         * on pioche dans le miroir local avant de retomber dessus. */
+        const cached = profileGet(peer) || {};
+        return {
+        peer,
+        pseudo: c.peer_pseudo || cached.pseudo || cached.name || 'membre',
+        name: c.peer_name || cached.name || '',
+        photo: c.photo || cached.photo || '',
         chatKey: c.chat_key || '',
         categorie: c.categorie || 'prive',
         unread: c.non_lus || 0,
@@ -304,7 +309,8 @@ async function loadContacts(force) {
         ts: Number(c.timestamp) || 0,
         blocked: !!c.blocked,
         muted: !!c.muted,
-      })).filter((c) => c.peer);
+        };
+      }).filter((c) => c.peer);
       /* Fusion : le serveur fait foi pour ses contacts ; les pairs
        * absents (fils purges ou anciens) restent via le local. */
       const map = new Map(contactsCache.map((c) => [c.peer, c]));
@@ -346,10 +352,12 @@ async function loadKnown(force) {
         if (m.chat_key) peerKeys.set(m.uq, m.chat_key);
         profileSave(m.uq, { pseudo: m.pseudo, photo: m.photo, chat_key: m.chat_key });
         if (m.uq) friendSet.add(m.uq);
+        /* Pseudo/photo : miroir local en secours — jamais le UQ brut. */
+        const cached = profileGet(m.uq) || {};
         return {
         peer: m.uq || '',
-        pseudo: m.display || m.pseudo || m.uq || 'membre',
-        photo: m.photo || '',
+        pseudo: m.display || m.pseudo || cached.pseudo || cached.name || 'membre',
+        photo: m.photo || cached.photo || '',
         chatKey: m.chat_key || '',
         en_ligne: !!m.en_ligne,
         can_chat: !!m.can_chat,
@@ -393,10 +401,10 @@ function peerLockHtml(peer) {
     'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px">' +
     '<span style="position:relative;display:inline-block">' +
       '<span style="display:block;border-radius:50%;padding:3px;background:linear-gradient(135deg,#7c3aed,#0ea5e9)">' +
-        avatarOf({ pseudo: t.pseudo || peer, photo: t.photo }, 72) + '</span>' +
+        avatarOf({ peer, pseudo: t.pseudo || peer, photo: t.photo }, 72) + '</span>' +
       '<i style="position:absolute;right:2px;bottom:2px;width:16px;height:16px;border-radius:50%;background:#f59e0b;display:grid;place-items:center;color:#000;font-size:10px;font-style:normal">' + icon('lock', '') + '</i>' +
     '</span>' +
-    '<div style="text-align:center"><b style="font-size:17px;color:#fff;display:block">' + esc(t.pseudo || peer) + '</b>' +
+    '<div style="text-align:center"><b style="font-size:17px;color:#fff;display:block">' + esc(dispPseudo(peer, t.pseudo || peer)) + '</b>' +
     '<span class="tiny">Conversation privée — déverrouillez pour lire</span></div>' +
     (bio ? '<button class="tg-fab" id="lockbio" aria-label="Déverrouiller par biométrie" style="position:static;width:60px;height:60px" title="Biométrie">' + icon('shield') + '</button>' : '') +
     '<div id="lockerr" class="tiny" style="color:#f87171;min-height:16px"></div>' +
@@ -600,11 +608,16 @@ function bindNewContact(root) {
     meta: k.can_chat ? 'Prêt à discuter' : 'Invitation requise',
     can_chat: !!k.can_chat, en_ligne: k.en_ligne,
   });
-  const rowDir = (m) => ncRow({
-    peer: m.uq, pseudo: m.display || m.pseudo, display: m.display || m.pseudo,
-    photo: m.photo, meta: [m.emploi, m.ville].filter(Boolean).join(' · '),
+  const rowDir = (m) => {
+    const cached = profileGet(m.uq) || {};
+    return ncRow({
+    peer: m.uq,
+    pseudo: m.display || m.pseudo || cached.pseudo || cached.name || 'membre',
+    display: m.display || m.pseudo || cached.pseudo || cached.name || 'membre',
+    photo: m.photo || cached.photo || '', meta: [m.emploi, m.ville].filter(Boolean).join(' · '),
     can_chat: true, en_ligne: m.en_ligne, kyc: m.kyc,
-  });
+    });
+  };
 
   let netReqs = null; // {recues, envoyees} — demandes d'amitie
   const loadNetReqs = async () => {
@@ -799,18 +812,38 @@ function avaGradient(pseudo) {
   return 'linear-gradient(135deg,hsl(' + a + ',70%,45%),hsl(' + b + ',75%,38%))';
 }
 
+/* Resolution d'identite : le miroir local (uq.profiles.v1) corrige les
+ * pseudo vides ou exposes en UQ brut — MEME affichage partout. */
+function resolvePeer(c) {
+  const peer = c.peer || c.uq ||
+    (/^UQ-/i.test(String(c.pseudo || '')) ? c.pseudo : null) ||
+    (/^UQ-/i.test(String(c.display || '')) ? c.display : null);
+  const p = peer ? profileGet(peer) : null;
+  const cachedName = p && (p.pseudo || p.name) && !/^UQ-/i.test(String(p.pseudo || p.name))
+    ? (p.pseudo || p.name) : '';
+  const pseudo = (c.pseudo && !/^UQ-/i.test(String(c.pseudo)) ? c.pseudo : '') ||
+    cachedName || (c.display && !/^UQ-/i.test(String(c.display)) ? c.display : '') ||
+    c.pseudo || c.display || c.name || 'membre';
+  return { pseudo, photo: c.photo || (p && p.photo) || '' };
+}
+function dispPseudo(peer, pseudo) {
+  return resolvePeer({ peer, pseudo }).pseudo;
+}
+
 function avatarOf(c, size) {
   const s = size || 42;
-  const ini = (c.pseudo || c.display || c.name || '?').slice(0, 1).toUpperCase();
-  const grad = avaGradient(c.pseudo || c.display || c.name);
+  const r = resolvePeer(c);
+  const pseudo = r.pseudo, photo = r.photo;
+  const ini = (pseudo || '?').slice(0, 1).toUpperCase();
+  const grad = avaGradient(pseudo);
   const dim = 'width:' + s + 'px;height:' + s + 'px;flex:0 0 ' + s + 'px;font-size:' + Math.round(s * 0.45) + 'px';
-  if (c.photo) {
+  if (photo) {
     /* Cercle degrade + initiale dessous ; la photo se superpose.
      * Si l'URL echoue (onerror), l'avatar reste propre — style Telegram. */
     return '<span style="position:relative;display:inline-grid;place-items:center;' + dim +
       ';border-radius:50%;background:' + grad + ';overflow:hidden">' +
       '<span style="grid-area:1/1;display:grid;place-items:center;color:#fff;font-weight:700">' + esc(ini) + '</span>' +
-      '<img src="' + esc(c.photo) + '" alt="" onerror="this.remove()" ' +
+      '<img src="' + esc(photo) + '" alt="" onerror="this.remove()" ' +
       'style="grid-area:1/1;width:100%;height:100%;object-fit:cover;display:block"/></span>';
   }
   return '<span class="av" style="' + dim + ';background:' + grad + '">' + esc(ini) + '</span>';
@@ -823,7 +856,7 @@ function threadRow(c) {
   const prive = (c.categorie || 'prive') === 'prive';
   return '<button class="tg-row" data-thread="' + esc(c.peer) + '" title="' + esc(c.peer) + '">' +
     '<span class="tg-ava">' + avatarOf(c, 54) + (c.online ? '<i class="tg-dot"></i>' : '') + '</span>' +
-    '<span class="tg-main"><span class="tg-top"><b>' + esc(c.pseudo) + friendTag(c.peer) +
+    '<span class="tg-main"><span class="tg-top"><b>' + esc(dispPseudo(c.peer, c.pseudo)) + friendTag(c.peer) +
       ' <span class="verif">' + icon('check') + '</span></b>' +
       '<time>' + esc(timeAgo(c.ts)) + '</time></span>' +
       '<span class="tg-prev">' +
@@ -848,7 +881,7 @@ function threadsHtml(catId) {
   /* Les conversations « prive » sont masquees : elles n'apparaissent
    * que si la recherche correspond au pseudo du contact. */
   const all = contactsCache.filter((c) => {
-    if (q) return (c.pseudo || '').toLowerCase().includes(q);
+    if (q) return dispPseudo(c.peer, c.pseudo).toLowerCase().includes(q);
     /* « prive » = coffre : visible seulement dans sa propre categorie,
      * ailleurs les discussions privees restent masquees. */
     if (catId === 'prive') return peerPrivate(c);
@@ -917,9 +950,9 @@ function notifsHtml() {
     html += '<div class="tiny" style="padding:12px 16px 4px;opacity:.6">INVITATIONS REFUSÉES (' + refusees.length + ')</div>';
     html += refusees.map((i) =>
       '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2)">' +
-        avatarOf({ pseudo: i.pseudo || i.peer }, 40) +
+        avatarOf({ peer: i.peer, pseudo: i.pseudo || i.peer }, 40) +
         '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff;display:block">' +
-          esc(i.pseudo || i.peer) + '</b>' +
+          esc(dispPseudo(i.peer, i.pseudo || i.peer)) + '</b>' +
           '<span class="tiny">A refusé votre invitation · ' + esc(timeAgo((i.created_at || 0) * 1000)) + '</span></div>' +
         '<button class="btn" data-netadd="' + esc(i.peer) + '" style="padding:6px 12px;font-size:11px" ' +
           'title="Ajouter au réseau — 1 USD, débloque la discussion">+ Réseau 1$</button>' +
@@ -929,9 +962,9 @@ function notifsHtml() {
     html += '<div class="tiny" style="padding:12px 16px 4px;opacity:.6">DEMANDES DE DISCUSSION (' + invs.length + ')</div>';
     html += invs.map((i) =>
       '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2)">' +
-        avatarOf({ pseudo: i.pseudo || i.from }, 40) +
+        avatarOf({ peer: i.from, pseudo: i.pseudo || i.from }, 40) +
         '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff;display:block">' +
-          esc(i.pseudo || i.from) + '</b>' +
+          esc(dispPseudo(i.from, i.pseudo || i.from)) + '</b>' +
           '<span class="tiny">' + esc(i.from) + ' · ' + esc(timeAgo((i.created_at || 0) * 1000)) + '</span></div>' +
         '<button class="btn" data-inv-accept="' + esc(i.from) + '" style="padding:6px 12px;font-size:11px">Accepter</button>' +
         '<button class="btn ghost" data-inv-decline="' + esc(i.from) + '" style="padding:6px 12px;font-size:11px">Refuser</button>' +
@@ -941,8 +974,8 @@ function notifsHtml() {
     html += '<div class="tiny" style="padding:12px 16px 4px;opacity:.6">MESSAGES NON LUS (' + unread.length + ')</div>';
     html += unread.map((m) =>
       '<button class="thread" data-thread="' + esc(m.peer) + '">' +
-        avatarOf({ pseudo: m.pseudo || m.peer }, 40) +
-        '<span class="in"><span class="nm">' + esc(m.pseudo || 'Contact') + '</span>' +
+        avatarOf({ peer: m.peer, pseudo: m.pseudo || m.peer }, 40) +
+        '<span class="in"><span class="nm">' + esc(dispPseudo(m.peer, m.pseudo || 'Contact')) + '</span>' +
         '<span class="ms">' + (m.non_lus || 0) + ' message' + ((m.non_lus || 0) > 1 ? 's' : '') + ' non lu' + ((m.non_lus || 0) > 1 ? 's' : '') + '</span></span>' +
         '<span class="un">' + (m.non_lus || 0) + '</span>' +
       '</button>').join('');
@@ -997,7 +1030,7 @@ function contactsHtml() {
       avatarOf(c, 40) +
       '<button class="thread" data-profile="' + esc(c.peer) + '" style="flex:1;min-width:0;border:0">' +
         '<span class="in"><span class="nm" style="display:flex;align-items:center;gap:6px">' +
-          esc(c.pseudo) + friendTag(c.peer) + '</span>' +
+          esc(dispPseudo(c.peer, c.pseudo)) + friendTag(c.peer) + '</span>' +
         '<span class="ms">' + esc(catLabel(c.categorie || 'prive')) + '</span></span>' +
       '</button>' +
       '<button class="btn" data-msgto="' + esc(c.peer) + '" title="Discuter" ' +
@@ -1222,7 +1255,7 @@ function openMsgMenu(root, bubble, peer) {
 
 function conversation(peer) {
   const t = contactsCache.find((x) => x.peer === peer);
-  const name = t ? (t.pseudo || peer) : peer;
+  const name = dispPseudo(peer, t && t.pseudo);
   const cat = (t && t.categorie) || 'prive';
   return '<div class="screen" style="padding-bottom:0;display:flex;flex-direction:column;overflow:hidden">' +
     '<div class="shead tg-shead" style="gap:8px;position:relative">' +
@@ -1542,7 +1575,7 @@ export function mount(root, ctx) {
     relState[peer] = r;
     if (!r || r.can_chat) return;
     const t = contactsCache.find((x) => x.peer === peer);
-    const nm = (t && t.pseudo) || peer;
+    const nm = dispPseudo(peer, t && t.pseudo);
     if (r.relation === 'invitation_envoyee') {
       lockComposer('<div style="display:flex;align-items:center;gap:10px">' +
         '<span style="font-size:18px">⏳</span>' +

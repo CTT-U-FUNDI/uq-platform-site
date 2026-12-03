@@ -107,6 +107,19 @@ export async function api(path, opts = {}) {
         const err = new Error(msg);
         err.status = r.status;
         err.data = r.data;
+        /* Token invalide/expire (JWT refuse par le serveur) : la session
+         * est morte — on purge et on renvoie vers le login React.
+         * On ne touche PAS aux 401 metier (mauvais PIN = status/error
+         * sans code 'invalid_token'/'missing_authorization'). */
+        const code = r.data && (r.data.error || r.data.code);
+        const sessionMorte = r.status === 401 && token() && (
+          code === 'invalid_token' || code === 'missing_authorization' ||
+          code === 'NON_AUTHENTIFIE' || /token|authentification|session/i.test(String(msg))
+        );
+        if (sessionMorte) {
+          clearSession();
+          setTimeout(() => { try { window.location.replace('/'); } catch {} }, 60);
+        }
         throw err;
       }
       return r.data;

@@ -126,7 +126,9 @@ export function mount(root, ctx) {
             esc(d.name || d.pseudo || handle) +
             (s.kyc_verifie ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
           '</b>' +
-          '<div class="tiny" style="margin-top:2px">' + esc(d.pseudo || '') + (badge ? ' · ' + esc(badge) : '') + '</div>' +
+          '<div class="tiny" style="margin-top:2px">' +
+            (d.pseudo && d.pseudo !== (d.name || '') ? esc(d.pseudo) + (badge ? ' · ' : '') : '') +
+            (badge ? esc(badge) : '') + '</div>' +
           repHtml(s.reputation) +
         '</div>' +
         '<div style="display:flex;gap:8px;justify-content:center;margin:14px 0;flex-wrap:wrap">' +
