@@ -239,9 +239,17 @@ export function mount(root, ctx) {
             esc(d.name || d.pseudo || handle) +
             (s.kyc_verifie ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
           '</b>' +
-          '<div class="tiny" style="margin-top:2px">' +
+          '<div class="tiny" style="margin-top:2px;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap">' +
             (d.pseudo && d.pseudo !== (d.name || '') ? esc(d.pseudo) + (badge ? ' · ' : '') : '') +
-            (badge ? esc(badge) : '') + '</div>' +
+            (badge ? esc(badge) : '') +
+            /* Badge KYC : vert si verifie, gris sinon — visible des deux cotes. */
+            '<span title="' + (s.kyc_verifie ? 'Identité vérifiée (KYC)' : 'Identité non vérifiée') + '" ' +
+            'style="display:inline-flex;align-items:center;gap:3px;padding:1px 8px;border-radius:999px;font-size:9px;' +
+            (s.kyc_verifie
+              ? 'background:rgba(34,197,94,.15);color:#4ade80;border:1px solid rgba(34,197,94,.35)'
+              : 'background:rgba(255,255,255,.05);color:var(--dim);border:1px solid var(--line2)') + '">' +
+            icon('kyc', 'ic13') + (s.kyc_verifie ? 'KYC vérifié' : 'KYC non vérifié') + '</span>' +
+          '</div>' +
           repHtml(s.reputation, d.score_confiance && d.score_confiance.total,
             uqChat || (/^UQ-/i.test(handle) ? handle : d.pseudo),
             {
