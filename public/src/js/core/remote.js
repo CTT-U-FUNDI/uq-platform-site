@@ -1,5 +1,5 @@
 import { zandoItems, zandoItemCreate, zandoItemPublish, me as apiMe, profileStats, reputationGet, followList, borbBalanceSeries, hasSession } from './api.js';
-import { state, save } from './store.js';
+import { state, save, profileSave } from './store.js';
 
 /* remote.js — items ZANDO réels depuis /api/zando/items.
  * Cache en mémoire + conversion vers le format « listing » du feed. */
@@ -80,6 +80,20 @@ export async function refresh(force = false) {
       cache = items
         .filter((it) => it && it.published !== false && !it.sold)
         .map(mapItem);
+      /* Miroir local : le pseudo/photo du vendeur Zando rejoint
+       * uq.profiles.v1 — le chat affiche la meme identite. */
+      for (const it of items) {
+        const sid = it && it.shop_id;
+        if (!sid) continue;
+        const pseudo = it.seller_pseudo || '';
+        const photo = it.seller_photo || '';
+        const fields = {};
+        if (pseudo) fields.pseudo = pseudo;
+        if (photo) fields.photo = photo;
+        if (Object.keys(fields).length) {
+          try { profileSave(sid, fields); } catch {}
+        }
+      }
       lastFetch = Date.now();
       return cache;
     } catch (e) {
