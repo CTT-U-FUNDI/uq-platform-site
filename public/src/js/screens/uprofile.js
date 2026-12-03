@@ -285,9 +285,6 @@ export function mount(root, ctx) {
           field('Ville d’origine', p.origin_city) +
           field('Occupation', p.occupation) +
           field('Situation', p.marital_status) +
-          (items.vues || items.likes || items.partages
-            ? field('Annonces', (items.vues || 0) + ' vues · ' + (items.likes || 0) + ' j’aime · ' + (items.partages || 0) + ' partages')
-            : '') +
           (s.anciennete_jours != null
             ? field('Membre depuis', s.anciennete_jours + ' jour' + (s.anciennete_jours > 1 ? 's' : ''))
             : '') +
