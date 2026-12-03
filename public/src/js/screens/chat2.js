@@ -620,9 +620,11 @@ function bindNewContact(root) {
      * envoyees en attente d'acceptation. */
     const recues = (netReqs && netReqs.recues) || [];
     const envoyees = (netReqs && netReqs.envoyees) || [];
-    if (recues.length) {
-      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">DEMANDES D’AMITIÉ (' + recues.length + ')</div>';
-      html += recues.map((r) => {
+    const emptyRow = '<div class="tiny" style="padding:8px 16px 10px;opacity:.45">Aucune pour le moment</div>';
+    /* Demandes d'amitie : recues en attente (accepter/refuser, PIN),
+     * envoyees en attente d'acceptation. Sections toujours visibles. */
+    html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">DEMANDES D’AMITIÉ (' + recues.length + ')</div>';
+    html += recues.length ? recues.map((r) => {
         const p = profileGet(r.de) || {};
         return '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2)">' +
           avatarOf({ pseudo: p.pseudo || p.name || r.de, photo: p.photo }, 42) +
@@ -634,11 +636,9 @@ function bindNewContact(root) {
           '<button class="btn" data-netaccept="' + esc(r.de) + '" style="padding:6px 12px;font-size:11px">Accepter</button>' +
           '<button class="btn ghost" data-netreject="' + esc(r.de) + '" style="padding:6px 12px;font-size:11px">Refuser</button>' +
         '</div>';
-      }).join('');
-    }
-    if (envoyees.length) {
-      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">EN ATTENTE (' + envoyees.length + ')</div>';
-      html += envoyees.map((r) => {
+      }).join('') : emptyRow;
+    html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">EN ATTENTE (' + envoyees.length + ')</div>';
+    html += envoyees.length ? envoyees.map((r) => {
         const p = profileGet(r.vers) || {};
         return '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2);opacity:.75">' +
           avatarOf({ pseudo: p.pseudo || p.name || r.vers, photo: p.photo }, 38) +
@@ -648,16 +648,13 @@ function bindNewContact(root) {
           '</button>' +
           '<span class="tiny" style="color:var(--dim)">⏳</span>' +
         '</div>';
-      }).join('');
-    }
-    if (contactsCache.length) {
-      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">VOS CONTACTS (' + contactsCache.length + ')</div>' +
-        sortContacts(contactsCache).slice(0, 50).map(rowContact).join('');
-    }
-    if (known.length) {
-      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">RÉSEAU (' + known.length + ')</div>' +
-        known.slice(0, 40).map(rowKnown).join('');
-    }
+      }).join('') : emptyRow;
+    html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">VOS CONTACTS (' + contactsCache.length + ')</div>' +
+      (contactsCache.length
+        ? sortContacts(contactsCache).slice(0, 50).map(rowContact).join('')
+        : emptyRow);
+    html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">RÉSEAU (' + known.length + ')</div>' +
+      (known.length ? known.slice(0, 40).map(rowKnown).join('') : emptyRow);
     box.innerHTML = html || '<div class="empty">Aucun contact — cherche un membre ci-dessus.</div>';
   };
 
