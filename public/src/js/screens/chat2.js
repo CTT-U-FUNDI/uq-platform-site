@@ -165,7 +165,13 @@ function sortContacts(list) {
 
 /* ---------- rendu liste ---------- */
 
+let lastChatRaw = '';
 export function render(ctx) {
+  /* Retour au chat depuis un autre ecran (onglet, fiche…) : on revient
+   * sur « Tous » plutot que de restaurer contacts/notifs d'avant. */
+  const fromOutside = !lastChatRaw.startsWith('/chat');
+  lastChatRaw = ctx.raw;
+  if (ctx.path === '/chat' && !ctx.params.get('id') && fromOutside) currentView = 'tous';
   return ctx.params.get('id') ? conversation(decodeURIComponent(ctx.params.get('id'))) : list();
 }
 
@@ -902,10 +908,10 @@ export function mount(root, ctx) {
       currentView = el.dataset.catopen || 'tous';
       window.__uqRender?.();
     });
-    on(root, '[data-chatview]', 'click', () => { currentView = 'tous'; paintList(); });
-    on(root, '[data-contacts]', 'click', () => { currentView = 'contacts'; go('/chat'); });
+    on(root, '[data-chatview]', 'click', () => { currentView = 'tous'; window.__uqRender?.(); });
+    on(root, '[data-contacts]', 'click', () => { currentView = 'contacts'; window.__uqRender?.(); });
     on(root, '[data-newchat]', 'click', openAddContact);
-    on(root, '[data-notifs]', 'click', () => { currentView = 'notifs'; go('/chat'); });
+    on(root, '[data-notifs]', 'click', () => { currentView = 'notifs'; window.__uqRender?.(); });
     on(root, '[data-inv-accept]', 'click', async (el) => {
       try {
         await chatV2InviteRespond({ uq: myUq(), from: el.dataset.invAccept, accept: true });
