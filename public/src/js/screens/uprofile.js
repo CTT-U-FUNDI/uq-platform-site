@@ -1,6 +1,6 @@
-import { profilePublic, followAdd, followRemove, chatV2Directory, chatV2Invite, networkRequest, chatReport } from '../core/api.js';
+import { profilePublic, followAdd, followRemove, chatV2Directory, chatV2Invite, networkRequest, chatReport, zandoShopItems, p2pOffers } from '../core/api.js';
 import { profileGet, profileSave } from '../core/store.js';
-import { icon, esc, qs } from '../core/dom.js';
+import { icon, esc, qs, usd } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
 
@@ -102,6 +102,66 @@ const REP_MOTIFS_DETAIL = [
   ['illegal', 'Illégal', 'Contenu ou activité contraire à la loi via les services UQ'],
   ['hors_sujet', 'Hors sujet', 'Abus des services UQ sans rapport avec la plateforme'],
 ];
+/* Boutiques publiques du membre : P2P mobile-money (offres escrow)
+ * et Zando (articles en vente). Overlay dedie — les donnees sont
+ * publiques, la navigation vers l'annonce passe par /listing/. */
+function boutiqueHtml(titre, inner) {
+  return '<div id="boutique" style="position:fixed;inset:0;z-index:340;background:rgba(0,0,0,.6);' +
+    'display:grid;place-items:center;padding:16px">' +
+    '<div style="width:100%;max-width:440px;max-height:85vh;overflow:auto;background:#14141c;' +
+    'border:1px solid var(--line2);border-radius:18px;padding:16px">' +
+    '<div style="display:flex;align-items:center;margin-bottom:12px">' +
+    '<b style="color:#fff;font-size:15px">' + esc(titre) + '</b>' +
+    '<button class="iconbtn" id="boutclose" style="margin-left:auto;width:28px;height:28px">' +
+    icon('close', 'ic16') + '</button></div>' + inner + '</div></div>';
+}
+async function openBoutique(kind, uq, pseudo) {
+  document.getElementById('boutique')?.remove();
+  const ov = document.createElement('div');
+  ov.innerHTML = boutiqueHtml(kind === 'p2p' ? 'Boutique P2P — ' + (pseudo || uq) : 'Boutique Zando — ' + (pseudo || uq),
+    '<div class="empty">Chargement…</div>');
+  document.body.appendChild(ov.firstElementChild);
+  const box = document.getElementById('boutique');
+  box.querySelector('#boutclose').addEventListener('click', () => box.remove());
+  box.addEventListener('click', (ev) => { if (ev.target === box) box.remove(); });
+  const body = box.querySelector('div > div:last-child') || box;
+  try {
+    if (kind === 'p2p') {
+      const d = await p2pOffers({});
+      const offres = ((d && (d.offres || d.offers || d.items)) || [])
+        .filter((o) => String(o.uq || '').toUpperCase() === String(uq).toUpperCase());
+      body.innerHTML = offres.length
+        ? offres.map((o) =>
+          '<div style="display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line2);' +
+          'border-radius:12px;margin-bottom:8px;background:rgba(255,255,255,.03)">' +
+          '<span style="width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:0 0 38px;' +
+          (o.side === 'sell' ? 'background:rgba(34,197,94,.15);color:#4ade80' : 'background:rgba(59,130,246,.15);color:#60a5fa') + '">' +
+          icon('p2p', 'ic18') + '</span>' +
+          '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff">' +
+          (o.side === 'sell' ? 'Vend' : 'Achète') + ' ' + esc(o.currency || '') + '</b>' +
+          '<div class="tiny">' + esc(o.operator || o.city || '') + ' · min ' + esc(String(o.min_amount_devise ?? o.min_amount ?? '—')) +
+          ' · max ' + esc(String(o.max_amount_devise ?? o.max_amount ?? '—')) + '</div></div>' +
+          '<b style="color:#fff;font-size:13px">' + esc(String(o.rate ?? '')) + '</b></div>').join('')
+        : '<div class="empty">Aucune offre P2P ouverte pour le moment.</div>';
+    } else {
+      const d = await zandoShopItems(uq);
+      const items = (d && d.items) || [];
+      body.innerHTML = items.length
+        ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' + items.map((it) =>
+          '<button data-bitem="' + esc(it.id) + '" style="text-align:left;border:1px solid var(--line2);' +
+          'border-radius:12px;background:rgba(255,255,255,.03);padding:10px;cursor:pointer;color:#fff">' +
+          '<div style="font-size:12px;font-weight:700;min-height:32px">' + esc(it.title || it.name || 'Article') + '</div>' +
+          '<div class="tiny" style="color:#c4b5fd">' + esc(usd(it.price)) + '</div></button>').join('') + '</div>'
+        : '<div class="empty">Aucun article en vente pour le moment.</div>';
+      body.querySelectorAll('[data-bitem]').forEach((b) => b.addEventListener('click', () => {
+        box.remove();
+        go('/listing/' + encodeURIComponent(b.dataset.bitem));
+      }));
+    }
+  } catch (e) {
+    body.innerHTML = '<div class="empty">' + esc(e && e.message ? e.message : 'Boutique indisponible') + '</div>';
+  }
+}
 function openReportForm(uq, d) {
   document.getElementById('reportform')?.remove();
   const ov = document.createElement('div');
@@ -289,6 +349,22 @@ export function mount(root, ctx) {
             ? field('Membre depuis', s.anciennete_jours + ' jour' + (s.anciennete_jours > 1 ? 's' : ''))
             : '') +
         '</div>' +
+        /* Boutiques publiques en bas du profil : P2P mobile-money
+         * (offres escrow) et Zando (articles en vente). */
+        ((d.a_p2p || d.a_zando)
+          ? '<div style="display:flex;gap:10px;margin-top:14px">' +
+            (d.a_p2p
+              ? '<button class="btn ghost" data-boutique="p2p" data-uboutiq="' + esc(uqChat || '') + '" ' +
+                'style="flex:1;display:flex;align-items:center;justify-content:center;gap:8px">' +
+                icon('p2p', 'ic18') + ' P2P Mobile</button>'
+              : '') +
+            (d.a_zando
+              ? '<button class="btn ghost" data-boutique="zando" data-uboutiq="' + esc(uqChat || '') + '" ' +
+                'style="flex:1;display:flex;align-items:center;justify-content:center;gap:8px">' +
+                icon('bag', 'ic18') + ' Boutique Zando</button>'
+              : '') +
+            '</div>'
+          : '') +
       '</div>';
 
     qs('#upchat', root)?.addEventListener('click', () => go('/chat/' + encodeURIComponent(uqChat)));
@@ -360,6 +436,10 @@ export function mount(root, ctx) {
         openReportForm(uqChat || (/^UQ-/i.test(handle) ? handle : d.pseudo) || '', d);
       }));
     });
+    /* Boutiques : P2P mobile-money et Zando de ce membre. */
+    root.querySelectorAll('[data-boutique]').forEach((b) => b.addEventListener('click', () => {
+      openBoutique(b.dataset.boutique, b.dataset.uboutiq || uqChat || handle, d.pseudo || d.name);
+    }));
     qs('#upfollow', root)?.addEventListener('click', async (e) => {
       const b = e.currentTarget;
       b.disabled = true;
@@ -392,6 +472,8 @@ export function mount(root, ctx) {
       stats: cached.stats || {},
       vous_suivez_deja: !!cached.following,
       est_createur: !!cached.createur,
+      a_zando: !!cached.zando,
+      a_p2p: !!cached.p2p,
       demande_envoyee_par_moi: !!cached.demande_envoyee,
     }, cached.uq || null);
   }
@@ -419,6 +501,8 @@ export function mount(root, ctx) {
         public: d.public_profile || null, stats: d.stats || null,
         following: !!d.vous_suivez_deja,
         createur: !!d.est_createur,
+        zando: !!d.a_zando,
+        p2p: !!d.a_p2p,
         demande_envoyee: !!d.demande_envoyee_par_moi,
       });
       paint(d, uqChat);

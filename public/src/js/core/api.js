@@ -218,6 +218,7 @@ export const zandoItems = (lat, lon) => {
   if (q.length) p += '?' + q.join('&');
   return get(p);
 };
+export const zandoShopItems = (shopId) => get('/api/zando/items/' + encodeURIComponent(shopId));
 
 export const zandoItemCreate = (payload) => post('/api/zando/item/create', payload);
 export const zandoItemGet = (id) => get('/api/zando/item/' + encodeURIComponent(id));
