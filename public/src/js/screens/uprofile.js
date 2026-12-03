@@ -56,9 +56,12 @@ export function mount(root, ctx) {
       '<div style="padding:0 16px 20px">' +
         '<div style="display:flex;justify-content:center;margin-top:-52px;position:relative;z-index:2">' +
           '<span style="display:block;border-radius:50%;padding:4px;background:' + esc(ringCss) + ';box-shadow:0 4px 18px rgba(0,0,0,.5)">' +
-            (d.avatar_url
-              ? '<img src="' + esc(d.avatar_url) + '" alt="" style="width:96px;height:96px;border-radius:50%;object-fit:cover;display:block;background:#14141c"/>'
-              : '<span class="av" style="width:96px;height:96px;font-size:38px;border-radius:50%;display:grid;place-items:center">' + esc((d.pseudo || d.name || '?').slice(0, 1).toUpperCase()) + '</span>') +
+            '<span style="position:relative;display:inline-grid;place-items:center;width:96px;height:96px;border-radius:50%;overflow:hidden">' +
+              '<span class="av" style="grid-area:1/1;width:96px;height:96px;font-size:38px;background:linear-gradient(135deg,#7c3aed,#0ea5e9)">' + esc((d.pseudo || d.name || '?').slice(0, 1).toUpperCase()) + '</span>' +
+              (d.avatar_url
+                ? '<img src="' + esc(d.avatar_url) + '" alt="" onerror="this.remove()" style="grid-area:1/1;width:96px;height:96px;border-radius:50%;object-fit:cover;display:block"/>'
+                : '') +
+            '</span>' +
           '</span></div>' +
         '<div style="text-align:center;margin-top:10px">' +
           '<b style="font-size:18px;color:#fff;display:inline-flex;align-items:center;gap:6px">' +

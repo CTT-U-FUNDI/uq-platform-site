@@ -550,14 +550,19 @@ function avaGradient(pseudo) {
 
 function avatarOf(c, size) {
   const s = size || 42;
-  if (c.photo) {
-    return '<img src="' + esc(c.photo) + '" alt="" style="width:' + s + 'px;height:' + s +
-      'px;border-radius:50%;object-fit:cover;flex:0 0 ' + s + 'px;background:#14141c"/>';
-  }
   const ini = (c.pseudo || c.display || c.name || '?').slice(0, 1).toUpperCase();
-  return '<span class="av" style="width:' + s + 'px;height:' + s + 'px;flex:0 0 ' + s +
-    'px;font-size:' + Math.round(s * 0.45) + 'px;background:' + avaGradient(c.pseudo || c.display || c.name) +
-    ';border:0">' + esc(ini) + '</span>';
+  const grad = avaGradient(c.pseudo || c.display || c.name);
+  const dim = 'width:' + s + 'px;height:' + s + 'px;flex:0 0 ' + s + 'px;font-size:' + Math.round(s * 0.45) + 'px';
+  if (c.photo) {
+    /* Cercle degrade + initiale dessous ; la photo se superpose.
+     * Si l'URL echoue (onerror), l'avatar reste propre — style Telegram. */
+    return '<span style="position:relative;display:inline-grid;place-items:center;' + dim +
+      ';border-radius:50%;background:' + grad + ';overflow:hidden">' +
+      '<span style="grid-area:1/1;display:grid;place-items:center;color:#fff;font-weight:700">' + esc(ini) + '</span>' +
+      '<img src="' + esc(c.photo) + '" alt="" onerror="this.remove()" ' +
+      'style="grid-area:1/1;width:100%;height:100%;object-fit:cover;display:block"/></span>';
+  }
+  return '<span class="av" style="' + dim + ';background:' + grad + '">' + esc(ini) + '</span>';
 }
 
 function threadRow(c) {
@@ -932,7 +937,7 @@ function conversation(peer) {
   return '<div class="screen" style="padding-bottom:0;display:flex;flex-direction:column;overflow:hidden">' +
     '<div class="shead tg-shead" style="gap:8px;position:relative">' +
       '<button class="iconbtn" data-back aria-label="Retour">' + icon('back') + '</button>' +
-      '<span class="tg-ava" style="flex:0 0 40px">' + avatarOf({ pseudo: name, photo: t && t.photo }, 40) +
+      '<span class="tg-ava" style="flex:0 0 40px;width:40px;height:40px">' + avatarOf({ pseudo: name, photo: t && t.photo }, 40) +
         (t && t.online ? '<i class="tg-dot" style="width:11px;height:11px"></i>' : '') + '</span>' +
       '<div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;line-height:1.25">' +
         '<b style="font-size:14.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
