@@ -297,6 +297,8 @@ export const chatV2Invite = (payload) => post('/api/chat/v2/invite', payload);
 export const chatV2InviteRespond = (payload) => post('/api/chat/v2/invite/respond', payload);
 export const chatV2Requests = (uq) =>
   get('/api/chat/v2/requests?uq=' + encodeURIComponent(uq));
+export const chatV2Known = (uq) =>
+  get('/api/chat/v2/known?uq=' + encodeURIComponent(uq));
 export const chatV2Notifs = (uq) =>
   get('/api/chat/v2/notifs?uq=' + encodeURIComponent(uq));
 

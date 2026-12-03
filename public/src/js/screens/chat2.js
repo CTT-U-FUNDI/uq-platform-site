@@ -2,7 +2,7 @@ import { state, save } from '../core/store.js';
 import {
   chatV2Contacts, chatV2Directory, chatV2Send, chatV2Thread,
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite,
-  chatV2InviteRespond, chatV2Notifs,
+  chatV2InviteRespond, chatV2Notifs, chatV2Known,
 } from '../core/api.js';
 import { icon, esc, on, qs, qsa } from '../core/dom.js';
 import { go, back } from '../core/router.js';
@@ -19,6 +19,7 @@ const CATEGORIES = [
   { id: 'famille',    label: 'Famille',     emoji: '👨‍👩‍👧' },
   { id: 'eglise',     label: 'Église',      emoji: '⛪' },
   { id: 'amis',       label: 'Amis',        emoji: '😊' },
+  { id: 'clients',    label: 'Clients',     emoji: '🛍️' },
   { id: 'collegues',  label: 'Collègues',   emoji: '💼' },
   { id: 'business',   label: 'Business',    emoji: '🏢' },
   { id: 'ecole',      label: 'École',       emoji: '🎓' },
@@ -97,6 +98,33 @@ async function loadContacts(force) {
   return contactsLoading;
 }
 
+/* Contacts reels (amis/abonnes via followers) — pour la popup + et
+ * la section « connaissances » de l'ecran Contacts. */
+let knownCache = [];
+let knownLoading = null;
+async function loadKnown(force) {
+  const uq = myUq();
+  if (!uq) return knownCache;
+  if (knownCache.length && !force) return knownCache;
+  if (knownLoading) return knownLoading;
+  knownLoading = (async () => {
+    try {
+      const d = await chatV2Known(uq);
+      knownCache = ((d && d.membres) || []).map((m) => ({
+        peer: m.uq || '',
+        pseudo: m.display || m.pseudo || m.uq || 'membre',
+        photo: m.photo || '',
+        en_ligne: !!m.en_ligne,
+        can_chat: !!m.can_chat,
+        relation: m.relation || 'aucun_lien',
+      })).filter((m) => m.peer);
+    } catch { /* silencieux : la popup reste utilisable via la recherche */ }
+    knownLoading = null;
+    return knownCache;
+  })();
+  return knownLoading;
+}
+
 function sortContacts(list) {
   return list.slice().sort((a, b) =>
     (b.unread > 0) - (a.unread > 0) || (b.ts || 0) - (a.ts || 0));
@@ -123,12 +151,13 @@ function list() {
     : currentView === 'notifs' ? notifsHtml()
     : chipsHtml() + threadsHtml(currentView);
   const head = isChatView
-    ? '<div style="flex:1;min-width:0"><h1 style="margin:0">' +
-        esc(currentView === 'tous' ? 'Chats' : catLabel(currentView)) + '</h1>' +
-      '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div>' +
+    ? '<div class="tg-brand" style="flex:1;min-width:0;display:flex;align-items:center;gap:10px">' +
+      '<span class="tg-logo">UQ</span>' +
+      '<div style="min-width:0"><b style="font-size:15px;display:block;color:#fff">' +
+        esc(currentView === 'tous' ? 'UQ Chat' : catLabel(currentView)) + '</b>' +
+      '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div></div>' +
       '<button class="iconbtn" data-notifs aria-label="Notifications" title="Notifications">' + icon('bell') + '</button>' +
-      '<button class="iconbtn" data-contacts aria-label="Contacts et annuaire" title="Contacts">' + icon('users') + '</button>' +
-      '<button class="iconbtn" data-newchat aria-label="Nouveau chat" title="Nouveau chat">' + icon('plus') + '</button>'
+      '<button class="iconbtn" data-contacts aria-label="Contacts et annuaire" title="Contacts">' + icon('users') + '</button>'
     : currentView === 'contacts'
       ? '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
         '<div style="flex:1;min-width:0"><h1 style="margin:0">Contacts</h1>' +
@@ -137,10 +166,36 @@ function list() {
       : '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
         '<h1 style="flex:1">Notifications</h1><span style="width:40px"></span>';
   return '<div class="screen">' +
-    '<div class="shead">' + head + '</div>' +
+    '<div class="shead tg-shead">' + head + '</div>' +
     '<div id="threads">' + body + '</div>' +
     '<div class="tiny" style="text-align:center;padding:14px">Messages chiffrés de bout en bout.</div>' +
+    (isChatView
+      ? '<button class="tg-fab" data-newchat aria-label="Nouveau chat" title="Nouveau chat">' + icon('plus') + '</button>'
+      : '') +
+    addContactSheet() +
     '</div>';
+}
+
+/* Popup « + » : ajout d'un contact — pseudos uniquement, jamais le
+ * numero UQ en clair. Recherche annuaire + contacts reels (amis). */
+function addContactSheet() {
+  return '<div id="addcontact" style="display:none;position:fixed;inset:0;z-index:500;' +
+    'background:rgba(0,0,0,.62);align-items:flex-end">' +
+    '<div style="width:100%;max-height:78%;overflow-y:auto;background:#14141c;' +
+    'border-radius:20px 20px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px))">' +
+    '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">' +
+      '<span style="width:38px;height:38px;border-radius:50%;background:rgba(0,122,255,.2);' +
+      'display:flex;align-items:center;justify-content:center;font-size:17px">👤</span>' +
+      '<div style="flex:1"><b style="color:#fff;font-size:14px;display:block">Ajouter un contact</b>' +
+      '<span class="tiny">Cherche un membre par son pseudo</span></div>' +
+      '<button class="iconbtn" id="acclose" aria-label="Fermer">' + icon('close') + '</button></div>' +
+    '<div class="fld" style="padding:0 0 8px">' +
+      '<input class="inp" id="acq" placeholder="🔍 pseudo…" autocomplete="off"/></div>' +
+    '<div id="acres"></div>' +
+    '<div class="tiny" style="padding:12px 0 4px;opacity:.6">VOS CONTACTS</div>' +
+    '<div id="acknown">' +
+      '<div class="tiny" style="padding:8px 0">Chargement…</div></div>' +
+  '</div></div>';
 }
 
 /* Filtres categories en chips horizontales — style WhatsApp/Telegram. */
@@ -176,20 +231,21 @@ function avatarOf(c, size) {
 
 function threadRow(c) {
   const lastTxt = c.last
-    ? (c.last.length > 40 ? c.last.slice(0, 40) + '…' : c.last)
+    ? (c.last.length > 42 ? c.last.slice(0, 42) + '…' : c.last)
     : '…';
   const prive = (c.categorie || 'prive') === 'prive';
-  return '<button class="thread" data-thread="' + esc(c.peer) + '" title="' + esc(c.peer) + '">' +
-    avatarOf(c) +
-    '<span class="in"><span class="nm">' + esc(c.pseudo) +
-      (prive ? ' <span style="color:var(--dim);display:inline-flex;vertical-align:-2px;font-size:12px">' + icon('lock', 'icem') + '</span>' :
-        ' <span style="font-size:10px;opacity:.6">' + catEmoji(c.categorie) + '</span>') +
-      ' <span class="verif">' + icon('check') + '</span>' +
-      (c.online ? ' <span style="color:#7ee2a1;font-size:10px">●</span>' : '') +
-      (c.blocked ? ' <span class="tiny" style="color:#f87171">bloqué</span>' : '') +
+  return '<button class="tg-row" data-thread="' + esc(c.peer) + '" title="' + esc(c.peer) + '">' +
+    '<span class="tg-ava">' + avatarOf(c, 54) + (c.online ? '<i class="tg-dot"></i>' : '') + '</span>' +
+    '<span class="tg-main"><span class="tg-top"><b>' + esc(c.pseudo) +
+      ' <span class="verif">' + icon('check') + '</span></b>' +
       '<time>' + esc(timeAgo(c.ts)) + '</time></span>' +
-      '<span class="ms">' + esc(lastTxt) + '</span></span>' +
-    (c.unread ? '<span class="un">' + c.unread + '</span>' : '') +
+      '<span class="tg-prev">' +
+        (prive ? '<span style="color:var(--dim);display:inline-flex">' + icon('lock', 'icem') + '</span>' :
+          '<span style="font-size:11px;opacity:.65">' + catEmoji(c.categorie) + '</span>') +
+        (c.muted ? '<span style="display:inline-flex;color:var(--dim)">' + icon('mute', 'icem') + '</span>' : '') +
+        '<span class="tg-prev-txt">' + esc(lastTxt) + '</span>' +
+      '</span></span>' +
+    (c.unread ? '<span class="tg-un">' + c.unread + '</span>' : '') +
   '</button>';
 }
 
@@ -282,7 +338,56 @@ function notifsHtml() {
 
 /* ---------- vue contacts + annuaire ---------- */
 
+function contactRow(c) {
+  return '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
+    avatarOf(c, 38) +
+    '<button class="thread" data-thread="' + esc(c.peer) + '" style="flex:1;min-width:0;border:0">' +
+      '<span class="in"><span class="nm">' + esc(c.pseudo) + '</span>' +
+      '<span class="ms">' + esc(catEmoji(c.categorie) + ' ' + catLabel(c.categorie)) + '</span></span>' +
+    '</button>' +
+    '<button class="iconbtn" data-catpick="' + esc(c.peer) + '" aria-label="Catégorie" title="Catégorie">' +
+      '<span style="font-size:14px">' + catEmoji(c.categorie) + '</span></button>' +
+  '</div>';
+}
+
 function contactsHtml() {
+  // Contacts de discussion groupes par categorie (prive, famille,
+  // eglise, amis, clients...) — comme demande.
+  const groups = new Map();
+  for (const c of contactsCache) {
+    const k = c.categorie || 'prive';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(c);
+  }
+  const order = CATEGORIES.map((c) => c.id);
+  const keys = [...groups.keys()].sort((a, b) => {
+    const ia = order.indexOf(a), ib = order.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  const myContacts = keys.map((k) => {
+    const cat = CATEGORIES.find((c) => c.id === k);
+    return sectionHeader(cat ? cat.emoji : '📁', cat ? cat.label : k, groups.get(k).length) +
+      sortContacts(groups.get(k)).map(contactRow).join('');
+  }).join('');
+
+  // Connaissances : amis/abonnes reels pas encore dans les discussions.
+  const knownPeers = new Set(contactsCache.map((c) => c.peer));
+  const known = knownCache.filter((k) => !knownPeers.has(k.peer));
+  const knownHtml = known.length
+    ? '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">CONNAISSANCES (' + known.length + ')</div>' +
+      known.map((k) =>
+        '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
+          avatarOf(k, 38) +
+          '<button class="thread" data-thread="' + esc(k.peer) + '" style="flex:1;min-width:0;border:0">' +
+            '<span class="in"><span class="nm">' + esc(k.pseudo) + '</span>' +
+            '<span class="ms">' + (k.can_chat ? 'Prêt à discuter' : 'Invitation requise') + '</span></span>' +
+          '</button>' +
+          (k.can_chat
+            ? '<button class="btn" data-msgto="' + esc(k.peer) + '" style="padding:6px 12px;font-size:11px">💬</button>'
+            : '<button class="btn ghost" data-msgto="' + esc(k.peer) + '" style="padding:6px 12px;font-size:11px">Inviter</button>') +
+        '</div>').join('')
+    : '';
+
   return '<div style="padding:0 0 8px">' +
     '<button id="newchatbtn" style="' +
       'display:flex;align-items:center;gap:12px;width:calc(100% - 28px);margin:4px 14px 10px;padding:12px;' +
@@ -294,23 +399,16 @@ function contactsHtml() {
       '<span class="tiny">Ajouter un contact et discuter</span></span>' +
       '<span style="color:#0a84ff">›</span></button>' +
     '<div class="fld" style="padding:0 14px 10px">' +
-      '<input class="inp" id="dirq" placeholder="🔍 Rechercher un membre (pseudo ou UQ)…" autocomplete="off"/>' +
+      '<input class="inp" id="dirq" placeholder="🔍 Rechercher un membre (pseudo)…" autocomplete="off"/>' +
     '</div>' +
     '<div id="dirres"></div>' +
-    '<div class="tiny" style="padding:12px 16px 4px;opacity:.6">MES CONTACTS</div>' +
-    '<div id="mycontacts">' +
-      sortContacts(contactsCache).map((c) =>
-        '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
-          avatarOf(c, 38) +
-          '<button class="thread" data-thread="' + esc(c.peer) + '" style="flex:1;min-width:0;border:0">' +
-            '<span class="in"><span class="nm">' + esc(c.pseudo) + '</span>' +
-            '<span class="ms">' + esc(c.peer) + ' · ' + esc(catEmoji(c.categorie) + ' ' + catLabel(c.categorie)) + '</span></span>' +
-          '</button>' +
-          '<button class="iconbtn" data-catpick="' + esc(c.peer) + '" aria-label="Catégorie" title="Catégorie">' +
-            '<span style="font-size:14px">' + catEmoji(c.categorie) + '</span></button>' +
-        '</div>').join('') +
-    '</div>' +
-    (!contactsCache.length ? '<div class="empty">Aucun contact pour le moment.<br/>Cherche un membre ci-dessus pour commencer.</div>' : '') +
+    knownHtml +
+    (myContacts
+      ? '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">MES DISCUSSIONS</div>' + myContacts
+      : '') +
+    (!contactsCache.length && !known.length
+      ? '<div class="empty">Aucun contact pour le moment.<br/>Cherche un membre ci-dessus pour commencer.</div>'
+      : '') +
   '</div>';
 }
 
@@ -331,10 +429,9 @@ function bindDirectory(root) {
         const ms = (d && d.membres) || [];
         paint(ms.length ? ms.map((m) =>
           '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
-            avatarOf({ pseudo: m.pseudo || m.uq, photo: m.photo }, 38) +
+            avatarOf({ pseudo: m.display || m.pseudo, photo: m.photo }, 38) +
             '<div style="flex:1;min-width:0">' +
               '<b style="font-size:12.5px;color:#fff;display:block">' + esc(m.display || m.pseudo) + '</b>' +
-              '<span class="tiny" style="display:block">' + esc(m.uq || '') + '</span>' +
               '<span class="tiny">' + esc([m.emploi, m.ville].filter(Boolean).join(' · ')) + '</span>' +
             '</div>' +
             (m.kyc ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
@@ -364,6 +461,7 @@ async function loadThread(peer) {
       image: m.image || null,
       audio: m.audio || null,
       sticker: !!m.sticker,
+      delivered: !!m.delivered,
       time: fmtTime(m.timestamp),
       ts: Number(m.timestamp) || 0,
     }));
@@ -379,8 +477,12 @@ function msgHtml(m) {
   if (m.audio) inner += '<audio controls preload="none" class="msgaudio" src="' + esc(m.audio) + '"></audio>';
   if (m.txt) inner += '<span>' + esc(m.txt) + '</span>';
   if (!m.txt && !m.image && !m.audio) inner += '<span>…</span>';
-  return '<div class="msg ' + (m.me ? 'me' : '') + (m.sticker ? ' emoji' : '') + '">' +
-    inner + '<time>' + esc(m.time) + '</time></div>';
+  // Accuses Telegram : ✓ envoye, ✓✓ bleu = lu par le destinataire.
+  const checks = m.me
+    ? '<span class="tg-checks" title="' + (m.delivered ? 'Lu' : 'Envoyé') + '">' +
+      (m.delivered ? '✓✓' : '✓') + '</span>' : '';
+  return '<div class="tg-msg ' + (m.me ? 'out' : 'in') + (m.sticker ? ' sticker' : '') + '">' +
+    inner + '<span class="tg-meta"><time>' + esc(m.time) + '</time>' + checks + '</span></div>';
 }
 
 function conversation(peer) {
@@ -388,15 +490,16 @@ function conversation(peer) {
   const name = t ? (t.pseudo || peer) : peer;
   const cat = (t && t.categorie) || 'prive';
   return '<div class="screen" style="padding-bottom:0;display:flex;flex-direction:column;overflow:hidden">' +
-    '<div class="shead" style="gap:8px;position:relative">' +
+    '<div class="shead tg-shead" style="gap:8px;position:relative">' +
       '<button class="iconbtn" data-back aria-label="Retour">' + icon('back') + '</button>' +
-      avatarOf({ pseudo: name, photo: t && t.photo }, 36) +
-      '<div style="flex:1;min-width:0"><b style="font-size:14px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
-        '<span class="tiny" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' +
-        esc(peer) + (t && t.online ? ' · <span style="color:#7ee2a1">en ligne</span>' : '') + '</span></div>' +
-      '<button class="iconbtn" data-chatmenu aria-label="Options" title="Options">' + icon('more') + '</button>' +
-      '<button class="iconbtn" data-catpick aria-label="Catégorie" title="' + esc(catLabel(cat)) + '">' +
-        '<span style="font-size:15px">' + catEmoji(cat) + '</span></button>' +
+      '<span class="tg-ava" style="flex:0 0 40px">' + avatarOf({ pseudo: name, photo: t && t.photo }, 40) +
+        (t && t.online ? '<i class="tg-dot" style="width:11px;height:11px"></i>' : '') + '</span>' +
+      '<div style="flex:1;min-width:0"><b style="font-size:14.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
+        '<span class="tiny" style="display:block;color:' + (t && t.online ? '#4ade80' : 'var(--dim)') + '">' +
+        (t && t.online ? 'en ligne' : esc(peer)) + '</span></div>' +
+      '<button class="iconbtn tg-ic" data-tgcall aria-label="Appel" title="Appel">' + icon('phone') + '</button>' +
+      '<button class="iconbtn tg-ic" data-tgvideo aria-label="Vidéo" title="Vidéo">' + icon('videocall') + '</button>' +
+      '<button class="iconbtn tg-ic" data-chatmenu aria-label="Options" title="Options">' + icon('more') + '</button>' +
     '</div>' +
     '<div class="msgs" id="msgs"></div>' +
     '<div id="invitebar" style="display:none;padding:12px 14px;background:rgba(20,20,28,.96);border-top:1px solid var(--line2)"></div>' +
@@ -513,14 +616,79 @@ export function mount(root, ctx) {
       if (currentView === 'contacts') bindDirectory(root);
     };
     loadContacts(true).then(paintList);
+    loadKnown().then(() => { if (currentView === 'contacts') paintList(); });
     if (currentView === 'notifs') loadNotifs(true).then(paintList);
+    /* Popup « + » : ajout d'un contact — pseudos uniquement. */
+    const acSheet = qs('#addcontact', root);
+    const acQ = qs('#acq', root);
+    const acRes = qs('#acres', root);
+    const acKnown = qs('#acknown', root);
+    let acTimer = null;
+
+    const acRow = (m) =>
+      '<div style="display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--line2)">' +
+        avatarOf({ pseudo: m.pseudo || m.display, photo: m.photo }, 38) +
+        '<button class="thread" data-acpeer="' + esc(m.peer || m.uq) + '" style="flex:1;min-width:0;border:0">' +
+          '<span class="in"><span class="nm">' + esc(m.display || m.pseudo) + '</span>' +
+          '<span class="ms">' + (m.can_chat === false ? 'Invitation requise' : 'Discussion possible') + '</span></span>' +
+        '</button></div>';
+
+    const paintKnown = () => {
+      if (!acKnown) return;
+      acKnown.innerHTML = knownCache.length
+        ? knownCache.slice(0, 30).map(acRow).join('')
+        : '<div class="tiny" style="padding:8px 0">Aucun contact — utilise la recherche.</div>';
+    };
+
+    const openAddContact = () => {
+      if (!acSheet) return;
+      acSheet.style.display = 'flex';
+      acKnown && (acKnown.innerHTML = '<div class="tiny" style="padding:8px 0">Chargement…</div>');
+      loadKnown(true).then(paintKnown);
+      setTimeout(() => acQ && acQ.focus(), 60);
+    };
+    const closeAddContact = () => { if (acSheet) acSheet.style.display = 'none'; };
+
+    qs('#acclose', root)?.addEventListener('click', closeAddContact);
+    acSheet?.addEventListener('click', (e) => { if (e.target === acSheet) closeAddContact(); });
+    acQ?.addEventListener('input', () => {
+      clearTimeout(acTimer);
+      const q = acQ.value.trim();
+      if (q.length < 2) {
+        if (acRes) acRes.innerHTML = '';
+        paintKnown();
+        return;
+      }
+      if (acRes) acRes.innerHTML = '<div class="tiny" style="padding:10px 4px">Recherche…</div>';
+      acTimer = setTimeout(async () => {
+        try {
+          const d = await chatV2Directory(q);
+          const ms = (d && d.membres) || [];
+          if (acRes) {
+            acRes.innerHTML = ms.length ? ms.map((m) => ({
+              peer: m.uq, pseudo: m.display || m.pseudo, display: m.display || m.pseudo,
+              photo: m.photo, can_chat: true,
+            })).map(acRow).join('')
+              : '<div class="empty">Aucun membre trouvé.</div>';
+          }
+        } catch {
+          if (acRes) acRes.innerHTML = '<div class="tiny" style="padding:10px 4px;color:#f87171">Recherche impossible.</div>';
+        }
+      }, 350);
+    });
+    on(root, '[data-acpeer]', 'click', (el) => {
+      closeAddContact();
+      const peer = el.dataset.acpeer;
+      if (peer) go('/chat/' + encodeURIComponent(peer));
+    });
+
     on(root, '[data-chip]', 'click', (el) => {
       currentView = el.dataset.chip;
       paintList();
     });
     on(root, '[data-chatview]', 'click', () => { currentView = 'tous'; paintList(); });
     on(root, '[data-contacts]', 'click', () => { currentView = 'contacts'; go('/chat'); });
-    on(root, '[data-newchat]', 'click', () => { currentView = 'contacts'; go('/chat'); });
+    on(root, '[data-newchat]', 'click', openAddContact);
     on(root, '[data-notifs]', 'click', () => { currentView = 'notifs'; go('/chat'); });
     on(root, '[data-inv-accept]', 'click', async (el) => {
       try {
@@ -538,10 +706,7 @@ export function mount(root, ctx) {
         window.__uqRender?.();
       } catch (e) { toast(e && e.message ? e.message : 'Action impossible'); }
     });
-    on(root, '#newchatbtn', 'click', () => {
-      const inp = qs('#dirq', root);
-      if (inp) { inp.focus(); inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-    });
+    on(root, '#newchatbtn', 'click', openAddContact);
     on(root, '[data-catpick]', 'click', async (el) => {
       const peer = el.dataset.catpick;
       if (!peer) return;
@@ -637,6 +802,9 @@ export function mount(root, ctx) {
       });
     }
   })();
+
+  qs('[data-tgcall]', root)?.addEventListener('click', () => toast('Appels vocaux — bientôt disponible'));
+  qs('[data-tgvideo]', root)?.addEventListener('click', () => toast('Appels vidéo — bientôt disponible'));
 
   /* Menu ⋮ : fiche contact + actions */
   const menu = qs('#chatmenu', root);
