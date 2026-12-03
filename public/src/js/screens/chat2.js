@@ -1,10 +1,10 @@
-import { state, save, profileSave } from '../core/store.js';
+import { state, save, profileSave, profileGet } from '../core/store.js';
 import {
   chatV2Contacts, chatV2Directory, chatV2Send, chatV2Thread, chatV2SetKey,
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite,
   chatV2InviteRespond, chatV2Notifs, chatV2Known,
   pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
-  followAdd, followRemove,
+  followAdd, followRemove, networkList, networkAccept, networkReject,
 } from '../core/api.js';
 import { icon, esc, on, qs, qsa } from '../core/dom.js';
 import { go, back } from '../core/router.js';
@@ -603,22 +603,62 @@ function bindNewContact(root) {
     can_chat: true, en_ligne: m.en_ligne, kyc: m.kyc,
   });
 
+  let netReqs = null; // {recues, envoyees} — demandes d'amitie
+  const loadNetReqs = async () => {
+    try { netReqs = await networkList(); } catch { netReqs = netReqs || { recues: [], envoyees: [] }; }
+    return netReqs;
+  };
+
   const paintHome = () => {
     const knownPeers = new Set(contactsCache.map((c) => c.peer));
     const known = knownCache.filter((k) => !knownPeers.has(k.peer));
     let html = '';
+    /* Demandes d'amitie : recues en attente (accepter/refuser, PIN),
+     * envoyees en attente d'acceptation. */
+    const recues = (netReqs && netReqs.recues) || [];
+    const envoyees = (netReqs && netReqs.envoyees) || [];
+    if (recues.length) {
+      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">DEMANDES D’AMITIÉ (' + recues.length + ')</div>';
+      html += recues.map((r) => {
+        const p = profileGet(r.de) || {};
+        return '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2)">' +
+          avatarOf({ pseudo: p.pseudo || p.name || r.de, photo: p.photo }, 42) +
+          '<button class="thread" data-ncprofile="' + esc(r.de) + '" style="flex:1;min-width:0;border:0">' +
+            '<span class="in"><span class="nm" style="display:flex;align-items:center;gap:6px">' +
+              esc(p.pseudo || p.name || r.de) + friendTag(r.de) + '</span>' +
+            '<span class="ms">' + esc(timeAgo((r.created_at || 0) * 1000)) + '</span></span>' +
+          '</button>' +
+          '<button class="btn" data-netaccept="' + esc(r.de) + '" style="padding:6px 12px;font-size:11px">Accepter</button>' +
+          '<button class="btn ghost" data-netreject="' + esc(r.de) + '" style="padding:6px 12px;font-size:11px">Refuser</button>' +
+        '</div>';
+      }).join('');
+    }
+    if (envoyees.length) {
+      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">EN ATTENTE (' + envoyees.length + ')</div>';
+      html += envoyees.map((r) => {
+        const p = profileGet(r.vers) || {};
+        return '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2);opacity:.75">' +
+          avatarOf({ pseudo: p.pseudo || p.name || r.vers, photo: p.photo }, 38) +
+          '<button class="thread" data-ncprofile="' + esc(r.vers) + '" style="flex:1;min-width:0;border:0">' +
+            '<span class="in"><span class="nm">' + esc(p.pseudo || p.name || r.vers) + '</span>' +
+            '<span class="ms">Demande envoyée · ' + esc(timeAgo((r.created_at || 0) * 1000)) + '</span></span>' +
+          '</button>' +
+          '<span class="tiny" style="color:var(--dim)">⏳</span>' +
+        '</div>';
+      }).join('');
+    }
     if (contactsCache.length) {
       html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">VOS CONTACTS (' + contactsCache.length + ')</div>' +
         sortContacts(contactsCache).slice(0, 50).map(rowContact).join('');
     }
     if (known.length) {
-      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">VOTRE RÉSEAU (' + known.length + ')</div>' +
+      html += '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">AMIS (' + known.length + ')</div>' +
         known.slice(0, 40).map(rowKnown).join('');
     }
     box.innerHTML = html || '<div class="empty">Aucun contact — cherche un membre ci-dessus.</div>';
   };
 
-  Promise.all([loadContacts(), loadKnown()]).then(paintHome);
+  Promise.all([loadContacts(), loadKnown(), loadNetReqs()]).then(paintHome);
 
   inp.addEventListener('input', () => {
     clearTimeout(timer);
@@ -666,6 +706,39 @@ function bindNewContact(root) {
     } catch (err) {
       el.style.opacity = '';
       toast(err && err.message ? err.message : 'Ajout impossible');
+    }
+  });
+
+  /* Demandes d'amitie : reponse = PIN du compte (le backend exige la
+   * preuve pour liberer le 1 USD gele). */
+  const askPin = () => {
+    const p = window.prompt('Entrez votre code PIN pour confirmer');
+    return p ? p.trim() : null;
+  };
+  on(root, '[data-netaccept]', 'click', async (el) => {
+    const pin = askPin();
+    if (!pin) return;
+    el.disabled = true;
+    try {
+      await networkAccept({ demandeur: el.dataset.netaccept, pin });
+      toast('Amitié acceptée');
+      loadNetReqs().then(paintHome); loadKnown(true);
+    } catch (err) {
+      el.disabled = false;
+      toast(err && err.message ? err.message : 'Acceptation impossible');
+    }
+  });
+  on(root, '[data-netreject]', 'click', async (el) => {
+    const pin = askPin();
+    if (!pin) return;
+    el.disabled = true;
+    try {
+      await networkReject({ demandeur: el.dataset.netreject, pin });
+      toast('Demande refusée');
+      loadNetReqs().then(paintHome);
+    } catch (err) {
+      el.disabled = false;
+      toast(err && err.message ? err.message : 'Refus impossible');
     }
   });
 }

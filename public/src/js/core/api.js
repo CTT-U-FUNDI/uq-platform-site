@@ -324,6 +324,11 @@ export const followAdd = (uq) => post('/api/follow/' + encodeURIComponent(uq), {
 export const followRemove = (uq) => del('/api/follow/' + encodeURIComponent(uq));
 export const followList = (uq, kind) =>
   get('/api/follow/' + encodeURIComponent(uq) + '/' + (kind === 'following' ? 'following' : 'followers'));
+
+/* Demandes d'amitie (reseau a 1 USD, PIN requis pour repondre). */
+export const networkList = () => get('/api/network/list');
+export const networkAccept = (payload) => post('/api/network/accept', payload);
+export const networkReject = (payload) => post('/api/network/reject', payload);
 export const profileNote = (uq, note) =>
   post('/api/profile/' + encodeURIComponent(uq) + '/note', { note });
 export const profileUpdate = (payload) => post('/api/account/profile/update', payload);
