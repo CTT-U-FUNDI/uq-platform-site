@@ -31,16 +31,21 @@ const CATEGORIES = [
 
 let currentView = 'tous'; // 'tous' | id categorie | 'contacts' | 'notifs'
 
-/* Verrouillage du chat : biometrie (WebAuthn) si l'appareil en a une,
- * sinon le code PIN du compte. sessionStorage = debloque jusqu'a
- * fermeture de l'onglet/app. */
-const LOCK_KEY = 'uq.chat.locked.v1';
-let unlocked = false;
-try { unlocked = sessionStorage.getItem(LOCK_KEY) === '1'; } catch {}
-function setUnlocked(v) {
-  unlocked = v;
-  try { sessionStorage.setItem(LOCK_KEY, v ? '1' : '0'); } catch {}
+/* Verrou par conversation : seules les discussions de la categorie
+ * « prive » sont masquees et verrouillees. Une recherche par nom les
+ * fait apparaitre ; l'ouverture demande biometrie ou code PIN.
+ * sessionStorage garde les conversations deja debloquees. */
+const PEERS_KEY = 'uq.chat.peers.v1';
+const unlockedPeers = new Set();
+try {
+  (JSON.parse(sessionStorage.getItem(PEERS_KEY) || '[]') || []).forEach((p) => unlockedPeers.add(p));
+} catch {}
+function unlockPeer(peer) {
+  unlockedPeers.add(peer);
+  try { sessionStorage.setItem(PEERS_KEY, JSON.stringify([...unlockedPeers])); } catch {}
 }
+const peerPrivate = (t) => !!t && (t.categorie || 'prive') === 'prive';
+let chatQuery = '';
 
 /* base64url <-> ArrayBuffer pour WebAuthn. */
 function b64urlToBuf(s) {
@@ -161,31 +166,55 @@ function sortContacts(list) {
 /* ---------- rendu liste ---------- */
 
 export function render(ctx) {
-  if (!unlocked) return lockScreen();
   return ctx.params.get('id') ? conversation(decodeURIComponent(ctx.params.get('id'))) : list();
 }
 
-/* ---------- ecran de verrouillage : biometrie ou code ---------- */
+/* ---------- verrou d'une conversation « prive » ----------
+ * Overlay par-dessus l'ecran : avatar + pseudo + pavé PIN, ou
+ * biometrie WebAuthn si l'appareil en a une. */
 
-function lockScreen() {
+function peerLockHtml(peer) {
+  const t = contactsCache.find((x) => x.peer === peer) || {};
   const bio = !!(window.PublicKeyCredential &&
     typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function');
-  return '<div class="screen" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px">' +
-    '<span class="tg-logo" style="width:64px;height:64px;border-radius:18px;font-size:24px">UQ</span>' +
-    '<div style="text-align:center"><b style="font-size:17px;color:#fff;display:block">Chat verrouillé</b>' +
-    '<span class="tiny">' + (bio ? 'Déverrouillez avec votre biométrie ou votre code' : 'Entrez votre code pour ouvrir le chat') + '</span></div>' +
-    (bio ? '<button class="tg-fab" id="lockbio" aria-label="Déverrouiller par biométrie" style="position:static;width:64px;height:64px" title="Biométrie">' + icon('user') + '</button>' : '') +
+  return '<div id="peerlock" style="position:fixed;inset:0;z-index:800;background:rgba(8,8,14,.92);' +
+    'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px">' +
+    '<span style="position:relative;display:inline-block">' +
+      '<span style="display:block;border-radius:50%;padding:3px;background:linear-gradient(135deg,#7c3aed,#0ea5e9)">' +
+        avatarOf({ pseudo: t.pseudo || peer, photo: t.photo }, 72) + '</span>' +
+      '<i style="position:absolute;right:2px;bottom:2px;width:16px;height:16px;border-radius:50%;background:#f59e0b;display:grid;place-items:center;color:#000;font-size:10px;font-style:normal">' + icon('lock', '') + '</i>' +
+    '</span>' +
+    '<div style="text-align:center"><b style="font-size:17px;color:#fff;display:block">' + esc(t.pseudo || peer) + '</b>' +
+    '<span class="tiny">Conversation privée — déverrouillez pour lire</span></div>' +
+    (bio ? '<button class="tg-fab" id="lockbio" aria-label="Déverrouiller par biométrie" style="position:static;width:60px;height:60px" title="Biométrie">' + icon('user') + '</button>' : '') +
     '<div id="lockerr" class="tiny" style="color:#f87171;min-height:16px"></div>' +
     '<div id="lockdots" style="display:flex;gap:14px;justify-content:center"></div>' +
-    '<div style="display:grid;grid-template-columns:repeat(3,64px);gap:12px;justify-content:center">' +
+    '<div style="display:grid;grid-template-columns:repeat(3,60px);gap:12px;justify-content:center">' +
       ['1','2','3','4','5','6','7','8','9','','0','⌫'].map((k) =>
         k === '' ? '<span></span>'
         : '<button class="lockkey" data-key="' + k + '" style="' +
-          'width:64px;height:64px;border-radius:50%;border:1px solid rgba(255,255,255,.14);' +
-          'background:rgba(255,255,255,.06);color:#fff;font-size:20px;cursor:pointer">' + k + '</button>').join('') +
+          'width:60px;height:60px;border-radius:50%;border:1px solid rgba(255,255,255,.14);' +
+          'background:rgba(255,255,255,.06);color:#fff;font-size:19px;cursor:pointer">' + k + '</button>').join('') +
     '</div>' +
     '<button class="btn ghost" id="lockcancel" style="font-size:12px">Retour</button>' +
   '</div>';
+}
+
+function showPeerLock(root, peer, onCancel) {
+  const old = qs('#peerlock', root) || document.getElementById('peerlock');
+  if (old) old.remove();
+  const wrap = document.createElement('div');
+  wrap.innerHTML = peerLockHtml(peer);
+  const ov = wrap.firstElementChild;
+  document.body.appendChild(ov);
+  bindPeerLock(ov, peer, () => {
+    ov.remove();
+    unlockPeer(peer);
+    window.__uqRender?.();
+  }, () => {
+    ov.remove();
+    if (onCancel) onCancel(); else back();
+  });
 }
 
 function paintDots(root, n) {
@@ -195,7 +224,7 @@ function paintDots(root, n) {
     'background:' + (i < n ? '#a855f7' : 'rgba(255,255,255,.18)') + '"></span>').join('');
 }
 
-async function tryUnlockBio(root) {
+async function tryUnlockBio(root, onOk) {
   const uq = myUq();
   const err = qs('#lockerr', root);
   if (!uq) return;
@@ -226,8 +255,7 @@ async function tryUnlockBio(root) {
     });
     if (d && (d.status === 'success' || d.valide || d.ok)) {
       if (d.token) setToken(d.token);
-      setUnlocked(true);
-      window.__uqRender?.();
+      onOk();
     } else if (err) {
       err.textContent = (d && d.message) || 'Déverrouillage refusé';
     }
@@ -241,11 +269,11 @@ async function tryUnlockBio(root) {
   }
 }
 
-function bindLock(root) {
+function bindPeerLock(root, peer, onOk, onCancel) {
   let pin = '';
   paintDots(root, 0);
-  qs('#lockbio', root)?.addEventListener('click', () => tryUnlockBio(root));
-  qs('#lockcancel', root)?.addEventListener('click', () => back());
+  qs('#lockbio', root)?.addEventListener('click', () => tryUnlockBio(root, onOk));
+  qs('#lockcancel', root)?.addEventListener('click', onCancel);
   on(root, '[data-key]', 'click', async (el) => {
     const k = el.dataset.key;
     const err = qs('#lockerr', root);
@@ -258,14 +286,8 @@ function bindLock(root) {
       // l'utilisateur continue jusqu'a 6.
       try {
         const d = await pinVerify(myUq(), pin);
-        if (d && d.valid) {
-          setUnlocked(true);
-          window.__uqRender?.();
-          return;
-        }
-        if (d && d.pin_configured === false) {
-          setUnlocked(true);
-          window.__uqRender?.();
+        if ((d && d.valid) || (d && d.pin_configured === false)) {
+          onOk();
           return;
         }
       } catch { /* reessai */ }
@@ -300,6 +322,10 @@ function list() {
         '<h1 style="flex:1">Notifications</h1><span style="width:40px"></span>';
   return '<div class="screen">' +
     '<div class="shead tg-shead">' + head + '</div>' +
+    (isChatView
+      ? '<div class="fld" style="padding:8px 14px 2px">' +
+        '<input class="inp" id="chatq" placeholder="Rechercher un contact…" value="' + esc(chatQuery) + '" autocomplete="off"/></div>'
+      : '') +
     '<div id="threads">' + body + '</div>' +
     '<div class="tiny" style="text-align:center;padding:14px">Messages chiffrés de bout en bout.</div>' +
     (isChatView
@@ -369,9 +395,24 @@ function sectionHeader(emoji, label, count) {
 }
 
 function threadsHtml(catId) {
-  const all = contactsCache;
+  const q = chatQuery.trim().toLowerCase();
+  /* Les conversations « prive » sont masquees : elles n'apparaissent
+   * que si la recherche correspond au pseudo du contact. */
+  const all = contactsCache.filter((c) => {
+    if (q) return (c.pseudo || '').toLowerCase().includes(q);
+    /* « prive » = coffre : visible seulement dans sa propre categorie,
+     * ailleurs les discussions privees restent masquees. */
+    if (catId === 'prive') return peerPrivate(c);
+    return !peerPrivate(c);
+  });
   if (!all.length) {
-    return '<div class="empty">Aucune discussion pour le moment.<br/>Appuie sur ＋ pour ajouter un contact.</div>';
+    return q
+      ? '<div class="empty">Aucun contact trouvé pour « ' + esc(chatQuery.trim()) + ' ».</div>'
+      : '<div class="empty">Aucune discussion pour le moment.<br/>Les échanges privés sont masqués — cherche le pseudo d’un contact pour les retrouver.</div>';
+  }
+  // Recherche active : liste plate, tous categories confondues.
+  if (q) {
+    return sortContacts(all).map(threadRow).join('');
   }
   // Vue « Tous » : sections par categorie, triees par non-lus puis recent.
   if (catId === 'tous') {
@@ -772,7 +813,6 @@ function recorderToDataUrl(stream, ms) {
 /* ---------- montage ---------- */
 
 export function mount(root, ctx) {
-  if (!unlocked) { bindLock(root); return; }
   const id = ctx.params.get('id');
   qs('[data-back]', root)?.addEventListener('click', () => back());
 
@@ -788,6 +828,12 @@ export function mount(root, ctx) {
     loadContacts(true).then(paintList);
     loadKnown().then(() => { if (currentView === 'contacts') paintList(); });
     if (currentView === 'notifs') loadNotifs(true).then(paintList);
+    /* Recherche : les conversations « prive » n'apparaissent que si le
+     * pseudo correspond — le reste de la liste reste filtre par categorie. */
+    qs('#chatq', root)?.addEventListener('input', (e) => {
+      chatQuery = e.target.value || '';
+      paintList();
+    });
     /* Popup « + » : ajout d'un contact — pseudos uniquement. */
     const acSheet = qs('#addcontact', root);
     const acQ = qs('#acq', root);
@@ -878,9 +924,15 @@ export function mount(root, ctx) {
     });
     on(root, '#newchatbtn', 'click', openAddContact);
     on(root, '[data-thread]', 'click', (el) => {
-      const t = contactsCache.find((x) => x.peer === el.dataset.thread);
+      const peerId = el.dataset.thread;
+      const t = contactsCache.find((x) => x.peer === peerId);
+      /* Conversation « prive » : le code est demande avant d'ouvrir. */
+      if (peerPrivate(t) && !unlockedPeers.has(peerId)) {
+        showPeerLock(root, peerId);
+        return;
+      }
       if (t && t.unread) { t.unread = 0; save(); }
-      go('/chat/' + encodeURIComponent(el.dataset.thread));
+      go('/chat/' + encodeURIComponent(peerId));
     });
     on(root, '[data-msgto]', 'click', (el) => {
       go('/chat/' + encodeURIComponent(el.dataset.msgto));
@@ -900,10 +952,18 @@ export function mount(root, ctx) {
     }
   };
 
-  loadContacts();
-  loadThread(peer).then(() => {
-    paint();
-    chatV2Read({ user_id: me, peer_id: peer }).catch(() => {});
+  /* Conversation « prive » verrouillee : on affiche le film mais on
+   * n'ouvre le fil qu'apres verification du code (ou biometrie). */
+  loadContacts().then(() => {
+    const t = contactsCache.find((x) => x.peer === peer);
+    if (peerPrivate(t) && !unlockedPeers.has(peer)) {
+      showPeerLock(root, peer, () => back('/chat'));
+      return;
+    }
+    loadThread(peer).then(() => {
+      paint();
+      chatV2Read({ user_id: me, peer_id: peer }).catch(() => {});
+    });
   });
 
   /* Appui long sur une bulle → menu deroulant (mobile) ;
