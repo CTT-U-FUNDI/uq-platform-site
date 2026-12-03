@@ -4,6 +4,7 @@ import {
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite,
   chatV2InviteRespond, chatV2Notifs, chatV2Known,
   pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
+  followAdd, followRemove,
 } from '../core/api.js';
 import { icon, esc, on, qs, qsa } from '../core/dom.js';
 import { go, back } from '../core/router.js';
@@ -246,6 +247,26 @@ async function decPayload(peer, content) {
 /* Pubkeys ECDH des pairs, apprises via contacts/annuaire/connaissances. */
 const peerKeys = new Map();
 
+/* Amis = membres du reseau (followers). friendSet = uq des contacts
+ * confirmes ; extraFriends = ajouts faits dans cette session. */
+const friendSet = new Set();
+const extraFriends = new Set();
+function isFriend(peer) {
+  return friendSet.has(peer) || extraFriends.has(peer);
+}
+/* Badge « ami » ou bouton « + reseau » place a la fin du nom. */
+function friendTag(peer, cls) {
+  if (isFriend(peer)) {
+    return '<span class="' + (cls || 'icem') + '" title="Ami — dans votre réseau" ' +
+      'style="display:inline-flex;color:#4ade80;flex:0 0 auto">' + icon('users', 'icem') + '</span>';
+  }
+  return '<span data-addnet="' + esc(peer) + '" role="button" title="Ajouter au réseau" ' +
+    'aria-label="Ajouter au réseau" style="display:inline-flex;align-items:center;justify-content:center;' +
+    'width:20px;height:20px;border-radius:50%;background:rgba(74,222,128,.14);' +
+    'border:1px solid rgba(74,222,128,.4);color:#4ade80;cursor:pointer;flex:0 0 auto">' +
+    icon('plus', 'ic14') + '</span>';
+}
+
 /* ---------- contacts / conversations ---------- */
 
 function contactsLocal(uq) {
@@ -321,6 +342,7 @@ async function loadKnown(force) {
       knownCache = ((d && d.membres) || []).map((m) => {
         if (m.chat_key) peerKeys.set(m.uq, m.chat_key);
         profileSave(m.uq, { pseudo: m.pseudo, photo: m.photo, chat_key: m.chat_key });
+        if (m.uq) friendSet.add(m.uq);
         return {
         peer: m.uq || '',
         pseudo: m.display || m.pseudo || m.uq || 'membre',
@@ -579,7 +601,7 @@ function threadRow(c) {
   const prive = (c.categorie || 'prive') === 'prive';
   return '<button class="tg-row" data-thread="' + esc(c.peer) + '" title="' + esc(c.peer) + '">' +
     '<span class="tg-ava">' + avatarOf(c, 54) + (c.online ? '<i class="tg-dot"></i>' : '') + '</span>' +
-    '<span class="tg-main"><span class="tg-top"><b>' + esc(c.pseudo) +
+    '<span class="tg-main"><span class="tg-top"><b>' + esc(c.pseudo) + friendTag(c.peer) +
       ' <span class="verif">' + icon('check') + '</span></b>' +
       '<time>' + esc(timeAgo(c.ts)) + '</time></span>' +
       '<span class="tg-prev">' +
@@ -731,6 +753,21 @@ function contactsHtml() {
         '</div>').join('')
     : '';
 
+  /* Contacts : appui sur le nom → profil public ; badge ami ou
+   * bouton « + reseau » a la fin du nom ; bulle → discussion. */
+  const contactRows = sortContacts(contactsCache).slice(0, 80).map((c) =>
+    '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
+      avatarOf(c, 40) +
+      '<button class="thread" data-profile="' + esc(c.peer) + '" style="flex:1;min-width:0;border:0">' +
+        '<span class="in"><span class="nm" style="display:flex;align-items:center;gap:6px">' +
+          esc(c.pseudo) + friendTag(c.peer) + '</span>' +
+        '<span class="ms">' + esc(catLabel(c.categorie || 'prive')) + '</span></span>' +
+      '</button>' +
+      '<button class="btn" data-msgto="' + esc(c.peer) + '" title="Discuter" ' +
+        'style="padding:6px 12px;font-size:11px;display:inline-flex;align-items:center;gap:5px">' +
+        icon('chat', 'ic18') + '</button>' +
+    '</div>').join('');
+
   return '<div style="padding:0 0 8px">' +
     '<button id="newchatbtn" style="' +
       'display:flex;align-items:center;gap:12px;width:calc(100% - 28px);margin:4px 14px 10px;padding:12px;' +
@@ -745,6 +782,9 @@ function contactsHtml() {
       '<input class="inp" id="dirq" placeholder="🔍 Rechercher un membre (pseudo)…" autocomplete="off"/>' +
     '</div>' +
     '<div id="dirres"></div>' +
+    (contactRows
+      ? '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">CONTACTS (' + contactsCache.length + ')</div>' + contactRows
+      : '') +
     '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">CATÉGORIES</div>' + catRows +
     knownHtml +
     (!contactsCache.length && !known.length
@@ -775,13 +815,16 @@ function bindDirectory(root) {
         paint(ms.length ? ms.map((m) =>
           '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
             avatarOf({ pseudo: m.display || m.pseudo, photo: m.photo }, 38) +
-            '<div style="flex:1;min-width:0">' +
-              '<b style="font-size:12.5px;color:#fff;display:block">' + esc(m.display || m.pseudo) + '</b>' +
-              '<span class="tiny">' + esc([m.emploi, m.ville].filter(Boolean).join(' · ')) + '</span>' +
-            '</div>' +
+            '<button class="thread" data-profile="' + esc(m.uq) + '" style="flex:1;min-width:0;border:0">' +
+              '<span class="in"><span class="nm" style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:#fff">' +
+                esc(m.display || m.pseudo) + friendTag(m.uq) + '</span>' +
+              '<span class="ms" style="font-size:11px">' + esc([m.emploi, m.ville].filter(Boolean).join(' · ')) + '</span></span>' +
+            '</button>' +
             (m.kyc ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
             (m.en_ligne ? '<span style="color:#7ee2a1;font-size:10px">●</span>' : '') +
-            '<button class="btn" data-msgto="' + esc(m.uq) + '" style="padding:6px 12px;font-size:11px;display:inline-flex;align-items:center;gap:5px">' + icon('chat', 'ic18') + '</button>' +
+            '<button class="btn" data-msgto="' + esc(m.uq) + '" title="Discuter" ' +
+              'style="padding:6px 12px;font-size:11px;display:inline-flex;align-items:center;gap:5px">' +
+              icon('chat', 'ic18') + '</button>' +
           '</div>').join('')
         : '<div class="empty">Aucun membre trouvé pour « ' + esc(q) + ' ».</div>');
       } catch {
@@ -1201,7 +1244,9 @@ export function mount(root, ctx) {
       } catch (e) { toast(e && e.message ? e.message : 'Action impossible'); }
     });
     on(root, '#newchatbtn', 'click', openAddContact);
-    on(root, '[data-thread]', 'click', (el) => {
+    on(root, '[data-thread]', 'click', (el, e) => {
+      /* Le « + reseau » vit dans la ligne : ne pas ouvrir le chat. */
+      if (e.target.closest('[data-addnet]')) return;
       const peerId = el.dataset.thread;
       const t = contactsCache.find((x) => x.peer === peerId);
       /* Conversation « prive » : le code est demande avant d'ouvrir. */
@@ -1214,6 +1259,30 @@ export function mount(root, ctx) {
     });
     on(root, '[data-msgto]', 'click', (el) => {
       go('/chat/' + encodeURIComponent(el.dataset.msgto));
+    });
+    /* Appui sur le contact → son profil public. */
+    on(root, '[data-profile]', 'click', (el, e) => {
+      if (e.target.closest('[data-addnet]')) return;
+      go('/u/' + encodeURIComponent(el.dataset.profile));
+    });
+    /* « + reseau » : ajout aux contacts — le badge « ami » prend le
+     * relais ; on empeche aussi l'ouverture de la conversation. */
+    on(root, '[data-addnet]', 'click', async (el, e) => {
+      e.stopPropagation();
+      const peerId = el.dataset.addnet;
+      if (!peerId || isFriend(peerId)) return;
+      el.style.opacity = '.5';
+      try {
+        await followAdd(peerId);
+        extraFriends.add(peerId);
+        friendSet.add(peerId);
+        profileSave(peerId, { friend: true });
+        toast('Ajouté à votre réseau');
+        window.__uqRender?.();
+      } catch (err) {
+        el.style.opacity = '';
+        toast(err && err.message ? err.message : 'Ajout impossible');
+      }
     });
     return;
   }
