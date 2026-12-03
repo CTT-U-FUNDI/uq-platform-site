@@ -566,7 +566,7 @@ async function loadThread(peer) {
   }
 }
 
-function msgHtml(m) {
+function msgHtml(m, i) {
   let inner = '';
   if (m.image) inner += '<img src="' + esc(m.image) + '" alt="photo" class="msgimg"/>';
   if (m.audio) inner += '<audio controls preload="none" class="msgaudio" src="' + esc(m.audio) + '"></audio>';
@@ -576,8 +576,64 @@ function msgHtml(m) {
   const checks = m.me
     ? '<span class="tg-checks" title="' + (m.delivered ? 'Lu' : 'Envoyé') + '">' +
       (m.delivered ? '✓✓' : '✓') + '</span>' : '';
-  return '<div class="tg-msg ' + (m.me ? 'out' : 'in') + (m.sticker ? ' sticker' : '') + '">' +
+  return '<div class="tg-msg ' + (m.me ? 'out' : 'in') + (m.sticker ? ' sticker' : '') +
+    '" data-mi="' + i + '">' +
     inner + '<span class="tg-meta"><time>' + esc(m.time) + '</time>' + checks + '</span></div>';
+}
+
+/* Menu contextuel long-press (appui long tactile / clic droit souris) :
+ * petit popup deroule a cote de la bulle — Copier / Partager. */
+function openMsgMenu(root, bubble, peer) {
+  const old = qs('#msgmenu', root) || document.getElementById('msgmenu');
+  if (old) old.remove();
+  const i = Number(bubble.dataset.mi);
+  const m = (threadMsgs[peer] || [])[i];
+  if (!m) return;
+  const menu = document.createElement('div');
+  menu.id = 'msgmenu';
+  menu.style.cssText = 'position:fixed;z-index:600;min-width:170px;background:#1d1d28;' +
+    'border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:6px;' +
+    'box-shadow:0 12px 40px rgba(0,0,0,.55)';
+  const item = (glyph, label, fn) => {
+    const b = document.createElement('button');
+    b.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;' +
+      'background:none;border:0;color:#fff;font-size:13px;cursor:pointer;border-radius:9px;text-align:left';
+    b.innerHTML = '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted);flex:0 0 18px">' + icon(glyph, 'ic18') + '</span>' + label;
+    b.addEventListener('click', () => { close(); fn(); });
+    menu.appendChild(b);
+  };
+  const close = () => menu.remove();
+  if (m.txt) {
+    item('copy', 'Copier le texte', async () => {
+      try { await navigator.clipboard.writeText(m.txt); toast('Texte copié'); }
+      catch { toast('Copie impossible'); }
+    });
+  }
+  if (m.image) {
+    item('image', 'Copier l’image', async () => {
+      try { await navigator.clipboard.writeText(m.image); toast('Image copiée'); }
+      catch { toast('Copie impossible'); }
+    });
+  }
+  item('share', 'Partager', async () => {
+    const data = { title: 'UQ Chat', text: m.txt || (m.image ? 'Photo' : 'Message vocal') };
+    if (m.image) data.url = m.image;
+    try { if (navigator.share) await navigator.share(data); else if (m.txt) await navigator.clipboard.writeText(m.txt); }
+    catch {}
+  });
+  document.body.appendChild(menu);
+  const r = bubble.getBoundingClientRect();
+  const mw = menu.offsetWidth, mh = menu.offsetHeight;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  let x = m.me ? r.left - mw - 8 : r.right + 8;
+  if (x < 8) x = r.left;
+  if (x + mw > vw - 8) x = vw - mw - 8;
+  let y = r.top - 8;
+  if (y + mh > vh - 90) y = vh - mh - 90;
+  if (y < 8) y = 8;
+  menu.style.left = x + 'px';
+  menu.style.top = y + 'px';
+  setTimeout(() => document.addEventListener('pointerdown', close, { once: true }), 0);
 }
 
 function conversation(peer) {
@@ -589,8 +645,10 @@ function conversation(peer) {
       '<button class="iconbtn" data-back aria-label="Retour">' + icon('back') + '</button>' +
       '<span class="tg-ava" style="flex:0 0 40px">' + avatarOf({ pseudo: name, photo: t && t.photo }, 40) +
         (t && t.online ? '<i class="tg-dot" style="width:11px;height:11px"></i>' : '') + '</span>' +
-      '<div style="flex:1;min-width:0"><b style="font-size:14.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
-        '<span class="tiny" style="display:block;color:' + (t && t.online ? '#4ade80' : 'var(--dim)') + '">' +
+      '<div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;line-height:1.25">' +
+        '<b style="font-size:14.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
+        '<span class="tiny" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:' +
+        (t && t.online ? '#4ade80' : 'var(--dim)') + '">' +
         (t && t.online ? 'en ligne' : esc(peer)) + '</span></div>' +
       '<button class="iconbtn tg-ic" data-tgcall aria-label="Appel" title="Appel">' + icon('phone') + '</button>' +
       '<button class="iconbtn tg-ic" data-tgvideo aria-label="Vidéo" title="Vidéo">' + icon('videocall') + '</button>' +
@@ -634,19 +692,27 @@ function conversation(peer) {
       '</div>' +
     '</div>' +
     '<div id="chatmenu" style="display:none;position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.6);align-items:flex-end">' +
-      '<div style="width:100%;background:#14141c;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px))">' +
-        '<div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">' +
-          avatarOf({ pseudo: name, photo: t && t.photo }, 46) +
-          '<div style="flex:1;min-width:0"><b style="color:#fff;font-size:14px;display:block">' + esc(name) + '</b>' +
-            '<span class="tiny" style="display:block">' + esc(peer) + ' · ' + esc(catLabel(cat)) + '</span></div>' +
-          '<button class="iconbtn" id="chatmenu-close" aria-label="Fermer">' + icon('close') + '</button></div>' +
+      '<div style="position:relative;width:100%;background:#14141c;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px))">' +
+        '<div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:16px">' +
+          '<span style="position:relative;display:inline-block">' +
+            '<span style="display:block;border-radius:50%;padding:3px;background:linear-gradient(135deg,#7c3aed,#0ea5e9)">' +
+              avatarOf({ pseudo: name, photo: t && t.photo }, 74) + '</span>' +
+            (t && t.online ? '<i style="position:absolute;right:4px;bottom:4px;width:14px;height:14px;border-radius:50%;background:#4ade80;border:2.5px solid #14141c"></i>' : '') +
+          '</span>' +
+          '<div style="text-align:center;min-width:0;max-width:100%">' +
+            '<b style="color:#fff;font-size:16px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
+            '<span class="tiny" style="display:block">' + esc(peer) + '</span>' +
+            '<span class="tiny" style="display:inline-flex;align-items:center;gap:5px;margin-top:4px;' +
+              'padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12)">' +
+              catIcon(cat) + ' ' + esc(catLabel(cat)) + '</span></div>' +
+          '<button class="iconbtn" id="chatmenu-close" aria-label="Fermer" style="position:absolute;top:14px;right:14px">' + icon('close') + '</button></div>' +
         '<div style="display:flex;flex-direction:column;gap:8px">' +
           '<button data-menu="cat" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
             '<span>' + catIcon(cat) + '</span><span>Changer de catégorie</span></button>' +
           '<button data-menu="profile" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
-            '<span>👤</span><span>Voir le profil</span></button>' +
+            '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + icon('user', 'ic18') + '</span><span>Voir le profil</span></button>' +
           '<button data-menu="copyuq" style="display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
-            '<span>🔗</span><span>Copier le numéro UQ</span></button>' +
+            '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + icon('copy', 'ic18') + '</span><span>Copier le numéro UQ</span></button>' +
         '</div>' +
       '</div>' +
     '</div>' +
@@ -821,7 +887,7 @@ export function mount(root, ctx) {
   const paint = () => {
     const msgs = threadMsgs[peer] || [];
     if (box) {
-      box.innerHTML = msgs.map(msgHtml).join('');
+      box.innerHTML = msgs.map((m, i) => msgHtml(m, i)).join('');
       box.scrollTop = box.scrollHeight;
     }
   };
@@ -831,6 +897,25 @@ export function mount(root, ctx) {
     paint();
     chatV2Read({ user_id: me, peer_id: peer }).catch(() => {});
   });
+
+  /* Appui long sur une bulle → menu deroulant (mobile) ;
+   * clic droit → meme menu (bureau). */
+  if (box) {
+    let lpTimer = null, lpFired = false;
+    const cancelLp = () => { clearTimeout(lpTimer); lpTimer = null; };
+    box.addEventListener('touchstart', (e) => {
+      const b = e.target.closest('.tg-msg');
+      if (!b) return;
+      lpFired = false;
+      lpTimer = setTimeout(() => { lpFired = true; openMsgMenu(root, b, peer); }, 550);
+    }, { passive: true });
+    box.addEventListener('touchmove', cancelLp, { passive: true });
+    box.addEventListener('touchend', () => { if (!lpFired) cancelLp(); }, { passive: true });
+    box.addEventListener('contextmenu', (e) => {
+      const b = e.target.closest('.tg-msg');
+      if (b) { e.preventDefault(); openMsgMenu(root, b, peer); }
+    });
+  }
 
   /* Relation : sans invitation acceptee (ni historique/contact), on
    * ne peut pas ecrire — on propose d'envoyer l'invitation a la place. */
