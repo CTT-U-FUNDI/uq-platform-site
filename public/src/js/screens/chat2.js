@@ -437,8 +437,8 @@ function notifsHtml() {
     html += unread.map((m) =>
       '<button class="thread" data-thread="' + esc(m.peer) + '">' +
         avatarOf({ pseudo: m.pseudo || m.peer }, 40) +
-        '<span class="in"><span class="nm">' + esc(m.pseudo || m.peer) + '</span>' +
-        '<span class="ms">' + esc(m.peer) + '</span></span>' +
+        '<span class="in"><span class="nm">' + esc(m.pseudo || 'Contact') + '</span>' +
+        '<span class="ms">' + (m.non_lus || 0) + ' message' + ((m.non_lus || 0) > 1 ? 's' : '') + ' non lu' + ((m.non_lus || 0) > 1 ? 's' : '') + '</span></span>' +
         '<span class="un">' + (m.non_lus || 0) + '</span>' +
       '</button>').join('');
   }
@@ -649,7 +649,7 @@ function conversation(peer) {
         '<b style="font-size:14.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
         '<span class="tiny" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:' +
         (t && t.online ? '#4ade80' : 'var(--dim)') + '">' +
-        (t && t.online ? 'en ligne' : esc(peer)) + '</span></div>' +
+        (t && t.online ? 'en ligne' : esc(catLabel(cat))) + '</span></div>' +
       '<button class="iconbtn tg-ic" data-tgcall aria-label="Appel" title="Appel">' + icon('phone') + '</button>' +
       '<button class="iconbtn tg-ic" data-tgvideo aria-label="Vidéo" title="Vidéo">' + icon('videocall') + '</button>' +
       '<button class="iconbtn tg-ic" data-chatmenu aria-label="Options" title="Options">' + icon('more') + '</button>' +
@@ -669,7 +669,7 @@ function conversation(peer) {
           '<button data-sticker="' + e + '" aria-label="Sticker ' + e + '">' + e + '</button>').join('') +
       '</div>' +
       '<div class="cbar">' +
-        '<button class="send" id="photo" aria-label="Photo" style="background:rgba(255,255,255,.08);border:1px solid var(--line2)">' + icon('clip') + '</button>' +
+        '<button class="send" id="photo" aria-label="Photo" style="background:rgba(255,255,255,.08);border:1px solid var(--line2)">' + icon('image') + '</button>' +
         '<input class="inp" id="msg" placeholder="Écrire un message…" autocomplete="off"/>' +
         '<button class="send" id="mic" aria-label="Message vocal" style="background:rgba(255,255,255,.08);border:1px solid var(--line2)">' + icon('mic') + '</button>' +
         '<button class="send" id="send" aria-label="Envoyer">' + icon('send') + '</button>' +
