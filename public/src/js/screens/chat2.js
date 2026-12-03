@@ -564,12 +564,16 @@ function ncRow(m) {
   const peer = m.peer || m.uq || '';
   const canChat = m.can_chat !== false;
   return '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line2)">' +
-    avatarOf({ pseudo: m.pseudo || m.display, photo: m.photo }, 42) +
+    '<button data-ncprofile="' + esc(peer) + '" aria-label="Voir le profil" ' +
+      'style="border:0;background:none;padding:0;cursor:pointer;flex:0 0 auto">' +
+      avatarOf({ peer, pseudo: m.pseudo || m.display, photo: m.photo }, 42) + '</button>' +
     '<button class="thread" data-ncprofile="' + esc(peer) + '" style="flex:1;min-width:0;border:0">' +
       '<span class="in"><span class="nm" style="display:flex;align-items:center;gap:6px">' +
         esc(m.display || m.pseudo || peer) + friendTag(peer) + '</span>' +
       '<span class="ms">' + esc(m.meta || (canChat ? 'Discussion possible' : 'Invitation requise')) + '</span></span>' +
     '</button>' +
+    '<button class="iconbtn" data-ncprofile="' + esc(peer) + '" title="Voir le profil" ' +
+      'style="width:30px;height:30px;flex:0 0 30px;color:var(--dim)">' + icon('contact', 'ic18') + '</button>' +
     (m.kyc ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
     (m.en_ligne ? '<span style="color:#7ee2a1;font-size:10px">●</span>' : '') +
     '<button class="btn" data-ncchat="' + esc(peer) + '" title="' + (canChat ? 'Discuter' : 'Inviter') + '" ' +
