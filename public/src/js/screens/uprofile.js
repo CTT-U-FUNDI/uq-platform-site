@@ -30,15 +30,16 @@ const REP_DESC = {
 };
 function repHtml(rep) {
   if (!rep) return '';
+  /* Toujours les 5 couleurs — un profil a 0 partout doit quand meme
+   * montrer le graphique (le membre voit que sa reputation est vide). */
   const items = Object.keys(REP_COLORS)
-    .map((k) => ({ k, n: Number(rep[k] || 0) }))
-    .filter((x) => x.n > 0);
-  if (!items.length) return '';
+    .map((k) => ({ k, n: Number(rep[k] || 0) }));
   return '<div data-rep style="display:flex;gap:6px;justify-content:center;margin-top:8px;cursor:pointer" ' +
     'title="Réputation — toucher pour le détail">' +
     items.map((x) =>
       '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;' +
-      'background:rgba(255,255,255,.06);border:1px solid var(--line2);font-size:11px;color:#fff">' +
+      'background:rgba(255,255,255,.06);border:1px solid var(--line2);font-size:11px;color:#fff;' +
+      (x.n ? '' : 'opacity:.4') + '">' +
       '<span style="width:9px;height:9px;border-radius:50%;background:' + REP_COLORS[x.k] + ';display:inline-block"></span>' +
       esc(REP_NOMS[x.k]) + ' ' + fmt(x.n) + '</span>').join('') +
     '</div>';
