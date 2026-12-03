@@ -27,7 +27,7 @@ const CATEGORIES = [
   { id: 'autre',      label: 'Autre',       emoji: '📁' },
 ];
 
-let currentView = 'cats';
+let currentView = 'tous'; // 'tous' | id categorie | 'contacts' | 'notifs'
 let contactsCache = [];
 let contactsLoading = null;
 let notifsCache = null;
@@ -118,30 +118,24 @@ export function render(ctx) {
 
 function list() {
   void loadContacts();
-  const body = currentView === 'cats' ? catsHtml()
-    : currentView === 'contacts' ? contactsHtml()
+  const isChatView = currentView !== 'contacts' && currentView !== 'notifs';
+  const body = currentView === 'contacts' ? contactsHtml()
     : currentView === 'notifs' ? notifsHtml()
-    : threadsHtml(currentView);
-  const head = currentView === 'cats'
-    ? '<button class="iconbtn" data-back aria-label="Retour">' + icon('back') + '</button>' +
-      '<div style="flex:1;min-width:0"><h1 style="margin:0">Chat</h1>' +
+    : chipsHtml() + threadsHtml(currentView);
+  const head = isChatView
+    ? '<div style="flex:1;min-width:0"><h1 style="margin:0">' +
+        esc(currentView === 'tous' ? 'Chats' : catLabel(currentView)) + '</h1>' +
       '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div>' +
       '<button class="iconbtn" data-notifs aria-label="Notifications" title="Notifications">' + icon('bell') + '</button>' +
       '<button class="iconbtn" data-contacts aria-label="Contacts et annuaire" title="Contacts">' + icon('users') + '</button>' +
       '<button class="iconbtn" data-newchat aria-label="Nouveau chat" title="Nouveau chat">' + icon('plus') + '</button>'
     : currentView === 'contacts'
-      ? '<button class="iconbtn" data-cats aria-label="Catégories">' + icon('back') + '</button>' +
+      ? '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
         '<div style="flex:1;min-width:0"><h1 style="margin:0">Contacts</h1>' +
         '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div>' +
         '<button class="iconbtn" data-notifs aria-label="Notifications">' + icon('bell') + '</button>'
-    : currentView === 'notifs'
-      ? '<button class="iconbtn" data-cats aria-label="Chat">' + icon('back') + '</button>' +
-        '<h1 style="flex:1">Notifications</h1><span style="width:40px"></span>'
-      : '<button class="iconbtn" data-cats aria-label="Catégories">' + icon('back') + '</button>' +
-        '<h1 style="flex:1">' + esc(catLabel(currentView)) + '</h1>' +
-        '<button class="iconbtn" data-notifs aria-label="Notifications">' + icon('bell') + '</button>' +
-        '<button class="iconbtn" data-contacts aria-label="Contacts">' + icon('users') + '</button>' +
-        '<button class="iconbtn" data-newchat aria-label="Nouveau chat">' + icon('plus') + '</button>';
+      : '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
+        '<h1 style="flex:1">Notifications</h1><span style="width:40px"></span>';
   return '<div class="screen">' +
     '<div class="shead">' + head + '</div>' +
     '<div id="threads">' + body + '</div>' +
@@ -149,27 +143,25 @@ function list() {
     '</div>';
 }
 
-function catsHtml() {
+/* Filtres categories en chips horizontales — style WhatsApp/Telegram. */
+function chipsHtml() {
   const cats = CATEGORIES
-    .map((c) => ({ ...c, ...catStats(c.id) }))
-    .filter((c) => c.id === 'tous' || c.count > 0)
-    .sort((a, b) => (b.unread > 0) - (a.unread > 0) || b.lastTs - a.lastTs);
-  if (!cats.length) {
-    return '<div class="empty">Aucune discussion pour le moment.<br/>Ouvre une conversation depuis un profil ou un article.</div>';
-  }
-  return '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 2px">' +
-    cats.map((c) =>
-      '<button class="cat-tile" data-cat="' + c.id + '" style="' +
-        'display:flex;flex-direction:column;align-items:flex-start;gap:8px;' +
-        'background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);' +
-        'border-radius:16px;padding:14px 12px;text-align:left;cursor:pointer;' +
-        (c.unread ? 'border-color:rgba(0,122,255,.5)' : '') + '">' +
-        '<span style="font-size:22px">' + c.emoji + '</span>' +
-        '<span style="flex:1"><b style="font-size:13px;color:#fff;display:block">' + esc(c.label) + '</b>' +
-        '<span class="tiny">' + c.count + ' discussion' + (c.count > 1 ? 's' : '') + '</span></span>' +
-        (c.unread ? '<span class="un" style="position:static">' + c.unread + '</span>' : '') +
-      '</button>').join('') +
-    '</div>';
+    .map((c) => ({ ...c, ...catStats(c.id) }));
+  return '<div class="chips" style="display:flex;gap:7px;overflow-x:auto;padding:8px 14px 10px;scrollbar-width:none">' +
+    cats.map((c) => {
+      const active = currentView === c.id;
+      return '<button data-chip="' + c.id + '" style="' +
+        'flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;' +
+        'font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;' +
+        'background:' + (active ? 'rgba(0,122,255,.22)' : 'rgba(255,255,255,.05)') + ';' +
+        'border:1px solid ' + (active ? 'rgba(0,122,255,.6)' : 'rgba(255,255,255,.1)') + ';' +
+        'color:' + (active ? '#fff' : 'var(--muted)') + '">' +
+        '<span>' + c.emoji + '</span><span>' + esc(c.label) + '</span>' +
+        (c.unread ? '<span style="min-width:16px;height:16px;padding:0 4px;border-radius:999px;' +
+          'background:#a855f7;color:#fff;font-size:9.5px;display:inline-flex;align-items:center;justify-content:center">' +
+          c.unread + '</span>' : '') +
+      '</button>';
+    }).join('') + '</div>';
 }
 
 function avatarOf(c, size) {
@@ -186,11 +178,13 @@ function threadRow(c) {
   const lastTxt = c.last
     ? (c.last.length > 40 ? c.last.slice(0, 40) + '…' : c.last)
     : '…';
+  const prive = (c.categorie || 'prive') === 'prive';
   return '<button class="thread" data-thread="' + esc(c.peer) + '" title="' + esc(c.peer) + '">' +
     avatarOf(c) +
     '<span class="in"><span class="nm">' + esc(c.pseudo) +
+      (prive ? ' <span style="color:var(--dim);display:inline-flex;vertical-align:-2px">' + icon('lock', 'ic14') + '</span>' :
+        ' <span style="font-size:10px;opacity:.6">' + catEmoji(c.categorie) + '</span>') +
       ' <span class="verif">' + icon('check') + '</span>' +
-      ' <span class="tiny" style="opacity:.55">' + esc(c.peer) + '</span>' +
       (c.online ? ' <span style="color:#7ee2a1;font-size:10px">●</span>' : '') +
       (c.blocked ? ' <span class="tiny" style="color:#f87171">bloqué</span>' : '') +
       '<time>' + esc(timeAgo(c.ts)) + '</time></span>' +
@@ -389,9 +383,9 @@ function conversation(peer) {
           '<button data-sticker="' + e + '" aria-label="Sticker ' + e + '">' + e + '</button>').join('') +
       '</div>' +
       '<div class="cbar">' +
-        '<button class="send" id="photo" aria-label="Photo" style="background:rgba(255,255,255,.08);border:1px solid var(--line2)">📎</button>' +
+        '<button class="send" id="photo" aria-label="Photo" style="background:rgba(255,255,255,.08);border:1px solid var(--line2)">' + icon('clip') + '</button>' +
         '<input class="inp" id="msg" placeholder="Écrire un message…" autocomplete="off"/>' +
-        '<button class="send" id="mic" aria-label="Message vocal" style="background:rgba(255,255,255,.08);border:1px solid var(--line2)">🎤</button>' +
+        '<button class="send" id="mic" aria-label="Message vocal" style="background:rgba(255,255,255,.08);border:1px solid var(--line2)">' + icon('mic') + '</button>' +
         '<button class="send" id="send" aria-label="Envoyer">' + icon('send') + '</button>' +
       '</div>' +
       '<input type="file" id="photofile" accept="image/*" style="display:none"/>' +
@@ -483,16 +477,18 @@ export function mount(root, ctx) {
     const paintList = () => {
       const box = qs('#threads', root);
       if (!box) return;
-      box.innerHTML = currentView === 'cats' ? catsHtml()
-        : currentView === 'contacts' ? contactsHtml()
+      box.innerHTML = currentView === 'contacts' ? contactsHtml()
         : currentView === 'notifs' ? notifsHtml()
-        : threadsHtml(currentView);
+        : chipsHtml() + threadsHtml(currentView);
       if (currentView === 'contacts') bindDirectory(root);
     };
     loadContacts(true).then(paintList);
     if (currentView === 'notifs') loadNotifs(true).then(paintList);
-    on(root, '[data-cat]', 'click', (el) => { currentView = el.dataset.cat; go('/chat'); });
-    on(root, '[data-cats]', 'click', () => { currentView = 'cats'; go('/chat'); });
+    on(root, '[data-chip]', 'click', (el) => {
+      currentView = el.dataset.chip;
+      paintList();
+    });
+    on(root, '[data-chatview]', 'click', () => { currentView = 'tous'; paintList(); });
     on(root, '[data-contacts]', 'click', () => { currentView = 'contacts'; go('/chat'); });
     on(root, '[data-newchat]', 'click', () => { currentView = 'contacts'; go('/chat'); });
     on(root, '[data-notifs]', 'click', () => { currentView = 'notifs'; go('/chat'); });
@@ -702,7 +698,7 @@ export function mount(root, ctx) {
   const stopRecUI = () => {
     if (recbar) recbar.style.display = 'none';
     if (recTimer) { clearInterval(recTimer); recTimer = null; }
-    if (micBtn) { micBtn.style.background = 'rgba(255,255,255,.08)'; micBtn.textContent = '🎤'; }
+    if (micBtn) { micBtn.style.background = 'rgba(255,255,255,.08)'; micBtn.innerHTML = icon('mic'); }
   };
 
   micBtn?.addEventListener('click', async () => {
@@ -724,7 +720,7 @@ export function mount(root, ctx) {
     }
     recStart = Date.now();
     if (recbar) recbar.style.display = 'flex';
-    if (micBtn) { micBtn.style.background = 'rgba(239,68,68,.25)'; micBtn.textContent = '⏹'; }
+    if (micBtn) { micBtn.style.background = 'rgba(239,68,68,.25)'; micBtn.innerHTML = '■'; }
     const tick = () => {
       const el = qs('#rectime', root);
       const s = Math.floor((Date.now() - recStart) / 1000);

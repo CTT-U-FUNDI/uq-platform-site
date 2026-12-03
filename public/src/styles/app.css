@@ -775,3 +775,5 @@ html.still *{animation:none!important;transition:none!important}
 .msgimg{display:block;max-width:230px;max-height:230px;border-radius:12px;margin-bottom:5px;cursor:pointer}
 .msgaudio{display:block;max-width:230px;height:36px;margin-bottom:4px}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+.ic14{width:13px;height:13px;flex:0 0 13px}
+.ic16{width:16px;height:16px;flex:0 0 16px}
