@@ -29,29 +29,51 @@ const REP_DESC = {
   rouge: 'Problème confirmé',
   noir: 'Histoire permanente',
 };
-function repHtml(rep, score, peer) {
+function repHtml(rep, score, peer, counters) {
   if (!rep) return '';
   const items = Object.keys(REP_COLORS)
     .map((k) => ({ k, n: Number(rep[k] || 0) }));
   const total = items.reduce((s, x) => s + x.n, 0);
+  /* Points tout petits ; le compteur de chaque couleur est affiche
+   * en petit AU-DESSUS de son point (style TikTok). */
   const bulles = items.map((x) =>
-    '<span class="repb" data-rep style="display:inline-flex;align-items:center;gap:3px;padding:2px 7px;' +
-    'border-radius:999px;background:rgba(255,255,255,.06);border:1px solid var(--line2);' +
-    'font-size:10px;color:#fff;cursor:pointer;' + (x.n ? '' : 'opacity:.4') + '" ' +
+    '<span class="repb" data-rep style="position:relative;display:inline-flex;flex-direction:column;' +
+    'align-items:center;gap:1px;padding:9px 4px 2px;cursor:pointer;' + (x.n ? '' : 'opacity:.45') + '" ' +
     'title="' + REP_NOMS[x.k] + ' — ' + REP_DESC[x.k] + ' : ' + x.n + '">' +
-    '<span style="width:8px;height:8px;border-radius:50%;background:' + REP_COLORS[x.k] + ';display:inline-block"></span>' +
-    (x.n || '') + '</span>').join('');
-  const conf = (score != null && score !== '')
-    ? '<span class="tiny" title="Score de confiance" style="display:inline-flex;align-items:center;gap:3px;' +
-      'padding:2px 7px;border-radius:999px;background:rgba(124,58,237,.18);color:#c4b5fd;font-size:10px">' +
-      icon('shield', 'ic18') + esc(score) + '</span>'
+    '<span style="font-size:8px;line-height:1;color:#fff;font-weight:700">' + (x.n ? fmt(x.n) : '') + '</span>' +
+    '<span style="width:7px;height:7px;border-radius:50%;background:' + REP_COLORS[x.k] + ';display:block"></span>' +
+    '</span>').join('');
+  /* Compteurs publics juste en dessous (style TikTok) : likes,
+   * vues et reseau — les chiffres vivants du profil. */
+  const cnt = counters || {};
+  const compteur = (icone, val, label) =>
+    '<span style="display:inline-flex;flex-direction:column;align-items:center;gap:1px;min-width:44px">' +
+    '<b style="font-size:13px;color:#fff;line-height:1">' + esc(String(val)) + '</b>' +
+    '<span class="tiny" style="font-size:9px;opacity:.6;display:inline-flex;align-items:center;gap:2px">' +
+    icone + esc(label) + '</span></span>';
+  const compteurs = (cnt.likes != null || cnt.vues != null || cnt.lien != null)
+    ? '<div style="display:flex;justify-content:center;gap:18px;margin-top:6px">' +
+      (cnt.likes != null ? compteur(icon('heart', 'ic13'), fmt(cnt.likes), 'J’aime') : '') +
+      (cnt.vues != null ? compteur(icon('eye', 'ic13'), fmt(cnt.vues), 'Vues') : '') +
+      (cnt.lien != null ? compteur(icon('users', 'ic13'), fmt(cnt.lien), 'Réseau') : '') +
+      '</div>'
     : '';
-  return '<div style="display:flex;align-items:center;gap:6px;justify-content:center;margin-top:8px;flex-wrap:wrap">' +
-    '<span style="display:inline-flex;gap:3px;flex-wrap:wrap;justify-content:center">' + bulles + '</span>' +
-    conf +
+  /* A droite : bouclier confiance (ouvre le detail) + (i) menu. */
+  const conf = (score != null && score !== '')
+    ? '<span data-rep role="button" title="Réputation & confiance — toucher pour le détail" ' +
+      'style="display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border-radius:999px;' +
+      'background:rgba(124,58,237,.18);color:#c4b5fd;font-size:10px;cursor:pointer">' +
+      icon('shield', 'ic14') + esc(score) + '</span>'
+    : '';
+  const infobtn =
     '<button class="iconbtn" data-infomenu="' + esc(peer || '') + '" aria-label="Informations et actions" ' +
-      'title="Infos & signalement" style="width:26px;height:26px;flex:0 0 26px;font-size:12px;font-weight:700;' +
-      'color:var(--dim);border:1px solid var(--line2);border-radius:50%">i</button>' +
+    'title="Infos & signalement" style="width:24px;height:24px;flex:0 0 24px;font-size:11px;font-weight:700;' +
+    'color:var(--dim);border:1px solid var(--line2);border-radius:50%">i</button>';
+  return '<div style="position:relative;margin-top:8px">' +
+    '<div style="position:absolute;right:2px;top:0;display:flex;flex-direction:column;gap:6px;align-items:center">' +
+    conf + infobtn + '</div>' +
+    '<div style="display:flex;justify-content:center;gap:2px;flex-wrap:wrap">' + bulles + '</div>' +
+    compteurs +
     '</div>' +
     (total === 0 ? '<div class="tiny" style="text-align:center;opacity:.4;margin-top:2px">Aucune réputation enregistrée</div>' : '');
 }
@@ -224,7 +246,13 @@ export function mount(root, ctx) {
           '<div class="tiny" style="margin-top:2px">' +
             (d.pseudo && d.pseudo !== (d.name || '') ? esc(d.pseudo) + (badge ? ' · ' : '') : '') +
             (badge ? esc(badge) : '') + '</div>' +
-          repHtml(s.reputation, d.score_confiance && d.score_confiance.total, uqChat || (/^UQ-/i.test(handle) ? handle : d.pseudo)) +
+          repHtml(s.reputation, d.score_confiance && d.score_confiance.total,
+            uqChat || (/^UQ-/i.test(handle) ? handle : d.pseudo),
+            {
+              likes: items.likes,
+              vues: items.vues,
+              lien: createur ? s.total_abonnes : reseau,
+            }) +
         '</div>' +
         '<div style="display:flex;gap:8px;justify-content:center;margin:14px 0;flex-wrap:wrap">' +
           '<span class="tiny" style="padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1)">' + fmt(s.total_publications) + ' publications</span>' +
