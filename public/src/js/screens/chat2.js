@@ -703,12 +703,25 @@ function conversation(peer) {
           '</span>' +
           '<div style="min-width:0;flex:1"><b style="color:#fff;font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</b>' +
             '<span class="tiny" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(catLabel(cat)) + '</span></div></div>' +
+        '<div id="chatmenu-acts">' +
         '<button data-menu="profile" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px 10px;border:0;border-radius:9px;background:none;color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
           '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + icon('user', 'ic18') + '</span><span>Voir le profil</span></button>' +
         '<button data-menu="cat" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px 10px;border:0;border-radius:9px;background:none;color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
           '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + catIcon(cat, 'ic18') + '</span><span>Changer de catégorie</span></button>' +
         '<button data-menu="copyuq" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px 10px;border:0;border-radius:9px;background:none;color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
           '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + icon('copy', 'ic18') + '</span><span>Copier le numéro UQ</span></button>' +
+        '</div>' +
+        '<div id="chatmenu-cats" style="display:none">' +
+          '<button id="catback" style="display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;margin-bottom:4px;border:0;border-radius:9px;background:none;color:var(--muted);font-size:12.5px;cursor:pointer;text-align:left">' +
+            '<span style="width:16px;height:16px;display:inline-flex">' + icon('back', 'ic18') + '</span>Catégories</button>' +
+          CATEGORIES.filter((c) => c.id !== 'tous').map((c) =>
+            '<button data-setcat="' + c.id + '" style="display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:9px;background:none;color:#fff;font-size:13px;cursor:pointer;text-align:left;' +
+              (c.id === cat ? 'background:rgba(0,122,255,.16)' : '') + '">' +
+              '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + catIcon(c.id, 'ic18') + '</span>' +
+              '<span style="flex:1">' + esc(c.label) + '</span>' +
+              (c.id === cat ? '<span style="color:#60a5fa">' + icon('check', 'ic18') + '</span>' : '') +
+            '</button>').join('') +
+        '</div>' +
       '</div>' +
     '</div>' +
   '</div>';
@@ -968,6 +981,10 @@ export function mount(root, ctx) {
   const menuPanel = qs('#chatmenu-panel', root);
   qs('[data-chatmenu]', root)?.addEventListener('click', (e) => {
     if (!menu || !menuPanel) return;
+    const acts = qs('#chatmenu-acts', root);
+    const cats = qs('#chatmenu-cats', root);
+    if (acts) acts.style.display = '';
+    if (cats) cats.style.display = 'none';
     const r = e.currentTarget.getBoundingClientRect();
     menuPanel.style.top = Math.round(r.bottom + 6) + 'px';
     menuPanel.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
@@ -975,11 +992,24 @@ export function mount(root, ctx) {
     menu.style.display = 'block';
   });
   if (menu) menu.addEventListener('click', (e) => { if (e.target === menu) menu.style.display = 'none'; });
+  qs('#catback', root)?.addEventListener('click', () => {
+    const acts = qs('#chatmenu-acts', root);
+    const cats = qs('#chatmenu-cats', root);
+    if (acts) acts.style.display = '';
+    if (cats) cats.style.display = 'none';
+  });
   on(root, '[data-menu]', 'click', (el) => {
-    if (menu) menu.style.display = 'none';
     const a = el.dataset.menu;
-    if (a === 'cat') { const s = qs('#catpick', root); if (s) s.style.display = 'flex'; }
-    else if (a === 'profile') go('/u/' + encodeURIComponent(peer));
+    if (a === 'cat') {
+      // Sous-menu : la liste des categories remplace les actions dans le dropdown.
+      const acts = qs('#chatmenu-acts', root);
+      const cats = qs('#chatmenu-cats', root);
+      if (acts) acts.style.display = 'none';
+      if (cats) cats.style.display = 'block';
+      return;
+    }
+    if (menu) menu.style.display = 'none';
+    if (a === 'profile') go('/u/' + encodeURIComponent(peer));
     else if (a === 'copyuq') {
       try { navigator.clipboard.writeText(peer); toast('Numéro UQ copié'); }
       catch { toast(peer); }
@@ -992,6 +1022,7 @@ export function mount(root, ctx) {
   if (sheet) sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.style.display = 'none'; });
   on(root, '[data-setcat]', 'click', async (el) => {
     if (sheet) sheet.style.display = 'none';
+    if (menu) menu.style.display = 'none';
     try {
       await chatV2Categorie({ uq: me, peer_id: peer, categorie: el.dataset.setcat });
       const t = contactsCache.find((x) => x.peer === peer);
