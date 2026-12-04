@@ -39,6 +39,8 @@ const W = {
                      // false → ecran d'erreur, PAS de clavier code.
   err: ''
 };
+/* Acces debug console (preview/support) — jamais utilise en prod. */
+if (typeof window !== 'undefined') window.__uqWallet = W;
 
 /* Devise d'affichage — USD par défaut, bascule USD⇄CDF persistée
  * (comme le wallet BORB en ligne : borb_devise). */
@@ -107,6 +109,75 @@ function borbTotal() {
 
 function borbDisplay() {
   return (W.borb && W.borb.balance && W.borb.balance.display) || borbTotal().toFixed(2) + ' BORB';
+}
+
+/* ---------- Conversion locale (local-first) ----------
+ * Quand le backend est injoignable, la conversion s'applique en local
+ * immediatement et est mise en file (state.wallet.offline.queue) pour
+ * etre rejouee au retour du reseau. Le PIN local (store.pin) fait foi
+ * hors-ligne — le PIN serveur n'est pas verifiable sans connexion. */
+function borbPriceUsd() {
+  const n = Number(W.nodeTaux && W.nodeTaux.taux_usd) ||
+            Number(W.rates && W.rates.borb_usd);
+  return Number.isFinite(n) && n > 0 ? n : 0.5;
+}
+/* Unites de `code` par 1 USD (CDF≈2800, EUR≈0.92…). 0 = taux inconnu. */
+function fiatRate(code) {
+  if (code === 'USD') return 1;
+  if (code === 'CDF') return RATE;
+  return rateValue(W.rates && W.rates.rates && W.rates.rates[code]);
+}
+function fiatToUsd(code, amt) { const r = fiatRate(code); return r ? amt / r : 0; }
+function usdToFiat(code, usd) { const r = fiatRate(code); return r ? usd * r : 0; }
+function r2(n) { return Math.round(n * 100) / 100; }
+
+function borbSet(total) {
+  const t = Math.max(0, r2(total));
+  if (W.nodeSolde) W.nodeSolde = { ...W.nodeSolde, solde_borb: t };
+  if (W.borb && W.borb.balance) {
+    W.borb.balance.borb_total = t;
+    W.borb.balance.display = t.toFixed(2) + ' BORB';
+  }
+}
+function fiatEntry(code) {
+  let c = W.currencies.find((x) => String(x.code).toUpperCase() === code);
+  if (!c) { c = { code, balance: 0 }; W.currencies.push(c); }
+  return c;
+}
+function queuePendingConvert(uq, op) {
+  try {
+    const q = state.wallet.offline.queue;
+    q.push({ ...op, uq, ts: Date.now() });
+    save();
+  } catch {}
+}
+/* Retourne {ok, got?, error?} — `got` = montant credite dans la devise cible. */
+function localConvert(uq, toFiat, cur, amt) {
+  const price = borbPriceUsd();
+  const now = Math.floor(Date.now() / 1000);
+  if (toFiat) {
+    if (amt > borbTotal() + 1e-9) return { ok: false, error: 'Solde BORB insuffisant' };
+    const got = usdToFiat(cur, amt * price);
+    if (!(got > 0)) return { ok: false, error: 'Taux ' + cur + ' indisponible' };
+    borbSet(borbTotal() - amt);
+    const e = fiatEntry(cur);
+    e.balance = r2((Number(e.balance) || 0) + got);
+    W.transfers.unshift({ id: 'loc-' + now, type: 'receive', counterparty: 'Conversion locale',
+      currency: cur, amount: got, memo: 'BORB → ' + cur + ' (hors-ligne)', timestamp: now });
+    queuePendingConvert(uq, { kind: 'convert', from: 'BORB', to: cur, amount: amt });
+    return { ok: true, got };
+  }
+  const e0 = fiatEntry(cur);
+  if (amt > (Number(e0.balance) || 0) + 1e-9) return { ok: false, error: 'Solde ' + cur + ' insuffisant' };
+  const usdVal = fiatToUsd(cur, amt);
+  const got = r2(usdVal / price);
+  if (!(got > 0)) return { ok: false, error: 'Taux ' + cur + ' indisponible' };
+  e0.balance = r2((Number(e0.balance) || 0) - amt);
+  borbSet(borbTotal() + got);
+  W.transfers.unshift({ id: 'loc-' + now, type: 'receive', counterparty: 'Conversion locale',
+    currency: 'BORB', amount: got, memo: cur + ' → BORB (hors-ligne)', timestamp: now });
+  queuePendingConvert(uq, { kind: 'convert', from: cur, to: 'BORB', amount: amt });
+  return { ok: true, got };
 }
 
 /* ---------------- ecran de chargement ----------------
@@ -557,11 +628,19 @@ function openAllocate() {
   pinStatus(uq).then((d) => {
     const hint = m.card.querySelector('#pinhint');
     if (!hint) return;
+    if (W.online === false) {
+      hint.textContent = 'Mode hors-ligne — le code local du coffre est vérifié, synchro plus tard';
+      return;
+    }
     const coffre = !!(d && d.pin_configured);
     hint.textContent = coffre
       ? 'Code PIN du coffre (configuré dans Réglages)'
       : 'Code PIN de connexion — configure le code du coffre dans Réglages pour plus de sécurité';
   }).catch(() => {});
+  if (W.online === false) {
+    const hint = m.card.querySelector('#pinhint');
+    if (hint) hint.textContent = 'Mode hors-ligne — le code local du coffre est vérifié, synchro plus tard';
+  }
   const dirEl = m.card.querySelector('#dir');
   const curEl = m.card.querySelector('#cur');
   const amtEl = m.card.querySelector('#amt');
@@ -584,6 +663,21 @@ function openAllocate() {
     const to = toFiat ? curEl.value : 'BORB';
     const btn = m.card.querySelector('[data-go]');
     btn.disabled = true;
+    /* Conversion LOCALE d'abord : le serveur injoignable ne doit jamais
+     * bloquer un geste — on applique en local, on met en file de synchro
+     * et on rejoue quand le reseau revient. Le PIN local fait foi
+     * hors-ligne (pinOk = code configure dans le store). */
+    const local = () => {
+      if (!pinOk(pin)) { btn.disabled = false; toast('Code PIN incorrect'); return; }
+      const r = localConvert(uq, toFiat, curEl.value, amt);
+      if (!r.ok) { btn.disabled = false; toast(r.error || 'Conversion impossible'); return; }
+      m.close();
+      toast(toFiat
+        ? r.got.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' ' + to + ' crédités (synchro en attente)'
+        : r.got.toFixed(2) + ' BORB crédités (synchro en attente)');
+      window.__uqRender?.();
+    };
+    if (W.online === false) { local(); return; }
     try {
       const r = await walletsConvert({ uq_number: uq, from, to, amount: amt, pin });
       if (r && r.status === 'success') {
@@ -595,8 +689,16 @@ function openAllocate() {
         toast((r && r.message) || 'Conversion refusée');
       }
     } catch (err) {
-      btn.disabled = false;
-      toast(err && err.message ? err.message : 'Conversion impossible');
+      /* Refus metier du serveur (mauvais PIN, solde…) : on affiche, pas
+       * de repli local — le serveur a tranche. */
+      if (err && err.status && err.status < 500) {
+        btn.disabled = false;
+        toast(err.message || 'Conversion refusée');
+        return;
+      }
+      /* Erreur reseau (serveur tombé entre-temps) → repli local. */
+      W.online = false;
+      local();
     }
   });
 }
