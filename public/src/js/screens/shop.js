@@ -4,7 +4,7 @@ import { icon, filled, esc, stars, on, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
 import { p2pOffers, p2pOfferCreate, p2pOfferTake, serverHealth } from '../core/api.js';
-import { openAllocate, loadWallet, walletBalances } from './wallet.js?v=3';
+import { openAllocate, loadWallet, walletBalances } from './wallet.js?v=5';
 
 /* ---------------- rendu ---------------- */
 export function render(ctx) {

@@ -151,32 +151,66 @@ function queuePendingConvert(uq, op) {
     save();
   } catch {}
 }
-/* Retourne {ok, got?, error?} — `got` = montant credite dans la devise cible. */
-function localConvert(uq, toFiat, cur, amt) {
-  const price = borbPriceUsd();
-  const now = Math.floor(Date.now() / 1000);
-  if (toFiat) {
-    if (amt > borbTotal() + 1e-9) return { ok: false, error: 'Solde BORB insuffisant' };
-    const got = usdToFiat(cur, amt * price);
-    if (!(got > 0)) return { ok: false, error: 'Taux ' + cur + ' indisponible' };
-    borbSet(borbTotal() - amt);
-    const e = fiatEntry(cur);
-    e.balance = r2((Number(e.balance) || 0) + got);
-    W.transfers.unshift({ id: 'loc-' + now, type: 'receive', counterparty: 'Conversion locale',
-      currency: cur, amount: got, memo: 'BORB → ' + cur + ' (hors-ligne)', timestamp: now });
-    queuePendingConvert(uq, { kind: 'convert', from: 'BORB', to: cur, amount: amt });
-    return { ok: true, got };
+/* Catalogue complet — miroir de DEVISES_DEFAUT cote backend (wallets.rs).
+ * La conversion supporte TOUT : fiat international + monnaies africaines
+ * + crypto/metaux (BTC, XAU) + BORB. */
+const CRYPTO_ACTIFS = new Set(['BTC', 'XAU']);
+const CATALOG_FIAT = [
+  'USD', 'EUR', 'GBP', 'CHF', 'XAF', 'XOF', 'CDF', 'KES', 'TZS', 'UGX',
+  'RWF', 'BIF', 'ZAR', 'BWP', 'NAD', 'SZL', 'LSL', 'MZN', 'ZMW', 'ZWL',
+  'AOA', 'NGN', 'GHS', 'GNF', 'SLL', 'LRD', 'GMD', 'MRU', 'STN', 'CVE',
+  'MAD', 'TND', 'DZD', 'LYD', 'EGP', 'SDG', 'ETB', 'SOS', 'DJF', 'ERN',
+  'KMF', 'MUR', 'SCR'
+];
+const CATALOG_CRYPTO = ['BTC', 'XAU']; // BORB gere a part (ledger noeud)
+
+/* USD par unite d'actif — 0 si taux inconnu.
+ * Convention taux : fiat = unites par USD · crypto/metaux = USD par unite. */
+function assetUsdRate(code) {
+  if (code === 'BORB') return borbPriceUsd();
+  if (code === 'USD') return 1;
+  if (CRYPTO_ACTIFS.has(code)) {
+    return rateValue(W.rates && W.rates.rates && W.rates.rates[code]);
   }
-  const e0 = fiatEntry(cur);
-  if (amt > (Number(e0.balance) || 0) + 1e-9) return { ok: false, error: 'Solde ' + cur + ' insuffisant' };
-  const usdVal = fiatToUsd(cur, amt);
-  const got = r2(usdVal / price);
-  if (!(got > 0)) return { ok: false, error: 'Taux ' + cur + ' indisponible' };
-  e0.balance = r2((Number(e0.balance) || 0) - amt);
-  borbSet(borbTotal() + got);
+  const r = fiatRate(code); // unites par USD
+  return r ? 1 / r : 0;
+}
+function assetDecimals(code) { return (code === 'BORB' || CRYPTO_ACTIFS.has(code)) ? 8 : 2; }
+function roundAsset(code, n) {
+  const d = assetDecimals(code);
+  const f = Math.pow(10, d);
+  return Math.round(n * f) / f;
+}
+function fmtAsset(code, n) {
+  return Number(n).toLocaleString('fr-FR', { maximumFractionDigits: assetDecimals(code) });
+}
+function assetBalance(code) {
+  if (code === 'BORB') return borbTotal();
+  const c = W.currencies.find((x) => x.code === code);
+  return c ? (Number(c.balance) || 0) : 0;
+}
+function assetMove(code, delta) {
+  if (code === 'BORB') { borbSet(borbTotal() + delta); return; }
+  const e = fiatEntry(code);
+  e.balance = roundAsset(code, (Number(e.balance) || 0) + delta);
+}
+
+/* Conversion LOCALE generique actif↔actif (toutes devises + crypto).
+ * Pont USD : montant × taux(départ) ÷ taux(arrivée). Retourne
+ * {ok, got?, error?} — got = montant credite dans l'actif cible. */
+function localConvert(uq, from, to, amt) {
+  const now = Math.floor(Date.now() / 1000);
+  const rFrom = assetUsdRate(from);
+  const rTo = assetUsdRate(to);
+  if (!(rFrom > 0) || !(rTo > 0)) return { ok: false, error: 'Taux indisponible pour ' + (!(rFrom > 0) ? from : to) };
+  if (amt > assetBalance(from) + 1e-9) return { ok: false, error: 'Solde ' + from + ' insuffisant' };
+  const got = roundAsset(to, (amt * rFrom) / rTo);
+  if (!(got > 0)) return { ok: false, error: 'Montant converti nul' };
+  assetMove(from, -amt);
+  assetMove(to, got);
   W.transfers.unshift({ id: 'loc-' + now, type: 'receive', counterparty: 'Conversion locale',
-    currency: 'BORB', amount: got, memo: cur + ' → BORB (hors-ligne)', timestamp: now });
-  queuePendingConvert(uq, { kind: 'convert', from: cur, to: 'BORB', amount: amt });
+    currency: to, amount: got, memo: from + ' → ' + to + ' (hors-ligne)', timestamp: now });
+  queuePendingConvert(uq, { kind: 'convert', from, to, amount: amt });
   return { ok: true, got };
 }
 
@@ -614,169 +648,207 @@ export function walletBalances() {
   };
 }
 
+/* ---------- Conversion multi-actifs — assistant pas-a-pas ----------
+ * 4 ecrans dedies, sans scroll : De → Vers → Montant → Code PIN.
+ * Actifs : BORB + catalogue fiat complet + crypto/metaux (BTC, XAU),
+ * miroir de DEVISES_DEFAUT cote backend (wallets.rs). */
+
+const WZ_STEPS = ['De', 'Vers', 'Montant', 'Code PIN'];
+
 export async function openAllocate() {
   /* La conversion vit dans UQ Trading (onglet P2P) — on peut y arriver
    * sans avoir ouvert le coffre : on charge le wallet d'abord. */
   if (!W.ready) await loadWallet();
   const uq = myUq();
-  const det = {};
-  W.currencies.forEach((c) => { det[c.code] = Number(c.balance) || 0; });
-  let dir = 'tofiat';   // tofiat = BORB → fiat · toborb = fiat → BORB
-  let cur = 'USD';
-  const m = sheet({
-    title: 'Allouer / convertir',
-    lead: 'Déplace de la valeur entre le BORB et tes portefeuilles fiat.',
-    body:
-      '<div class="conv-bal" id="convbal"></div>' +
-      '<div class="conv-dir">' +
-        '<button data-dir="tofiat" class="on">' + icon('sparkle') + '<span>BORB → Devise</span></button>' +
-        '<button data-dir="toborb">' + icon('refresh') + '<span>Devise → BORB</span></button>' +
-      '</div>' +
-      '<div class="conv-box">' +
-        '<div class="conv-row"><span class="conv-cur borb" id="fromCur">' + icon('shield') + ' BORB</span>' +
-        '<input class="conv-amt" id="amt" inputmode="decimal" placeholder="0,00" autocomplete="off"/></div>' +
-        '<div class="conv-mid"><span class="conv-swap">' + icon('refresh') + '</span></div>' +
-        '<div class="conv-row"><span class="conv-cur fiat" id="toCur">USD</span>' +
-        '<span class="conv-get" id="get">—</span></div>' +
-      '</div>' +
-      '<div class="conv-curpick" id="curpick">' +
-        ['USD', 'CDF', 'EUR'].map((c) =>
-          '<button data-cur="' + c + '" class="' + (c === 'USD' ? 'on' : '') + '">' + c + '</button>').join('') +
-      '</div>' +
-      '<div class="conv-pin"><input class="inp" id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/>' +
-      '<span class="lock">' + icon('lock') + '</span></div>' +
-      '<p class="tiny" id="pinhint" style="margin:0 0 8px">Vérification du code configuré…</p>' +
-      '<div class="conv-res off" id="preview"><span>Tu recevras</span><b>—</b></div>',
-    actions: '<button class="btn" style="width:100%" data-go>Convertir</button>'
+  const kindOf = (code) => code === 'BORB' ? 'borb' : (CRYPTO_ACTIFS.has(code) ? 'crypto' : 'fiat');
+  const assetName = (code) => code === 'BORB' ? 'Borobuduur'
+    : code === 'BTC' ? 'Bitcoin' : code === 'XAU' ? 'Or' : code;
+  const badge = (code) =>
+    '<span class="conv-cur ' + kindOf(code) + '">' +
+    (code === 'BORB' ? icon('shield') + ' BORB' : esc(code)) + '</span>';
+  /* Sources = actifs reellement detenus (solde > 0) ; BORB toujours
+   * propose en tete — le solde decide si la conversion passe. */
+  const sources = [{ code: 'BORB', bal: borbTotal() }];
+  W.currencies.forEach((c) => {
+    const n = Number(c.balance) || 0;
+    if (n > 0) sources.push({ code: c.code, bal: n });
   });
-  /* Lit l'état réel du PIN : coffre dédié configuré → code coffre ;
-   * sinon le PIN de connexion sert de code compte (repli backend). */
+  sources.slice(1).sort((a, b) => b.bal - a.bal);
+  /* Cibles = tout le catalogue moins l'actif source. */
+  const cryptoTargets = ['BTC', 'XAU', 'BORB'];
+  let step = 0;
+  let from = null, to = null, amtStr = '';
+  let pinHint = W.online === false
+    ? 'Mode hors-ligne — le code local du coffre est vérifié, synchro plus tard'
+    : 'Vérification du code configuré…';
+  const m = sheet({
+    title: 'Convertir',
+    lead: 'Échange n\'importe quel actif — BORB, fiat ou crypto — au taux live.',
+    body: '<div class="wz" id="wz"></div>'
+  });
+  const wz = m.card.querySelector('#wz');
+  /* Lit l'état réel du PIN pour le dernier écran. */
   pinStatus(uq).then((d) => {
-    const hint = m.card.querySelector('#pinhint');
-    if (!hint) return;
-    if (W.online === false) {
-      hint.textContent = 'Mode hors-ligne — le code local du coffre est vérifié, synchro plus tard';
-      return;
-    }
-    const coffre = !!(d && d.pin_configured);
-    hint.textContent = coffre
+    if (W.online === false) return;
+    pinHint = (d && d.pin_configured)
       ? 'Code PIN du coffre (configuré dans Réglages)'
       : 'Code PIN de connexion — configure le code du coffre dans Réglages pour plus de sécurité';
+    const h = m.card.querySelector('#wzpinhint');
+    if (h && step === 3) h.textContent = pinHint;
   }).catch(() => {});
-  if (W.online === false) {
-    const hint = m.card.querySelector('#pinhint');
-    if (hint) hint.textContent = 'Mode hors-ligne — le code local du coffre est vérifié, synchro plus tard';
-  }
-  const amtEl = m.card.querySelector('#amt');
-  const pinEl = m.card.querySelector('#pin');
-  const getEl = m.card.querySelector('#get');
-  const prev = m.card.querySelector('#preview');
-  const price = borbPriceUsd();
-  const fmtN = (n, d = 2) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
-  const badge = (c) => c === 'BORB'
-    ? '<span class="conv-cur borb">' + icon('shield') + ' BORB</span>'
-    : '<span class="conv-cur fiat">' + esc(c) + '</span>';
-  const balEl = m.card.querySelector('#convbal');
-  /* Soldes disponibles : BORB fongible + chaque devise fiat détenue —
-   * visibles AVANT de choisir le sens, comme sur une vraie exchange. */
-  const paintBal = () => {
-    const chips = ['<span class="cb-chip borb">' + icon('shield') + '<b>' + fmtN(borbTotal()) + '</b> BORB</span>'];
-    W.currencies.forEach((c) => {
-      const n = Number(c.balance) || 0;
-      if (n > 0) chips.push('<span class="cb-chip fiat"><b>' + fmtN(n) + '</b> ' + esc(c.code) + '</span>');
-    });
-    balEl.innerHTML = chips.join('');
-  };
-  /* Apercu live : montant saisi → ce que l'utilisateur recevra. */
+
   const paint = () => {
-    paintBal();
-    const toFiat = dir === 'tofiat';
-    const from = toFiat ? 'BORB' : cur;
-    const to = toFiat ? cur : 'BORB';
-    const rows = m.card.querySelectorAll('.conv-row');
-    if (rows[0]) rows[0].firstElementChild.outerHTML = badge(from);
-    if (rows[1]) rows[1].firstElementChild.outerHTML = badge(to);
-    const amt = Number(String(amtEl.value).replace(',', '.'));
-    let got = 0, ok = false, txt = '—';
-    if (amt > 0) {
-      if (toFiat) {
-        got = usdToFiat(cur, amt * price);
-        ok = got > 0 && amt <= borbTotal() + 1e-9;
-        txt = got > 0 ? '≈ ' + fmtN(got) + ' ' + cur : 'Taux ' + cur + ' ?';
-      } else {
-        const usdVal = fiatToUsd(cur, amt);
-        got = usdVal > 0 ? usdVal / price : 0;
-        const heldCur = W.currencies.find((x) => x.code === cur);
-        const held = Number((heldCur ? heldCur.balance : det[cur]) || 0);
-        ok = got > 0 && amt <= held + 1e-9;
-        txt = got > 0 ? '≈ ' + fmtN(got) + ' BORB' : 'Taux ' + cur + ' ?';
-      }
+    const dots = WZ_STEPS.map((s, i) =>
+      '<i class="' + (i < step ? 'done' : i === step ? 'on' : '') + '"></i>').join('');
+    let html = '<div class="wz-top">' +
+      (step > 0 ? '<button class="wz-back" data-back>' + icon('back') + '</button>' : '') +
+      '<div class="wz-dots">' + dots + '</div>' +
+      '<span class="wz-step">' + (step + 1) + '/4 · ' + WZ_STEPS[step] + '</span></div>';
+
+    if (step === 0) {
+      /* Écran 1 — DE : une ligne par actif détenu, solde visible. */
+      html += '<div class="wz-list">' + sources.map((s) =>
+        '<button class="wz-row" data-src="' + esc(s.code) + '">' +
+        '<span class="wz-badge ' + kindOf(s.code) + '">' +
+          (s.code === 'BORB' ? icon('shield') : esc(s.code)) + '</span>' +
+        '<span class="wz-meta"><b>' + esc(s.code) + '</b>' +
+        '<i>' + esc(assetName(s.code)) + ' · solde ' + fmtAsset(s.code, s.bal) + '</i></span>' +
+        '<span class="wz-go">' + icon('chev') + '</span></button>').join('') + '</div>';
+    } else if (step === 1) {
+      /* Écran 2 — VERS : crypto/métaux en lignes, fiat en grille de chips. */
+      const cryptos = cryptoTargets.filter((c) => c !== from);
+      const fiats = CATALOG_FIAT.filter((c) => c !== from);
+      html += '<p class="wz-h">Crypto &amp; métaux</p><div class="wz-list">' +
+        cryptos.map((c) =>
+          '<button class="wz-row" data-tgt="' + c + '">' +
+          '<span class="wz-badge crypto">' + esc(c) + '</span>' +
+          '<span class="wz-meta"><b>' + esc(c) + '</b><i>' + esc(assetName(c)) + '</i></span>' +
+          '<span class="wz-go">' + icon('chev') + '</span></button>').join('') + '</div>';
+      html += '<p class="wz-h">Devises fiat</p><div class="wz-chips">' +
+        fiats.map((c) => '<button class="wz-chip" data-tgt="' + c + '">' + c + '</button>').join('') +
+        '</div>';
+    } else if (step === 2) {
+      /* Écran 3 — MONTANT : récap, grand champ, aperçu live du résultat. */
+      const bal = assetBalance(from);
+      html += '<div class="wz-recap">' + badge(from) +
+        '<span class="wz-arrow">' + icon('refresh') + '</span>' + badge(to) + '</div>' +
+        '<label class="wz-amt"><input id="wzamt" inputmode="decimal" placeholder="0" autocomplete="off" value="' + esc(amtStr) + '"/>' +
+        '<span class="wz-unit">' + esc(from) + '</span></label>' +
+        '<button class="wz-max" data-max>Max · ' + fmtAsset(from, bal) + '</button>' +
+        '<div class="conv-res off" id="wzprev"><span>Tu recevras</span><b>—</b></div>' +
+        '<p class="tiny" style="margin:8px 0 0">Solde ' + esc(from) + ' : <b>' + fmtAsset(from, bal) + '</b>' +
+        (W.online === false ? ' · mode hors-ligne' : '') + '</p>';
+    } else {
+      /* Écran 4 — CODE PIN : récapitulatif + code + conversion. */
+      const amt = Number(String(amtStr).replace(',', '.'));
+      const got = previewGot(from, to, amt);
+      html += '<div class="wz-recap small">' + badge(from) +
+        '<span class="wz-arrow">' + icon('refresh') + '</span>' + badge(to) + '</div>' +
+        '<p class="wz-sum"><b>' + fmtAsset(from, amt) + ' ' + esc(from) + '</b> → ' +
+        '<b>' + (got > 0 ? '≈ ' + fmtAsset(to, got) + ' ' + esc(to) : '—') + '</b></p>' +
+        '<div class="conv-pin"><input class="inp" id="wzpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/>' +
+        '<span class="lock">' + icon('lock') + '</span></div>' +
+        '<p class="tiny" id="wzpinhint" style="margin:0 0 10px">' + esc(pinHint) + '</p>' +
+        '<button class="btn" style="width:100%" data-go>Convertir</button>';
     }
-    getEl.textContent = txt;
-    prev.classList.toggle('off', !ok);
-    prev.querySelector('b').textContent = ok ? txt : '—';
-    prev.querySelector('span').textContent = ok ? 'Tu recevras' : (amt > 0 ? 'Montant indisponible' : 'Tu recevras');
+    if (step === 2) {
+      html += '<button class="btn" style="width:100%;margin-top:12px" data-cont>Continuer</button>';
+    }
+    wz.innerHTML = html;
+    wire();
   };
-  m.card.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', () => {
-    dir = b.dataset.dir;
-    m.card.querySelectorAll('[data-dir]').forEach((x) => x.classList.toggle('on', x === b));
-    paint();
-  }));
-  m.card.querySelectorAll('[data-cur]').forEach((b) => b.addEventListener('click', () => {
-    cur = b.dataset.cur;
-    m.card.querySelectorAll('[data-cur]').forEach((x) => x.classList.toggle('on', x === b));
-    paint();
-  }));
-  amtEl.addEventListener('input', paint);
-  paint();
-  m.card.querySelector('[data-go]').addEventListener('click', async () => {
-    const amt = Number(String(amtEl.value).replace(',', '.'));
-    const pin = pinEl.value.trim();
+
+  /* Aperçu live : USD par actif → conversion croisée. */
+  const previewGot = (f, t, amt) => {
+    if (!(amt > 0)) return 0;
+    const rf = assetUsdRate(f), rt = assetUsdRate(t);
+    if (!(rf > 0) || !(rt > 0)) return 0;
+    return roundAsset(t, (amt * rf) / rt);
+  };
+  const paintPreview = () => {
+    const amt = Number(String(amtStr).replace(',', '.'));
+    const bal = assetBalance(from);
+    const got = previewGot(from, to, amt);
+    const ok = got > 0 && amt <= bal + 1e-9;
+    const prev = wz.querySelector('#wzprev');
+    if (!prev) return;
+    prev.classList.toggle('off', !ok);
+    prev.querySelector('b').textContent = ok ? '≈ ' + fmtAsset(to, got) + ' ' + to : '—';
+    prev.querySelector('span').textContent = ok ? 'Tu recevras'
+      : (amt > 0 ? (got <= 0 ? 'Taux indisponible' : 'Solde insuffisant') : 'Tu recevras');
+  };
+
+  const wire = () => {
+    const back = wz.querySelector('[data-back]');
+    if (back) back.addEventListener('click', () => { step = Math.max(0, step - 1); paint(); });
+    wz.querySelectorAll('[data-src]').forEach((b) => b.addEventListener('click', () => {
+      from = b.dataset.src; step = 1; paint();
+    }));
+    wz.querySelectorAll('[data-tgt]').forEach((b) => b.addEventListener('click', () => {
+      to = b.dataset.tgt; step = 2; paint();
+      const inp = wz.querySelector('#wzamt');
+      if (inp) { inp.focus(); inp.addEventListener('input', () => {
+        amtStr = inp.value; paintPreview();
+      }); }
+    }));
+    const max = wz.querySelector('[data-max]');
+    if (max) max.addEventListener('click', () => {
+      const inp = wz.querySelector('#wzamt');
+      if (!inp) return;
+      inp.value = String(assetBalance(from));
+      amtStr = inp.value;
+      inp.dispatchEvent(new Event('input'));
+    });
+    const cont = wz.querySelector('[data-cont]');
+    if (cont) cont.addEventListener('click', () => {
+      const amt = Number(String(amtStr).replace(',', '.'));
+      const got = previewGot(from, to, amt);
+      if (!(amt > 0) || !(got > 0)) { toast('Montant invalide ou taux indisponible'); return; }
+      if (amt > assetBalance(from) + 1e-9) { toast('Solde ' + from + ' insuffisant'); return; }
+      step = 3; paint();
+    });
+    const go = wz.querySelector('[data-go]');
+    if (go) go.addEventListener('click', () => confirmConvert(go));
+  };
+
+  const confirmConvert = async (btn) => {
+    const amt = Number(String(amtStr).replace(',', '.'));
+    const pin = (wz.querySelector('#wzpin') || {}).value?.trim() || '';
     if (!(amt > 0)) { toast('Montant invalide'); return; }
     if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); return; }
-    const toFiat = dir === 'tofiat';
-    const from = toFiat ? 'BORB' : cur;
-    const to = toFiat ? cur : 'BORB';
-    const btn = m.card.querySelector('[data-go]');
     btn.disabled = true;
-    /* Conversion LOCALE d'abord : le serveur injoignable ne doit jamais
-     * bloquer un geste — on applique en local, on met en file de synchro
-     * et on rejoue quand le reseau revient. Le PIN local fait foi
-     * hors-ligne (pinOk = code configure dans le store). */
+    const done = (got, label) => {
+      m.close();
+      toast(label);
+      loadWallet(true).then(() => window.__uqRender?.());
+    };
     const local = () => {
       if (!pinOk(pin)) { btn.disabled = false; toast('Code PIN incorrect'); return; }
-      const r = localConvert(uq, toFiat, cur, amt);
+      const r = localConvert(uq, from, to, amt);
       if (!r.ok) { btn.disabled = false; toast(r.error || 'Conversion impossible'); return; }
-      m.close();
-      toast(toFiat
-        ? r.got.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' ' + to + ' crédités (synchro en attente)'
-        : r.got.toFixed(2) + ' BORB crédités (synchro en attente)');
+      done(r.got, fmtAsset(from, amt) + ' ' + from + ' → ' + fmtAsset(to, r.got) + ' ' + to + ' (synchro en attente)');
       window.__uqRender?.();
     };
     if (W.online === false) { local(); return; }
     try {
       const r = await walletsConvert({ uq_number: uq, from, to, amount: amt, pin });
       if (r && r.status === 'success') {
-        m.close();
-        toast(toFiat ? amt.toLocaleString('fr-FR') + ' BORB → ' + to : amt.toLocaleString('fr-FR') + ' ' + from + ' → BORB');
-        loadWallet(true).then(() => window.__uqRender?.());
+        done(0, fmtAsset(from, amt) + ' ' + from + ' → ' + to + ' converti');
       } else {
         btn.disabled = false;
         toast((r && r.message) || 'Conversion refusée');
       }
     } catch (err) {
-      /* Refus metier du serveur (mauvais PIN, solde…) : on affiche, pas
-       * de repli local — le serveur a tranche. */
       if (err && err.status && err.status < 500) {
         btn.disabled = false;
         toast(err.message || 'Conversion refusée');
         return;
       }
-      /* Erreur reseau (serveur tombé entre-temps) → repli local. */
       W.online = false;
       local();
     }
-  });
+  };
+  paint();
 }
 
 /* ---------- Coffre distribué Shamir 3/5 ----------
