@@ -4,7 +4,7 @@ import {
   borbBalance, accountWallets, walletCurrencies, walletTransfers,
   borbTransactions, borbSend, pinVerify, pinStatus, ratesLiveCached, rateValue, cachedRate, hasSession,
   borbNodeSolde, borbNodeTaux, borbNodeCompte, walletsConvert,
-  vaultStatus, vaultSplit, vaultCombine
+  vaultStatus, vaultSplit, vaultCombine, serverHealth
 } from '../core/api.js';
 import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js';
 import { go, back } from '../core/router.js';
@@ -35,6 +35,8 @@ const W = {
   loading: false,
   ready: false,      // vrai quand le 1er chargement wallet est terminé —
                      // le clavier PIN n'apparait JAMAIS avant.
+  online: null,      // true/false = resultat de la sonde /api/p2p/health.
+                     // false → ecran d'erreur, PAS de clavier code.
   err: ''
 };
 
@@ -59,11 +61,14 @@ export async function loadWallet(force = false) {
   if (W.loading) return W;
   W.loading = true;
   W.err = '';
-  const [b, w, c, t, tx, rt, ns, nt, vs] = await Promise.allSettled([
+  const [b, w, c, t, tx, rt, ns, nt, vs, hp] = await Promise.allSettled([
     borbBalance(uq), accountWallets(uq), walletCurrencies(uq),
     walletTransfers(uq), borbTransactions(uq), ratesLiveCached(),
-    borbNodeSolde(uq), borbNodeTaux(), vaultStatus(uq)
+    borbNodeSolde(uq), borbNodeTaux(), vaultStatus(uq), serverHealth()
   ]);
+  /* Sonde serveur : si elle echoue, le backend est injoignable —
+   * on affichera l'ecran d'erreur au lieu du clavier PIN. */
+  W.online = hp.status === 'fulfilled';
   if (b.status === 'fulfilled' && b.value) W.borb = b.value;
   if (w.status === 'fulfilled' && w.value) W.wallets = w.value;
   if (c.status === 'fulfilled' && c.value) W.currencies = c.value.currencies || [];
@@ -117,6 +122,24 @@ function loadingScreen() {
         '<p class="small" style="margin:0">Chargement de ton wallet…</p>' +
       '</div>' +
       (W.err ? '<p class="tiny" style="color:#ff8aa4;margin:0">' + esc(W.err) + '</p>' : '') +
+    '</div>'
+  );
+}
+
+/* ---------------- ecran serveur injoignable ----------------
+ * La sonde /api/p2p/health a echoue : le backend ne repond pas.
+ * On montre l'erreur + un bouton Reessayer — JAMAIS le clavier
+ * PIN, qui ne servirait a rien sans serveur. */
+function offlineScreen() {
+  return (
+    '<div class="screen" style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:70vh;gap:14px;padding:0 28px">' +
+      '<div class="lockico" style="background:rgba(255,138,164,.1);border-color:rgba(255,138,164,.3)">' +
+        '<span style="color:#ff8aa4">' + icon('shield') + '</span></div>' +
+      '<div style="text-align:center">' +
+        '<h1 style="font-size:19px;margin:0 0 6px">Serveur injoignable</h1>' +
+        '<p class="small" style="margin:0;line-height:1.5">Le serveur UQ ne répond pas pour le moment.<br/>Vérifie ta connexion et réessaie — ton coffre n\'a pas pu être vérifié.</p>' +
+      '</div>' +
+      '<button class="btn" data-retry style="width:100%;max-width:280px">Réessayer</button>' +
     '</div>'
   );
 }
@@ -309,19 +332,30 @@ export function handlePayDeepLink(rawUrl) {
 }
 
 export function render() {
-  /* Ordre strict : chargement → ( pret ? clavier PIN : ecran vide ).
-   * Le code n'est jamais montre avant que le wallet soit charge. */
+  /* Ordre strict : chargement → sonde serveur → clavier PIN.
+   * Serveur down = ecran d'erreur, jamais de code demande. */
   if (!W.ready) return loadingScreen();
-  return vaultOpen() ? walletScreen() : lockScreen();
+  if (!vaultOpen()) return W.online === false ? offlineScreen() : lockScreen();
+  return walletScreen();
 }
 
 export function mount(root) {
   loadMe().then(() => window.__uqRender?.());
   loadWallet().then(() => window.__uqRender?.());
-  /* Pas de clavier tant que le wallet charge — mountLock n'a rien a
-   * ecouter sur l'ecran de chargement. */
+  /* Pas de clavier tant que le wallet charge ou que le serveur
+   * est injoignable — mountLock n'a rien a ecouter dans ces cas. */
   if (!W.ready) return;
-  if (!vaultOpen()) return mountLock(root);
+  if (!vaultOpen()) {
+    if (W.online === false) {
+      qs('[data-retry]', root)?.addEventListener('click', () => {
+        W.ready = false; W.online = null;
+        window.__uqRender?.();
+        loadWallet(true).then(() => window.__uqRender?.());
+      });
+      return;
+    }
+    return mountLock(root);
+  }
 
   qs('[data-back]', root)?.addEventListener('click', () => back());
   qs('[data-lock]', root)?.addEventListener('click', () => { lockVault(); toast('Coffre verrouillé'); window.__uqRender?.(); });

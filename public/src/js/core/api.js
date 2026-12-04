@@ -246,6 +246,9 @@ export const p2pOrderComplete = (id, payload) => post('/api/p2p/market/orders/' 
 export const p2pReceivingMethods = (uq) => get('/api/p2p/receiving-methods/' + encodeURIComponent(uq));
 
 export const zonesList = () => get('/api/zones');
+/* Sonde de sante publique — sert a savoir si le backend repond
+ * AVANT d'afficher des ecrans qui dependent du reseau (coffre…). */
+export const serverHealth = () => get('/api/p2p/health');
 export const zonesCreate = (payload) => post('/api/zones', payload);
 export const zonesNear = (lat, lon) => get('/api/zones/near?lat=' + lat + '&lon=' + lon);
 export const presenceUpdate = (lat, lon) => post('/api/zones/presence', { latitude: lat, longitude: lon });
