@@ -870,7 +870,7 @@ img,video,svg{max-width:100%}
 }
 .uq-auth-form{
   width:100%;
-  max-width:340px;
+  max-width:384px;
   display:flex;
   flex-direction:column;
   gap:12px;

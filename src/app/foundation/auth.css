@@ -38,7 +38,7 @@
 /* ---------- Carte glass centrée ---------- */
 .uq-auth-card{
   position:relative;z-index:1;
-  width:min(100%,420px);
+  width:min(100%,430px);
   max-height:min(calc(100dvh - 24px),760px);
   margin:12px auto;
   display:flex;flex-direction:column;

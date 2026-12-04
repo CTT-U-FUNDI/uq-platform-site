@@ -281,7 +281,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
 
       {step === 'account' && (
         <div className="uq-auth-form">
-          <div className="zs-field-box" style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 14px', minHeight: 52, width: 'min(280px, 100%)', margin: '0 auto' }}>
+          <div className="zs-field-box" style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 14px', minHeight: 52, width: '100%' }}>
             <span style={{ fontWeight: 800, letterSpacing: 1, color: 'var(--au-v)', flex: 'none' }}>UQ-</span>
             <input
               value={uq.replace(/^UQ-/i, '')}
@@ -306,14 +306,14 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
                 className="zs-btn-primary"
                 disabled={busy || !ready}
                 onClick={sendStep1}
-                style={{ display: 'block', width: 'min(280px, 100%)', margin: '14px auto 0' }}
+                style={{ display: 'block', width: '100%', margin: '14px auto 0' }}
               >
                 {busy ? 'Vérification…' : 'Continuer'}
               </button>
             );
           })()}
           {error && step === 'account' && (
-            <p className="au-err" style={{ textAlign: 'center', marginTop: 12, maxWidth: 280, marginLeft: 'auto', marginRight: 'auto' }}>{error}</p>
+            <p className="au-err" style={{ textAlign: 'center', marginTop: 12 }}>{error}</p>
           )}
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: 18 }}>
             <button
@@ -459,7 +459,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
             aria-label="Options de connexion"
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: 'min(280px,100%)',
+              width: 'min(320px,100%)',
               borderRadius: 16,
               background: 'rgba(0,0,0,.68)',
               backdropFilter: 'blur(14px)',
