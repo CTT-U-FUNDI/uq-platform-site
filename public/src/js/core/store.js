@@ -1,4 +1,5 @@
 import { LISTINGS, THREADS, NOTIFS } from '../data/seed.js';
+import { hasSession } from './api.js';
 
 const KEY = 'uq.frontend.v1';
 
@@ -47,6 +48,16 @@ function demoShop() {
   };
 }
 
+/* Wallet vide — utilise quand aucune session JWT n'existe :
+ * sans token, le wallet ne doit RIEN laisser en local
+ * (soldes, historique, code offline sont purges a l'ecriture). */
+function emptyWallet() {
+  return {
+    usd: 0, cdf: 0, borb: 0, history: [],
+    offline: { actif: false, plafond: 20, code: '', queue: [] }
+  };
+}
+
 function initial() {
   return {
     pin: '2405',
@@ -82,13 +93,17 @@ function load() {
     if (!raw) return initial();
     const s = JSON.parse(raw);
     const base = initial();
-    return {
+    const merged = {
       ...base, ...s,
       prefs: { ...base.prefs, ...(s.prefs || {}) },
       wallet: { ...base.wallet, ...(s.wallet || {}), offline: { ...base.wallet.offline, ...((s.wallet || {}).offline || {}) } },
       notifs: Array.isArray(s.notifs) ? s.notifs : base.notifs,
       chats: Array.isArray(s.chats) ? s.chats : base.chats
     };
+    /* Sans JWT : le wallet stocke localement est ignore — le serveur
+     * fait foi et le local se re-remplira apres verification. */
+    if (!hasSession()) merged.wallet = emptyWallet();
+    return merged;
   } catch {
     return initial();
   }
@@ -97,7 +112,13 @@ function load() {
 export const state = load();
 
 export function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
+  try {
+    /* Regle wallet : les donnees wallet ne sont persistees QUE si un
+     * JWT est present. Sans session, on ecrit un etat sanitisé —
+     * le wallet ne vit pas en local sans verification serveur. */
+    const persist = hasSession() ? state : { ...state, wallet: emptyWallet() };
+    localStorage.setItem(KEY, JSON.stringify(persist));
+  } catch {}
 }
 
 export function set(mut) {

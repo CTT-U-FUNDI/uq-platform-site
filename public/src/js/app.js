@@ -21,6 +21,7 @@ import * as myshop from './screens/myshop.js';
 import * as shops from './screens/shops.js';
 import * as shopstudio from './screens/shopstudio.js';
 import { hasSession, clearSession } from './core/api.js';
+import { secureNatif } from './core/native.js';
 import { startOutboxWorker } from './core/remote.js';
 import { startNotifLoop } from './core/notif.js';
 
@@ -100,6 +101,12 @@ function render(c) {
     return;
   }
   const { mod, kind } = pick(c);
+  /* Anti-capture : ecrans sensibles (coffre, infos perso) — FLAG_SECURE
+   * se pose/leve a chaque changement de route, jamais en plein ecran. */
+  if (routeChanged) {
+    const sensible = c.path === '/wallet' || c.path === '/profile-edit';
+    void secureNatif(sensible);
+  }
   let html = '';
   if (kind === 'notifications') html = mod.renderNotifs(c);
   else if (kind === 'analytics-item') html = mod.renderAnalyticsItem(c);

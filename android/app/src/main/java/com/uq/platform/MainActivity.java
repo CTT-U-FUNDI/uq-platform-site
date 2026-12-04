@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(UqPinnedHttpPlugin.class);
         registerPlugin(UqConnexionPlugin.class);
         registerPlugin(UqSecureScreenPlugin.class);
+        registerPlugin(UqBiometricPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

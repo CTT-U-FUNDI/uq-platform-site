@@ -9,7 +9,7 @@ import {
 import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
-import { copyNatif } from '../core/native.js';
+import { copyNatif, biometryNatif } from '../core/native.js';
 
 /* ---------------- Coffre réel ----------------
  * Toutes les données viennent du backend :
@@ -117,7 +117,7 @@ function lockScreen() {
         '<button class="key" data-k="0">0</button>' +
         '<button class="key" data-k="bio" aria-label="Biométrie" style="font-size:17px">☝🏽</button>' +
       '</div>' +
-      '<p class="tiny" style="opacity:.6;margin-top:10px">PIN configuré à la création du compte.</p>' +
+      '<p class="tiny" style="opacity:.6;margin-top:10px">Biométrie ou code PIN — le code ne s’ouvre qu’après confirmation.</p>' +
     '</div>'
   );
 }
@@ -350,7 +350,24 @@ function mountLock(root) {
     if (!b) return;
     const k = b.dataset.k;
     if (k === 'del') { code = code.slice(0, -1); paint(); return; }
-    if (k === 'bio') { toast('Biométrie : verrouille d’abord avec ton PIN'); return; }
+    if (k === 'bio') {
+      /* Biometrie systeme (empreinte/visage/code verrouillage) :
+       * si l'appareil confirme, le coffre s'ouvre sans taper le PIN.
+       * Sinon on retombe sur la saisie du code. */
+      b.disabled = true;
+      void biometryNatif().then((ok) => {
+        b.disabled = false;
+        if (ok) {
+          unlockVault();
+          toast('Coffre déverrouillé');
+          loadWallet(true).then(() => window.__uqRender?.());
+          window.__uqRender?.();
+        } else {
+          toast('Biométrie indisponible — entre ton code PIN');
+        }
+      });
+      return;
+    }
     if (!/^\d$/.test(k) || code.length >= 6) return;
     code += k;
     paint();

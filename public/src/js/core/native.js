@@ -48,6 +48,34 @@ export function openSiteEditorV2() {
   }
 }
 
+/* Anti-capture (FLAG_SECURE) — plugin maison UqSecureScreen.
+ * Active sur les ecrans sensibles (wallet, infos perso) : bloque
+ * screenshots, enregistrement et apercu dans le gestionnaire.
+ * Sur web : aucun effet. */
+export async function secureNatif(secure) {
+  const p = plugins();
+  const sp = p && p.UqSecureScreen;
+  if (!sp || !sp.setSecure) return false;
+  try { await sp.setSecure({ secure: !!secure }); return true; }
+  catch { return false; }
+}
+
+/* Biométrie/PIN système — plugin maison UqBiometric (KeyguardManager).
+ * Résout true si l'utilisateur est confirmé, false sinon.
+ * Sur web : retourne false (pas de biométrie navigateur garantie). */
+export async function biometryNatif() {
+  const p = plugins();
+  const bp = p && p.UqBiometric;
+  if (!bp || !bp.authenticate) return false;
+  try {
+    await bp.authenticate({
+      title: 'UQ',
+      subtitle: 'Confirme pour déverrouiller ton coffre',
+    });
+    return true;
+  } catch { return false; }
+}
+
 /* Feuille de partage native Android (WhatsApp, SMS, copier…).
  * Repli : copie le lien puis toast. Retourne true si la feuille a ouvert. */
 export async function shareNatif({ titre = '', texte = '', url = '' }) {
