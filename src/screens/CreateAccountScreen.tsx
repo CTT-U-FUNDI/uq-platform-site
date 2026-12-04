@@ -31,10 +31,15 @@ interface CreateAccountScreenProps {
 }
 
 type Step =
-  | 'welcome' | 'prenom' | 'nom' | 'date' | 'lieu' | 'pays'
-  | 'adresse' | 'phone' | 'sms' | 'password' | 'password2'
-  | 'sexe' | 'statut_marital' | 'ville_provenance' | 'ville_actuelle'
-  | 'contacts' | 'promo' | 'creating' | 'recap' | 'success';
+  | 'welcome' | 'prenom' | 'naissance' | 'contact' | 'localisation'
+  | 'profil' | 'securite' | 'final'
+  | 'creating' | 'recap' | 'success';
+
+/** Ordre des ecrans du wizard (champs regroupes par theme). */
+const WIZARD_ORDER: Step[] = [
+  'welcome', 'prenom', 'naissance', 'contact',
+  'localisation', 'profil', 'securite', 'final',
+];
 
 /** Pays ouverts a l'inscription — charges depuis /api/geo/countries (ISO3).
  *  Secours statique si l'API geo est injoignable. */
@@ -151,16 +156,12 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
 
   // Charge les provinces/villes quand on atteint une etape geo.
   useEffect(() => {
-    if (step === 'lieu') {
+    if (step === 'naissance') {
       geoRegions(paysNaissance).then(setNaissRegions).catch(() => setNaissRegions([]));
     }
-    if (step === 'adresse') {
+    if (step === 'localisation') {
       geoRegions(pays).then(setAdrRegions).catch(() => setAdrRegions([]));
-    }
-    if (step === 'ville_provenance') {
       geoRegions(pays).then(setProvRegions).catch(() => setProvRegions([]));
-    }
-    if (step === 'ville_actuelle') {
       geoRegions(pays).then(setActRegions).catch(() => setActRegions([]));
     }
   }, [step, pays, paysNaissance]);
@@ -223,9 +224,8 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // ====================
 
   const goBack = () => {
-    const steps: Step[] = ['welcome', 'prenom', 'date', 'lieu', 'pays', 'adresse', 'phone', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle'];
-    const idx = steps.indexOf(step);
-    if (idx > 0) setStep(steps[idx - 1]);
+    const idx = WIZARD_ORDER.indexOf(step);
+    if (idx > 0) setStep(WIZARD_ORDER[idx - 1]);
     else onBack();
   };
 
@@ -244,31 +244,51 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     const vn = validateNom(nom);
     if (!vn.valid) { setError(vn.error || 'Nom invalide'); return; }
     setNom(nom.toUpperCase());
-    next('date');
+    next('naissance');
   };
 
-  const submitDate = () => {
+  /** Naissance : date + province/ville de naissance (geo backend). */
+  const submitNaissance = () => {
     const v = validateDateNaissance(dateNaissance);
     if (!v.valid) { setError(v.error || 'Date invalide'); return; }
-    next('lieu');
-  };
-
-  const submitLieu = () => {
     if (!naissProvId || !naissVilleId) {
       setError('Choisis ta province et ta ville de naissance');
       return;
     }
-    next('pays');
+    next('contact');
   };
 
-  const submitPays = () => next('adresse');
-
-  const submitAdresse = () => {
-    if (!adrProvId || !adrVilleId) {
-      setError('Choisis ta province et ta ville');
+  /** Contact : pays de residence + telephone (indicatif auto). */
+  const submitContact = () => {
+    const e164 = e164DuTelephone();
+    if (e164.replace(/\D/g, '').length < 8) {
+      setError('Numéro invalide (8 à 15 chiffres)');
       return;
     }
-    next('phone');
+    setTelephoneE164(e164);
+    next('localisation');
+  };
+
+  /** Localisation : adresse actuelle + provenance + ville actuelle. */
+  const submitLocalisation = () => {
+    if (!adrProvId || !adrVilleId || !provProvId || !provVilleId || !actProvId || !actVilleId) {
+      setError('Choisis la province et la ville pour chaque section.');
+      return;
+    }
+    next('profil');
+  };
+
+  const submitProfil = () => {
+    if (!sexe) { setError('Choisis ton sexe.'); return; }
+    if (!statutMarital) { setError('Choisis ta situation familiale.'); return; }
+    next('securite');
+  };
+
+  const submitSecurite = () => {
+    const v = validatePassword(password);
+    if (!v.valid) { setError(v.error || 'Mot de passe invalide'); return; }
+    if (password !== confirmPassword) { setError('Les mots de passe ne correspondent pas'); return; }
+    next('final');
   };
 
   /** E.164 du numero saisi + indicatif du pays choisi. */
@@ -312,7 +332,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
         setSmsCode('');
         setPreuveTel('');
         setOtpFirebase(true);
-        next('sms');
+        next('securite');
         return;
       }
       // 2) Repli backend challenge/confirm.
@@ -331,25 +351,12 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
       setSmsCode('');
       setPreuveTel('');
       setOtpFirebase(false);
-      next('sms');
+      next('securite');
     } catch {
       setError('Connexion au serveur impossible.');
     } finally {
       setOtpBusy(false);
     }
-  };
-
-  /* OTP temporairement desactive : le numero est enregistre tel quel
-   * (E.164) et pourra etre verifie plus tard via les contacts de
-   * recuperation (verification_telephone a la volee). */
-  const submitPhone = () => {
-    const e164 = e164DuTelephone();
-    if (e164.replace(/\D/g, '').length < 8) {
-      setError('Numéro invalide (8 à 15 chiffres)');
-      return;
-    }
-    setTelephoneE164(e164);
-    next('password');
   };
 
   /** Confirme le code : Firebase → /api/verify/firebase, sinon
@@ -367,7 +374,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           return;
         }
         setPreuveTel(r.jetonVerifie);
-        next('password');
+        next('securite');
         return;
       }
       const { ok, data } = await postJson('/api/verify/confirm', {
@@ -379,7 +386,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
         return;
       }
       setPreuveTel(data.jeton_verifie);
-      next('password');
+      next('securite');
     } catch {
       setError('Connexion au serveur impossible.');
     } finally {
@@ -461,17 +468,6 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     });
   };
 
-  const submitPassword = () => {
-    const v = validatePassword(password);
-    if (!v.valid) { setError(v.error || 'Mot de passe invalide'); return; }
-    next('password2');
-  };
-
-  const submitPassword2 = () => {
-    if (password !== confirmPassword) { setError('Les mots de passe ne correspondent pas'); return; }
-    next('sexe');
-  };
-
   const submitPromo = async () => {
     if (!consentOk) { setError("Accepte les conditions pour créer ton compte."); return; }
     if (!naissProvId || !naissVilleId) { setError('Lieu de naissance incomplet.'); return; }
@@ -514,7 +510,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     if (!pass) {
       setLoading(false);
       setError('Vérification humaine requise pour créer le compte.');
-      setStep('promo');
+      setStep('final');
       return;
     }
 
@@ -572,13 +568,13 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           setStep('recap');
         } else {
           setError(data.message || 'Erreur lors de la creation');
-          setStep('promo');
+          setStep('final');
         }
       }, 2500);
     } catch (err: any) {
       setLoading(false);
       setError(err.message || 'Erreur reseau');
-      setStep('promo');
+      setStep('final');
     }
   };
 
@@ -605,8 +601,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // ====================
 
   const stepNumber = (() => {
-    const order: Step[] = ['welcome', 'prenom', 'date', 'lieu', 'pays', 'adresse', 'phone', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle', 'contacts', 'promo'];
-    const idx = order.indexOf(step);
+    const idx = WIZARD_ORDER.indexOf(step);
     return idx >= 0 ? idx + 1 : 0;
   })();
 
@@ -633,7 +628,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
             <span className="au-eyebrow">Créer un compte</span>
             {stepNumber > 0 && (
-              <span className="au-count">Étape {stepNumber}/15</span>
+              <span className="au-count">Étape {stepNumber}/{WIZARD_ORDER.length}</span>
             )}
           </div>
           <button type="button" onClick={() => setMenuOpen(!menuOpen)} className="au-iconbtn" aria-label="Options">
@@ -648,7 +643,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           <div className="w-full h-1 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,.14)' }}>
             <div
               className="h-full rounded-full"
-              style={{ width: `${(stepNumber / 15) * 100}%`, background: 'linear-gradient(90deg,#7c3aed,#db2777)', transition: 'width .4s' }}
+              style={{ width: `${(stepNumber / WIZARD_ORDER.length) * 100}%`, background: 'linear-gradient(90deg,#7c3aed,#db2777)', transition: 'width .4s' }}
             />
           </div>
         </div>
@@ -733,9 +728,10 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
         )}
 
         {/* ECRAN 4 : DATE */}
-        {step === 'date' && (
+        {/* ECRAN : NAISSANCE — date + lieu (geo backend) */}
+        {step === 'naissance' && (
           <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Quel est ton jour de fete ?</h1>
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Ton jour de fête et ton lieu de naissance ?</h1>
             <input
               type="date"
               value={dateNaissance}
@@ -744,88 +740,94 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               autoFocus
             />
             <p className="text-[#8E8E9A] text-xs mt-2 text-center">Tu dois avoir au moins 13 ans.</p>
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {dateNaissance && (
-              <button onClick={submitDate} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
-          </div>
-        )}
-        {/* ECRAN 4.5 : LIEU DE NAISSANCE — pays + province + ville (geo backend) */}
-        {step === 'lieu' && (
-          <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Ou es-tu ne ?</h1>
-            <select
-              value={paysNaissance}
-              onChange={(e) => { setPaysNaissance(e.target.value); setNaissProvId(0); setNaissVilleId(0); }}
-              className="zs-field-box mb-2"
-            >
-              {paysList.map(p => (
-                <option key={p.code} value={p.code}>{p.nom}</option>
-              ))}
-            </select>
-            <select
-              value={naissProvId || ''}
-              onChange={(e) => { setNaissProvId(Number(e.target.value)); setNaissVilleId(0); }}
-              className="zs-field-box mb-2"
-            >
-              <option value="">{paysNaissCourant?.region_label_fr || 'Province'}…</option>
-              {naissRegions.map(r => (
-                <option key={r.id} value={r.id}>{r.nom}</option>
-              ))}
-            </select>
-            <select
-              value={naissVilleId || ''}
-              onChange={(e) => setNaissVilleId(Number(e.target.value))}
-              className="zs-field-box"
-              disabled={!naissProvId}
-            >
-              <option value="">Ville…</option>
-              {naissVilles.map(v => (
-                <option key={v.id} value={v.id}>{v.nom}</option>
-              ))}
-            </select>
+            <div className="mt-3">
+              <select
+                value={paysNaissance}
+                onChange={(e) => { setPaysNaissance(e.target.value); setNaissProvId(0); setNaissVilleId(0); }}
+                className="zs-field-box mb-2"
+              >
+                {paysList.map(p => (
+                  <option key={p.code} value={p.code}>{p.nom}</option>
+                ))}
+              </select>
+              <select
+                value={naissProvId || ''}
+                onChange={(e) => { setNaissProvId(Number(e.target.value)); setNaissVilleId(0); }}
+                className="zs-field-box mb-2"
+              >
+                <option value="">{paysNaissCourant?.region_label_fr || 'Province'}…</option>
+                {naissRegions.map(r => (
+                  <option key={r.id} value={r.id}>{r.nom}</option>
+                ))}
+              </select>
+              <select
+                value={naissVilleId || ''}
+                onChange={(e) => setNaissVilleId(Number(e.target.value))}
+                className="zs-field-box"
+                disabled={!naissProvId}
+              >
+                <option value="">Ville…</option>
+                {naissVilles.map(v => (
+                  <option key={v.id} value={v.id}>{v.nom}</option>
+                ))}
+              </select>
+            </div>
             <p className="text-[#8E8E9A] text-xs mt-2 text-center">
               Comme sur ta carte d'identite ou ton passeport.
             </p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {naissProvId > 0 && naissVilleId > 0 && (
-              <button onClick={submitLieu} className="zs-btn-primary">
+            {dateNaissance && naissProvId > 0 && naissVilleId > 0 && (
+              <button onClick={submitNaissance} className="zs-btn-primary">
                 CONTINUER
               </button>
             )}
           </div>
         )}
 
-        {/* ECRAN 5 : PAYS DE RESIDENCE (liste backend /api/geo/countries) */}
-        {step === 'pays' && (
+        {/* ECRAN : CONTACT — pays de residence + telephone */}
+        {step === 'contact' && (
           <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Où résides-tu ?</h1>
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Où résides-tu, et sur quel numéro ?</h1>
             <select
               value={pays}
               onChange={(e) => { setPays(e.target.value); setAdrProvId(0); setAdrVilleId(0); }}
-              className="zs-field-box"
-              autoFocus
+              className="zs-field-box mb-3"
             >
               {paysList.map(p => (
                 <option key={p.code} value={p.code}>{p.nom} ({p.phone_prefix})</option>
               ))}
             </select>
-            <p className="text-[#8E8E9A] text-xs mt-2 text-center">
-              Ta nationalité est supposée identique à ton pays de résidence.
-            </p>
+            <div className="flex gap-2 mb-1">
+              <div className="zs-field-box flex items-center gap-1.5" style={{width:96,flex:'none',justifyContent:'center',fontWeight:800}}>
+                {indicatifDe(paysCourant)}
+              </div>
+              <input
+                type="tel"
+                value={telephone}
+                onChange={(e) => setTelephone(e.target.value.replace(/\D/g,'').slice(0,12))}
+                onKeyDown={(e) => e.key === 'Enter' && telephone.replace(/\D/g,'').length >= 8 && submitContact()}
+                placeholder="810 000 000"
+                className="zs-field-box flex-1"
+                inputMode="tel"
+                autoFocus
+              />
+            </div>
+            <p className="text-[#8E8E9A] text-xs mt-2 text-center">Saisis ton numero sans l'indicatif — il est ajoute automatiquement. La verification par code se fera plus tard.</p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            <button onClick={submitPays} className="zs-btn-primary">
-              CONTINUER
-            </button>
+            {telephone.replace(/\D/g,'').length >= 8 && (
+              <button onClick={submitContact} className="zs-btn-primary">
+                CONTINUER
+              </button>
+            )}
           </div>
         )}
 
-        {/* ECRAN 6 : ADRESSE — province + ville (geo backend) + detail libre */}
-        {step === 'adresse' && (
+        {/* ECRAN : LOCALISATION — adresse + provenance + actuelle (geo backend) */}
+        {step === 'localisation' && (
           <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Où habites-tu ?</h1>
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Où habites-tu, et d'où viens-tu ?</h1>
+
+            <p className="au-eyebrow" style={{marginBottom:6}}>Adresse actuelle</p>
             <select
               value={adrProvId || ''}
               onChange={(e) => { setAdrProvId(Number(e.target.value)); setAdrVilleId(0); }}
@@ -852,137 +854,10 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               value={adresseDetail}
               onChange={(e) => setAdresseDetail(e.target.value)}
               placeholder="Avenue, quartier, repere (optionnel)"
-              className="zs-field-box"
+              className="zs-field-box mb-4"
             />
-            <p className="text-[#8E8E9A] text-xs mt-2 text-center">
-              Province et ville sont verifiees par le serveur — pas de texte libre.
-            </p>
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {adrProvId > 0 && adrVilleId > 0 && (
-              <button onClick={submitAdresse} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
-          </div>
-        )}
 
-        {/* ECRAN 7 : TELEPHONE */}
-        {step === 'phone' && (
-          <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Sur quel numero peut-on te joindre ?</h1>
-            <div className="flex gap-2 mb-1">
-              <div className="zs-field-box flex items-center gap-1.5" style={{width:96,flex:'none',justifyContent:'center',fontWeight:800}}>
-                {indicatifDe(paysCourant)}
-              </div>
-              <input
-                type="tel"
-                value={telephone}
-                onChange={(e) => setTelephone(e.target.value.replace(/\D/g,'').slice(0,12))}
-                onKeyDown={(e) => e.key === 'Enter' && telephone.replace(/\D/g,'').length >= 8 && submitPhone()}
-                placeholder="810 000 000"
-                className="zs-field-box flex-1"
-                inputMode="tel"
-                autoFocus
-              />
-            </div>
-            <p className="text-[#8E8E9A] text-xs mt-2 text-center">Saisis ton numero sans l'indicatif — il est ajoute automatiquement. La verification par code se fera plus tard.</p>
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {telephone.replace(/\D/g,'').length >= 8 && (
-              <button onClick={submitPhone} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* ECRAN 8 : MOT DE PASSE */}
-        {step === 'password' && (
-          <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Choisis ton mot de passe</h1>
-            <div className="relative mb-3">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="8+ caracteres"
-                className="zs-field-box"
-              />
-              <button onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-[#8E8E9A]">
-                <IconEye size={18} />
-              </button>
-            </div>
-            <p className="text-[#8E8E9A] text-xs mt-2">Min 8 car, 1 majuscule, 1 minuscule, 1 chiffre</p>
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {password.length >= 8 && (
-              <button onClick={submitPassword} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
-          </div>
-        )}
-
-                {/* ECRAN 9b : CONFIRMATION MOT DE PASSE */}
-        {step === 'password2' && (
-          <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Confirme ton mot de passe</h1>
-            <div className="relative mb-3">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Confirmer le mot de passe"
-                className="zs-field-box"
-                autoFocus
-              />
-              <button onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-[#8E8E9A]">
-                <IconEye size={18} />
-              </button>
-            </div>
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {confirmPassword && (
-              <button onClick={submitPassword2} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* ═══ ECRAN : SEXE ═══ */}
-        {step === 'sexe' && (
-          <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Quel est ton sexe ?</h1>
-            <div className="grid grid-cols-3 gap-3">
-              {[{v:'M',l:'♂️ Homme'},{v:'F',l:'♀️ Femme'},{v:'A',l:'⚧ Autre'}].map(({v,l}) => (
-                <button key={v}
-                  onClick={() => { setSexe(v); next('statut_marital'); }}
-                  className={`zs-cat-tile ${sexe === v ? 'zs-selected' : ''}`}
-                >{l}</button>
-              ))}
-            </div>
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-          </div>
-        )}
-
-        {/* ═══ ECRAN : STATUT MARITAL ═══ */}
-        {step === 'statut_marital' && (
-          <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Situation familiale ?</h1>
-            <div className="grid grid-cols-2 gap-3">
-              {[{v:'celibataire',l:'💍 Célibataire'},{v:'marie',l:'💒 Marié(e)'},{v:'divorce',l:'💔 Divorcé(e)'},{v:'veuf',l:'🕊️ Veuf(ve)'}].map(({v,l}) => (
-                <button key={v}
-                  onClick={() => { setStatutMarital(v); next('ville_provenance'); }}
-                  className={`zs-cat-tile ${statutMarital === v ? 'zs-selected' : ''}`}
-                >{l}</button>
-              ))}
-            </div>
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-          </div>
-        )}
-
-        {/* ═══ ECRAN : VILLE PROVENANCE (geo backend) ═══ */}
-        {step === 'ville_provenance' && (
-          <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>D'où viens-tu ?</h1>
+            <p className="au-eyebrow" style={{marginBottom:6}}>Ville de provenance</p>
             <select
               value={provProvId || ''}
               onChange={(e) => { setProvProvId(Number(e.target.value)); setProvVilleId(0); }}
@@ -996,7 +871,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <select
               value={provVilleId || ''}
               onChange={(e) => setProvVilleId(Number(e.target.value))}
-              className="zs-field-box"
+              className="zs-field-box mb-4"
               disabled={!provProvId}
             >
               <option value="">Ville…</option>
@@ -1004,18 +879,8 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 <option key={v.id} value={v.id}>{v.nom}</option>
               ))}
             </select>
-            {provProvId > 0 && provVilleId > 0 && (
-              <button onClick={() => next('ville_actuelle')} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
-          </div>
-        )}
 
-        {/* ═══ ECRAN : VILLE ACTUELLE (geo backend) ═══ */}
-        {step === 'ville_actuelle' && (
-          <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Où vis-tu actuellement ?</h1>
+            <p className="au-eyebrow" style={{marginBottom:6}}>Ville actuelle</p>
             <select
               value={actProvId || ''}
               onChange={(e) => { setActProvId(Number(e.target.value)); setActVilleId(0); }}
@@ -1037,20 +902,98 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 <option key={v.id} value={v.id}>{v.nom}</option>
               ))}
             </select>
-            {actProvId > 0 && actVilleId > 0 && (
-              <button onClick={() => next('contacts')} className="zs-btn-primary">
+            <p className="text-[#8E8E9A] text-xs mt-2 text-center">
+              Province et ville sont verifiees par le serveur — pas de texte libre.
+            </p>
+            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
+            {adrProvId > 0 && adrVilleId > 0 && provProvId > 0 && provVilleId > 0 && actProvId > 0 && actVilleId > 0 && (
+              <button onClick={submitLocalisation} className="zs-btn-primary">
                 CONTINUER
               </button>
             )}
           </div>
         )}
 
-        {/* ═══ ECRAN : CONTACTS DE RECUPERATION (optionnel) ═══ */}
-        {step === 'contacts' && (
+        {/* ECRAN : PROFIL — sexe + situation familiale */}
+        {step === 'profil' && (
           <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:8}}>Et si tu perds ton compte ?</h1>
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:18}}>Quelques infos pour ton profil</h1>
+            <p className="au-eyebrow" style={{marginBottom:8}}>Sexe</p>
+            <div className="grid grid-cols-3 gap-3 mb-5">
+              {[{v:'M',l:'♂️ Homme'},{v:'F',l:'♀️ Femme'},{v:'A',l:'⚧ Autre'}].map(({v,l}) => (
+                <button key={v} type="button"
+                  onClick={() => setSexe(v)}
+                  className={`zs-cat-tile ${sexe === v ? 'zs-selected' : ''}`}
+                >{l}</button>
+              ))}
+            </div>
+            <p className="au-eyebrow" style={{marginBottom:8}}>Situation familiale</p>
+            <div className="grid grid-cols-2 gap-3">
+              {[{v:'celibataire',l:'💍 Célibataire'},{v:'marie',l:'💒 Marié(e)'},{v:'divorce',l:'💔 Divorcé(e)'},{v:'veuf',l:'🕊️ Veuf(ve)'}].map(({v,l}) => (
+                <button key={v} type="button"
+                  onClick={() => setStatutMarital(v)}
+                  className={`zs-cat-tile ${statutMarital === v ? 'zs-selected' : ''}`}
+                >{l}</button>
+              ))}
+            </div>
+            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
+            {sexe && statutMarital && (
+              <button onClick={submitProfil} className="zs-btn-primary">
+                CONTINUER
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* ECRAN : SECURITE — mot de passe + confirmation */}
+        {step === 'securite' && (
+          <div className="w-full max-w-sm">
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Sécurise ton compte</h1>
+            <div className="relative mb-3">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="8+ caracteres"
+                className="zs-field-box"
+              />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-[#8E8E9A]">
+                <IconEye size={18} />
+              </button>
+            </div>
+            <div className="relative mb-3">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && submitSecurite()}
+                placeholder="Confirme ton mot de passe"
+                className="zs-field-box"
+                autoFocus
+              />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-[#8E8E9A]">
+                <IconEye size={18} />
+              </button>
+            </div>
+            <p className="text-[#8E8E9A] text-xs mt-2">Min 8 car, 1 majuscule, 1 minuscule, 1 chiffre</p>
+            {confirmPassword && password !== confirmPassword && (
+              <p className="text-[#F6465D] text-xs mt-1 text-center">Les mots de passe ne correspondent pas.</p>
+            )}
+            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
+            {password.length >= 8 && confirmPassword.length > 0 && password === confirmPassword && (
+              <button onClick={submitSecurite} className="zs-btn-primary">
+                CONTINUER
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* ECRAN : FINAL — recuperation + aidant + promo + consentement */}
+        {step === 'final' && (
+          <div className="w-full max-w-sm">
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:8}}>Dernière étape</h1>
             <p className="text-[#8E8E9A] text-xs text-center mb-5" style={{lineHeight:1.5}}>
-              Ajoute des contacts de récupération — tu pourras les modifier plus tard dans les paramètres.
+              Contacts de récupération, aidant et code promo — tout est optionnel.
             </p>
 
             <label className="zs-label-bar" style={{justifyContent:'flex-start',marginBottom:6}}>
@@ -1088,32 +1031,22 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               autoComplete="off"
               style={{ textAlign: 'center', letterSpacing: 1 }}
             />
-            <p className="text-[10px] mt-1 mb-4" style={{paddingLeft:4, minHeight: 14}}>
+            <p className="text-[10px] mt-1 mb-2" style={{paddingLeft:4, minHeight: 14}}>
               {aidantCheck === 'checking' && <span className="text-[#8E8E9A]">Vérification du compte…</span>}
               {aidantCheck === 'ok' && <span className="text-[#0ECB81]">✓ {aidantNom || 'Compte UQ existant'}</span>}
               {aidantCheck === 'ko' && <span className="text-[#F6465D]">Numéro UQ introuvable — l'aidant doit déjà avoir un compte</span>}
               {aidantCheck === 'idle' && <span className="text-[#5A5A6A]"> </span>}
             </p>
-            <p className="text-[#5A5A6A] text-[10px] mb-5" style={{paddingLeft:4, marginTop:-8}}>
+            <p className="text-[#5A5A6A] text-[10px] mb-4" style={{paddingLeft:4, marginTop:-6}}>
               Optionnel — son numéro UQ doit exister. Il recevra un code SMS pour confirmer qu'il accepte d'être ton aidant.
               L'aidant gagne 1 USD quand tu achètes ton premier BORB.
             </p>
 
-            <button onClick={() => next('promo')} className="zs-btn-primary">
-              CONTINUER
-            </button>
-            <button onClick={() => next('promo')} className="w-full mt-3 py-2 text-[#8E8E9A] text-sm">
-              Passer cette étape
-            </button>
-          </div>
-        )}
-
-        {/* ECRAN 10 : CODE PROMO */}
-        {step === 'promo' && (
-          <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Ton code promo UQ</h1>
-            <div className="zs-field-box">
-              <p className="text-[#FCD535] text-xs mb-2"><Icon name="gift" size={14} tone="brand" /> UQ va te generer un code promo unique :</p>
+            <label className="zs-label-bar" style={{justifyContent:'flex-start',marginBottom:6}}>
+              <Icon name="gift" size={13} tone="brand" /> CODE PROMO (OPTIONNEL)
+            </label>
+            <div className="zs-field-box" style={{textAlign:'left'}}>
+              <p className="text-[#FCD535] text-xs mb-2">UQ va te generer un code promo unique :</p>
               <p className="text-[#EAECEF] text-xl font-mono font-bold">UQ-{prenom.toUpperCase()}-XXXX</p>
               <p className="text-[#8E8E9A] text-[10px] mt-2">Partage-le avec tes amis. Tu gagnes 1 BORB par inscription.</p>
             </div>
@@ -1121,9 +1054,10 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               type="text"
               value={promoCode}
               onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-              placeholder="(optionnel) Code d'un ami"
-              className="zs-field-box"
+              placeholder="Code d'un ami (optionnel)"
+              className="zs-field-box mt-2"
             />
+
             <label className="flex items-start gap-2 mt-4 mb-2 cursor-pointer" style={{lineHeight:1.4}}>
               <input
                 type="checkbox"
@@ -1144,9 +1078,6 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               style={{ opacity: consentOk ? 1 : 0.4 }}
             >
               CREER MON COMPTE UQ
-            </button>
-            <button onClick={submitPromo} className="w-full mt-3 py-2 text-[#8E8E9A] text-sm">
-              Passer cette etape
             </button>
           </div>
         )}
