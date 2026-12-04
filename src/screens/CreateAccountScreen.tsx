@@ -67,6 +67,8 @@ const PAYS_SECOURS: GeoPays[] = [
   { code: 'COG', code2: 'CG', nom: 'Congo-Brazzaville', phone_prefix: '+242', enabled: true, region_level: 'region', region_label_fr: 'Département' },
   { code: 'GAB', code2: 'GA', nom: 'Gabon', phone_prefix: '+241', enabled: true, region_level: 'region', region_label_fr: 'Province' },
   { code: 'GNQ', code2: 'GQ', nom: 'Guinée équatoriale', phone_prefix: '+240', enabled: true, region_level: 'region', region_label_fr: 'Province' },
+  { code: 'AGO', code2: 'AO', nom: 'Angola', phone_prefix: '+244', enabled: true, region_level: 'region', region_label_fr: 'Province' },
+  { code: 'STP', code2: 'ST', nom: 'São Tomé-et-Principe', phone_prefix: '+239', enabled: true, region_level: 'region', region_label_fr: 'Île' },
 ];
 
 /** National RDC → E.164 (+243…) ; '' si vide ou invalide (9 chiffres, 8/9). */
