@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(UqCryptoPlugin.class);
         registerPlugin(UqPinnedHttpPlugin.class);
         registerPlugin(UqConnexionPlugin.class);
+        registerPlugin(UqSecureScreenPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

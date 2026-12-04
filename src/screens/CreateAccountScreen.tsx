@@ -15,6 +15,7 @@ import { FixoAssistant } from '../components/ui/FixoAssistant';
 import '../app/foundation/theme.css';
 import '../app/foundation/auth.css';
 import { useScreen } from '../context/ScreenContext';
+import { setSecureScreen } from '../lib/secureScreen';
 import {
   validatePrenom, validateNom, validateDateNaissance,
   validateCountry, validatePassword
@@ -219,6 +220,9 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     geoPaysOuverts()
       .then((liste) => { if (liste.length) setPaysList(liste); })
       .catch(() => {});
+    // Anti-capture : creation de compte = ecran sensible.
+    void setSecureScreen(true);
+    return () => { void setSecureScreen(false); };
   }, [setScreen]);
 
   const paysCourant = paysList.find((p) => p.code === pays);

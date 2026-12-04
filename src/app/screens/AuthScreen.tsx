@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import apiClient from '../../api/client';
+import { setSecureScreen } from '../../lib/secureScreen';
 import { enregistrerPasskey, etatBiometrie } from '../../v2/lib/webauthn';
 import { Icon } from '../../components/ui/Icon';
 import { ZandoMark } from '../_hors_v3/components/ZandoMark';
@@ -68,6 +69,12 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
+
+  // Anti-capture : login = ecran sensible (FLAG_SECURE sur Android).
+  useEffect(() => {
+    void setSecureScreen(true);
+    return () => { void setSecureScreen(false); };
+  }, []);
 
   const sendStep1 = async () => {
     const num = uq.trim().toUpperCase();

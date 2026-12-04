@@ -259,6 +259,10 @@ export function getToken(): string | null { return localStorage.getItem('uq_toke
 
 export function forceLogout(): void {
   ['uq_token','uq_number','uq_email','uq_pseudo','uq_name','uq_account'].forEach(k => localStorage.removeItem(k));
+  // Wallet local : sans JWT il ne doit plus rien rester sur l'appareil.
+  Object.keys(localStorage)
+    .filter((k) => k.startsWith('uq_wallet_'))
+    .forEach((k) => localStorage.removeItem(k));
   localStorage.setItem('uq_current_screen', 'login');
   window.location.reload();
 }
