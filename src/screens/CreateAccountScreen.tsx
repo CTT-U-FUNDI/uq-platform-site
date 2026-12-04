@@ -53,6 +53,20 @@ const PAYS_SECOURS: GeoPays[] = [
   { code: 'KEN', code2: 'KE', nom: 'Kenya', phone_prefix: '+254', enabled: true, region_level: 'region', region_label_fr: 'Comté' },
   { code: 'RWA', code2: 'RW', nom: 'Rwanda', phone_prefix: '+250', enabled: true, region_level: 'region', region_label_fr: 'District' },
   { code: 'UGA', code2: 'UG', nom: 'Ouganda', phone_prefix: '+256', enabled: true, region_level: 'region', region_label_fr: 'Region' },
+  // Zone FCFA — XOF (UEMOA)
+  { code: 'BEN', code2: 'BJ', nom: 'Bénin', phone_prefix: '+229', enabled: true, region_level: 'region', region_label_fr: 'Département' },
+  { code: 'BFA', code2: 'BF', nom: 'Burkina Faso', phone_prefix: '+226', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'CIV', code2: 'CI', nom: "Côte d'Ivoire", phone_prefix: '+225', enabled: true, region_level: 'region', region_label_fr: 'District' },
+  { code: 'GNB', code2: 'GW', nom: 'Guinée-Bissau', phone_prefix: '+245', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'MLI', code2: 'ML', nom: 'Mali', phone_prefix: '+223', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'NER', code2: 'NE', nom: 'Niger', phone_prefix: '+227', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'SEN', code2: 'SN', nom: 'Sénégal', phone_prefix: '+221', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'TGO', code2: 'TG', nom: 'Togo', phone_prefix: '+228', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  // Zone FCFA — XAF (CEMAC)
+  { code: 'CAF', code2: 'CF', nom: 'Centrafrique', phone_prefix: '+236', enabled: true, region_level: 'region', region_label_fr: 'Préfecture' },
+  { code: 'COG', code2: 'CG', nom: 'Congo-Brazzaville', phone_prefix: '+242', enabled: true, region_level: 'region', region_label_fr: 'Département' },
+  { code: 'GAB', code2: 'GA', nom: 'Gabon', phone_prefix: '+241', enabled: true, region_level: 'region', region_label_fr: 'Province' },
+  { code: 'GNQ', code2: 'GQ', nom: 'Guinée équatoriale', phone_prefix: '+240', enabled: true, region_level: 'region', region_label_fr: 'Province' },
 ];
 
 /** National RDC → E.164 (+243…) ; '' si vide ou invalide (9 chiffres, 8/9). */
