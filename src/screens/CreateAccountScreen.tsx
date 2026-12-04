@@ -84,6 +84,26 @@ const PAYS_SECOURS: GeoPays[] = [
   { code: 'GMB', code2: 'GM', nom: 'Gambie', phone_prefix: '+220', enabled: true, region_level: 'region', region_label_fr: 'Division' },
   { code: 'MRT', code2: 'MR', nom: 'Mauritanie', phone_prefix: '+222', enabled: true, region_level: 'region', region_label_fr: 'Wilaya' },
   { code: 'CPV', code2: 'CV', nom: 'Cap-Vert', phone_prefix: '+238', enabled: true, region_level: 'region', region_label_fr: 'Île' },
+  // Afrique de l'Est
+  { code: 'COM', code2: 'KM', nom: 'Comores', phone_prefix: '+269', enabled: true, region_level: 'region', region_label_fr: 'Île' },
+  { code: 'DJI', code2: 'DJ', nom: 'Djibouti', phone_prefix: '+253', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'ERI', code2: 'ER', nom: 'Érythrée', phone_prefix: '+291', enabled: true, region_level: 'region', region_label_fr: 'Zoba' },
+  { code: 'ETH', code2: 'ET', nom: 'Éthiopie', phone_prefix: '+251', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'SDN', code2: 'SD', nom: 'Soudan', phone_prefix: '+249', enabled: true, region_level: 'region', region_label_fr: 'Wilaya' },
+  { code: 'SOM', code2: 'SO', nom: 'Somalie', phone_prefix: '+252', enabled: true, region_level: 'region', region_label_fr: 'État' },
+  { code: 'SSD', code2: 'SS', nom: 'Soudan du Sud', phone_prefix: '+211', enabled: true, region_level: 'region', region_label_fr: 'État' },
+  // Afrique australe
+  { code: 'BWA', code2: 'BW', nom: 'Botswana', phone_prefix: '+267', enabled: true, region_level: 'region', region_label_fr: 'District' },
+  { code: 'LSO', code2: 'LS', nom: 'Lesotho', phone_prefix: '+266', enabled: true, region_level: 'region', region_label_fr: 'District' },
+  { code: 'SWZ', code2: 'SZ', nom: 'Eswatini', phone_prefix: '+268', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'MUS', code2: 'MU', nom: 'Maurice', phone_prefix: '+230', enabled: true, region_level: 'region', region_label_fr: 'District' },
+  { code: 'MWI', code2: 'MW', nom: 'Malawi', phone_prefix: '+265', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'MOZ', code2: 'MZ', nom: 'Mozambique', phone_prefix: '+258', enabled: true, region_level: 'region', region_label_fr: 'Province' },
+  { code: 'NAM', code2: 'NA', nom: 'Namibie', phone_prefix: '+264', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'SYC', code2: 'SC', nom: 'Seychelles', phone_prefix: '+248', enabled: true, region_level: 'region', region_label_fr: 'Île' },
+  { code: 'ZAF', code2: 'ZA', nom: 'Afrique du Sud', phone_prefix: '+27', enabled: true, region_level: 'region', region_label_fr: 'Province' },
+  { code: 'ZMB', code2: 'ZM', nom: 'Zambie', phone_prefix: '+260', enabled: true, region_level: 'region', region_label_fr: 'Province' },
+  { code: 'ZWE', code2: 'ZW', nom: 'Zimbabwe', phone_prefix: '+263', enabled: true, region_level: 'region', region_label_fr: 'Province' },
 ];
 
 /** National RDC → E.164 (+243…) ; '' si vide ou invalide (9 chiffres, 8/9). */
