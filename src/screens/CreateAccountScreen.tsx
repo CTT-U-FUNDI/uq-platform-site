@@ -760,13 +760,18 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 onChange={(e) => { setPaysNaissance(e.target.value); setNaissProvId(0); setNaissVilleId(0); }}
                 className="zs-field-box mb-2"
               >
-                {naissanceCon
-                  ? paysList.map(p => (
-                      <option key={p.code} value={p.code}>{p.nom}</option>
-                    ))
-                  : COUNTRIES.map(c => (
+                {naissanceCon ? (
+                  paysList.map(p => (
+                    <option key={p.code} value={p.code}>{p.nom}</option>
+                  ))
+                ) : (
+                  <>
+                    <option value="" disabled>🌍 Choisis ton pays…</option>
+                    {COUNTRIES.map(c => (
                       <option key={c.code} value={c.code}>{c.flag} {c.nom}</option>
                     ))}
+                  </>
+                )}
               </select>
               {naissGeoOk && (
                 <>
