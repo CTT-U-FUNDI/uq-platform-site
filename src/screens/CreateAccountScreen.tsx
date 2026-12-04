@@ -223,7 +223,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // ====================
 
   const goBack = () => {
-    const steps: Step[] = ['welcome', 'prenom', 'date', 'lieu', 'pays', 'adresse', 'phone', 'sms', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle'];
+    const steps: Step[] = ['welcome', 'prenom', 'date', 'lieu', 'pays', 'adresse', 'phone', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle'];
     const idx = steps.indexOf(step);
     if (idx > 0) setStep(steps[idx - 1]);
     else onBack();
@@ -339,7 +339,18 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     }
   };
 
-  const submitPhone = () => { void envoyerOtp(); };
+  /* OTP temporairement desactive : le numero est enregistre tel quel
+   * (E.164) et pourra etre verifie plus tard via les contacts de
+   * recuperation (verification_telephone a la volee). */
+  const submitPhone = () => {
+    const e164 = e164DuTelephone();
+    if (e164.replace(/\D/g, '').length < 8) {
+      setError('Numéro invalide (8 à 15 chiffres)');
+      return;
+    }
+    setTelephoneE164(e164);
+    next('password');
+  };
 
   /** Confirme le code : Firebase → /api/verify/firebase, sinon
    *  /api/verify/confirm → jeton_verifie dans les deux cas. */
@@ -594,7 +605,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // ====================
 
   const stepNumber = (() => {
-    const order: Step[] = ['welcome', 'prenom', 'date', 'lieu', 'pays', 'adresse', 'phone', 'sms', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle', 'contacts', 'promo'];
+    const order: Step[] = ['welcome', 'prenom', 'date', 'lieu', 'pays', 'adresse', 'phone', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle', 'contacts', 'promo'];
     const idx = order.indexOf(step);
     return idx >= 0 ? idx + 1 : 0;
   })();
@@ -622,7 +633,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
             <span className="au-eyebrow">Créer un compte</span>
             {stepNumber > 0 && (
-              <span className="au-count">Étape {stepNumber}/14</span>
+              <span className="au-count">Étape {stepNumber}/15</span>
             )}
           </div>
           <button type="button" onClick={() => setMenuOpen(!menuOpen)} className="au-iconbtn" aria-label="Options">
@@ -637,7 +648,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           <div className="w-full h-1 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,.14)' }}>
             <div
               className="h-full rounded-full"
-              style={{ width: `${(stepNumber / 14) * 100}%`, background: 'linear-gradient(90deg,#7c3aed,#db2777)', transition: 'width .4s' }}
+              style={{ width: `${(stepNumber / 15) * 100}%`, background: 'linear-gradient(90deg,#7c3aed,#db2777)', transition: 'width .4s' }}
             />
           </div>
         </div>
@@ -874,48 +885,17 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 autoFocus
               />
             </div>
-            <p className="text-[#8E8E9A] text-xs mt-2 text-center">Saisis ton numero sans l'indicatif — il est ajoute automatiquement.</p>
+            <p className="text-[#8E8E9A] text-xs mt-2 text-center">Saisis ton numero sans l'indicatif — il est ajoute automatiquement. La verification par code se fera plus tard.</p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
             {telephone.replace(/\D/g,'').length >= 8 && (
-              <button onClick={submitPhone} disabled={otpBusy} className="zs-btn-primary">
-                {otpBusy ? 'Envoi SMS...' : 'RECEVOIR LE CODE PAR SMS'}
+              <button onClick={submitPhone} className="zs-btn-primary">
+                CONTINUER
               </button>
             )}
           </div>
         )}
 
-        {/* ECRAN 8 : SMS — vrai code OTP (/api/verify/challenge + confirm) */}
-        {step === 'sms' && (
-          <div className="w-full max-w-sm text-center">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Code reçu par SMS</h1>
-            <p className="text-[#8E8E9A] text-sm mb-2">Un code à 6 chiffres a été envoyé au {telephoneE164 || telephone}</p>
-            {otpMessage && <p className="text-[#8E8E9A] text-[11px] mb-4">{otpMessage}</p>}
-            {otpMode === 'reportee' && (
-              <p className="text-[#FCD535] text-[11px] mb-4">Mode démo : aucun SMS réel n'est parti (fournisseur non configuré).</p>
-            )}
-            <input
-              type="tel"
-              maxLength={6}
-              value={smsCode}
-              onChange={(e) => setSmsCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              onKeyDown={(e) => e.key === 'Enter' && smsCode.length === 6 && void submitSms()}
-              placeholder="• • • • • •"
-              className="zs-field-box"
-              autoFocus
-            />
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {smsCode.length === 6 && (
-              <button onClick={() => void submitSms()} disabled={otpBusy} className="zs-btn-primary">
-                {otpBusy ? 'Vérification...' : 'VÉRIFIER'}
-              </button>
-            )}
-            <button onClick={() => void envoyerOtp()} disabled={otpBusy} className="w-full mt-3 py-2 text-[#8E8E9A] text-sm">
-              {otpBusy ? 'Envoi...' : 'Renvoyer le code'}
-            </button>
-          </div>
-        )}
-
-        {/* ECRAN 9 : MOT DE PASSE */}
+        {/* ECRAN 8 : MOT DE PASSE */}
         {step === 'password' && (
           <div className="w-full max-w-sm">
             <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Choisis ton mot de passe</h1>
