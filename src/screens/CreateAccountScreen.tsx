@@ -69,6 +69,21 @@ const PAYS_SECOURS: GeoPays[] = [
   { code: 'GNQ', code2: 'GQ', nom: 'Guinée équatoriale', phone_prefix: '+240', enabled: true, region_level: 'region', region_label_fr: 'Province' },
   { code: 'AGO', code2: 'AO', nom: 'Angola', phone_prefix: '+244', enabled: true, region_level: 'region', region_label_fr: 'Province' },
   { code: 'STP', code2: 'ST', nom: 'São Tomé-et-Principe', phone_prefix: '+239', enabled: true, region_level: 'region', region_label_fr: 'Île' },
+  // Afrique du Nord
+  { code: 'MAR', code2: 'MA', nom: 'Maroc', phone_prefix: '+212', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'DZA', code2: 'DZ', nom: 'Algérie', phone_prefix: '+213', enabled: true, region_level: 'region', region_label_fr: 'Wilaya' },
+  { code: 'TUN', code2: 'TN', nom: 'Tunisie', phone_prefix: '+216', enabled: true, region_level: 'region', region_label_fr: 'Gouvernorat' },
+  { code: 'LBY', code2: 'LY', nom: 'Libye', phone_prefix: '+218', enabled: true, region_level: 'region', region_label_fr: 'District' },
+  { code: 'EGY', code2: 'EG', nom: 'Égypte', phone_prefix: '+20', enabled: true, region_level: 'region', region_label_fr: 'Gouvernorat' },
+  // Afrique de l'Ouest
+  { code: 'NGA', code2: 'NG', nom: 'Nigeria', phone_prefix: '+234', enabled: true, region_level: 'region', region_label_fr: 'État' },
+  { code: 'GHA', code2: 'GH', nom: 'Ghana', phone_prefix: '+233', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'SLE', code2: 'SL', nom: 'Sierra Leone', phone_prefix: '+232', enabled: true, region_level: 'region', region_label_fr: 'Province' },
+  { code: 'LBR', code2: 'LR', nom: 'Libéria', phone_prefix: '+231', enabled: true, region_level: 'region', region_label_fr: 'Comté' },
+  { code: 'GIN', code2: 'GN', nom: 'Guinée', phone_prefix: '+224', enabled: true, region_level: 'region', region_label_fr: 'Région' },
+  { code: 'GMB', code2: 'GM', nom: 'Gambie', phone_prefix: '+220', enabled: true, region_level: 'region', region_label_fr: 'Division' },
+  { code: 'MRT', code2: 'MR', nom: 'Mauritanie', phone_prefix: '+222', enabled: true, region_level: 'region', region_label_fr: 'Wilaya' },
+  { code: 'CPV', code2: 'CV', nom: 'Cap-Vert', phone_prefix: '+238', enabled: true, region_level: 'region', region_label_fr: 'Île' },
 ];
 
 /** National RDC → E.164 (+243…) ; '' si vide ou invalide (9 chiffres, 8/9). */
