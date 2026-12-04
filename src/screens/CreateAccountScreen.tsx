@@ -49,6 +49,7 @@ const PAYS_SECOURS: GeoPays[] = [
   { code: 'CMR', code2: 'CM', nom: 'Cameroun', phone_prefix: '+237', enabled: true, region_level: 'region', region_label_fr: 'Region' },
   { code: 'TCD', code2: 'TD', nom: 'Tchad', phone_prefix: '+235', enabled: true, region_level: 'province', region_label_fr: 'Province' },
   { code: 'BDI', code2: 'BI', nom: 'Burundi', phone_prefix: '+257', enabled: true, region_level: 'province', region_label_fr: 'Province' },
+  { code: 'TZA', code2: 'TZ', nom: 'Tanzanie', phone_prefix: '+255', enabled: true, region_level: 'region', region_label_fr: 'Region' },
 ];
 
 /** National RDC → E.164 (+243…) ; '' si vide ou invalide (9 chiffres, 8/9). */
