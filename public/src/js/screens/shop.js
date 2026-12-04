@@ -4,6 +4,7 @@ import { icon, filled, esc, stars, on, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
 import { p2pOffers, p2pOfferCreate, p2pOfferTake } from '../core/api.js';
+import { openAllocate } from './wallet.js?v=2';
 
 /* ---------------- rendu ---------------- */
 export function render(ctx) {
@@ -97,6 +98,14 @@ function p2pBody() {
     '<div class="chips" id="p2pcur" style="padding:0 14px 8px">' +
       '<button class="chip on" data-pcur="USD">USD</button>' +
       '<button class="chip" data-pcur="CDF">CDF</button></div>' +
+    /* Conversion BORB ⇄ fiat : l'échange direct vit ici, dans le P2P —
+     * la même feuille que l'ancien bouton du coffre (openAllocate). */
+    '<div class="card tight" style="margin-bottom:12px">' +
+      '<button class="li" data-convert style="width:100%;text-align:left">' +
+        '<span class="ico" style="background:rgba(126,226,161,.12);color:#9fe8bd">' + icon('refresh') + '</span>' +
+        '<span class="txt"><b>Convertir</b><span>BORB ⇄ USD · CDF · EUR — échange direct, sans ordre</span></span>' +
+        '<span class="go">Ouvrir</span></button>' +
+    '</div>' +
     '<div class="card tight" style="margin-bottom:12px">' +
       '<div style="padding:10px 14px;display:flex;align-items:center;gap:8px">' +
         '<b style="font-size:12px">Carnet d’ordres BORB</b>' +
@@ -169,6 +178,9 @@ function mountBody(root, shop, tab) {
   qs('[data-start]', root)?.addEventListener('click', () => startFlow(shop));
 
   if (tab !== 'p2p') return;
+
+  /* Échange direct BORB ⇄ fiat — feuille partagée avec le coffre. */
+  qs('[data-convert]', root)?.addEventListener('click', () => { openAllocate(); });
 
   /* ---- Carnet d'ordres réel : /api/p2p/market/offers ---- */
   let pcur = 'USD';

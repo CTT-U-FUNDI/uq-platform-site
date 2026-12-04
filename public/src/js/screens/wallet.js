@@ -351,9 +351,6 @@ function walletScreen() {
         '<div style="padding:12px 14px 6px;display:flex;align-items:center"><b style="font-size:12.5px">Mes devises</b>' +
         '<span class="tiny" style="margin-left:auto">' + W.currencies.length + ' devise(s)</span></div>' +
         curRows +
-        '<button class="li" data-alloc><span class="ico">' + icon('refresh') + '</span>' +
-          '<span class="txt"><b>Allouer / convertir</b><span>BORB → USD · CDF · EUR (persisté)</span></span>' +
-          '<span class="go">Ouvrir</span></button>' +
       '</div>' +
 
       /* Coffre distribué Shamir 3/5 — la clé de récupération est découpée
@@ -431,7 +428,8 @@ export function mount(root) {
   qs('[data-back]', root)?.addEventListener('click', () => back());
   qs('[data-lock]', root)?.addEventListener('click', () => { lockVault(); toast('Coffre verrouillé'); window.__uqRender?.(); });
   qs('[data-trading]', root)?.addEventListener('click', () => go('/b/trading?tab=p2p'));
-  qs('[data-alloc]', root)?.addEventListener('click', () => openAllocate());
+  /* La conversion BORB ⇄ fiat vit dans UQ Trading (onglet P2P) —
+   * openAllocate est exporte pour shop.js. */
   qs('[data-vault]', root)?.addEventListener('click', () => openVault());
   qs('[data-devise]', root)?.addEventListener('click', () => {
     toggleDevise();
@@ -604,7 +602,10 @@ function qrDataUrl(text) {
  * uq_index.db) et déduit les frais plateforme. Le PIN du compte est exigé.
  * Une fois en USD/CDF/EUR, la valeur ne peut revenir en BORB qu'en repassant
  * par une conversion explicite — elle n'entre jamais dans le carnet d'ordres. */
-function openAllocate() {
+export async function openAllocate() {
+  /* La conversion vit dans UQ Trading (onglet P2P) — on peut y arriver
+   * sans avoir ouvert le coffre : on charge le wallet d'abord. */
+  if (!W.ready) await loadWallet();
   const uq = myUq();
   const det = {};
   W.currencies.forEach((c) => { det[c.code] = Number(c.balance) || 0; });
