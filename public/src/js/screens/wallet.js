@@ -608,19 +608,31 @@ function openAllocate() {
   const uq = myUq();
   const det = {};
   W.currencies.forEach((c) => { det[c.code] = Number(c.balance) || 0; });
+  let dir = 'tofiat';   // tofiat = BORB → fiat · toborb = fiat → BORB
+  let cur = 'USD';
   const m = sheet({
     title: 'Allouer / convertir',
-    lead: 'Déplace de la valeur entre le BORB et tes portefeuilles fiat. Persisté sur ton compte.',
+    lead: 'Déplace de la valeur entre le BORB et tes portefeuilles fiat.',
     body:
-      '<div class="fld"><label>Sens</label><select class="inp" id="dir">' +
-        '<option value="tofiat">BORB → devise fiat</option>' +
-        '<option value="toborb">Devise fiat → BORB</option></select></div>' +
-      '<div class="fld"><label>Devise</label><select class="inp" id="cur">' +
-        ['USD', 'CDF', 'EUR'].map((c) => '<option>' + c + '</option>').join('') + '</select></div>' +
-      '<div class="fld"><label>Montant</label><input class="inp" id="amt" inputmode="decimal" placeholder="0,00"/></div>' +
-      '<div class="fld"><label>Code PIN du compte</label><input class="inp" id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/></div>' +
-      '<p class="tiny" id="pinhint" style="margin:0">Vérification du code configuré…</p>' +
-      '<p class="tiny" id="preview" style="margin:0">Solde BORB : ' + borbDisplay() + '</p>',
+      '<div class="conv-dir">' +
+        '<button data-dir="tofiat" class="on">' + icon('sparkle') + '<span>BORB → Devise</span></button>' +
+        '<button data-dir="toborb">' + icon('refresh') + '<span>Devise → BORB</span></button>' +
+      '</div>' +
+      '<div class="conv-box">' +
+        '<div class="conv-row"><span class="conv-cur borb" id="fromCur">' + icon('shield') + ' BORB</span>' +
+        '<input class="conv-amt" id="amt" inputmode="decimal" placeholder="0,00" autocomplete="off"/></div>' +
+        '<div class="conv-mid"><span class="conv-swap">' + icon('refresh') + '</span></div>' +
+        '<div class="conv-row"><span class="conv-cur fiat" id="toCur">USD</span>' +
+        '<span class="conv-get" id="get">—</span></div>' +
+      '</div>' +
+      '<div class="conv-curpick" id="curpick">' +
+        ['USD', 'CDF', 'EUR'].map((c) =>
+          '<button data-cur="' + c + '" class="' + (c === 'USD' ? 'on' : '') + '">' + c + '</button>').join('') +
+      '</div>' +
+      '<div class="conv-pin"><input class="inp" id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/>' +
+      '<span class="lock">' + icon('lock') + '</span></div>' +
+      '<p class="tiny" id="pinhint" style="margin:0 0 8px">Vérification du code configuré…</p>' +
+      '<div class="conv-res off" id="preview"><span>Tu recevras</span><b>—</b></div>',
     actions: '<button class="btn" style="width:100%" data-go>Convertir</button>'
   });
   /* Lit l'état réel du PIN : coffre dédié configuré → code coffre ;
@@ -641,26 +653,64 @@ function openAllocate() {
     const hint = m.card.querySelector('#pinhint');
     if (hint) hint.textContent = 'Mode hors-ligne — le code local du coffre est vérifié, synchro plus tard';
   }
-  const dirEl = m.card.querySelector('#dir');
-  const curEl = m.card.querySelector('#cur');
   const amtEl = m.card.querySelector('#amt');
   const pinEl = m.card.querySelector('#pin');
+  const getEl = m.card.querySelector('#get');
   const prev = m.card.querySelector('#preview');
+  const price = borbPriceUsd();
+  const fmtN = (n, d = 2) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
+  const badge = (c) => c === 'BORB'
+    ? '<span class="conv-cur borb">' + icon('shield') + ' BORB</span>'
+    : '<span class="conv-cur fiat">' + esc(c) + '</span>';
+  /* Apercu live : montant saisi → ce que l'utilisateur recevra. */
   const paint = () => {
-    const d = dirEl.value === 'toborb' ? 'fiat → BORB' : 'BORB → fiat';
-    const detTxt = det[curEl.value] ? ' · détenu : ' + det[curEl.value].toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' ' + curEl.value : '';
-    prev.textContent = d + ' · ' + curEl.value + detTxt + ' · BORB : ' + borbDisplay();
+    const toFiat = dir === 'tofiat';
+    const from = toFiat ? 'BORB' : cur;
+    const to = toFiat ? cur : 'BORB';
+    const rows = m.card.querySelectorAll('.conv-row');
+    if (rows[0]) rows[0].firstElementChild.outerHTML = badge(from);
+    if (rows[1]) rows[1].firstElementChild.outerHTML = badge(to);
+    const amt = Number(String(amtEl.value).replace(',', '.'));
+    let got = 0, ok = false, txt = '—';
+    if (amt > 0) {
+      if (toFiat) {
+        got = usdToFiat(cur, amt * price);
+        ok = got > 0 && amt <= borbTotal() + 1e-9;
+        txt = got > 0 ? '≈ ' + fmtN(got) + ' ' + cur : 'Taux ' + cur + ' ?';
+      } else {
+        const usdVal = fiatToUsd(cur, amt);
+        got = usdVal > 0 ? usdVal / price : 0;
+        const heldCur = W.currencies.find((x) => x.code === cur);
+        const held = Number((heldCur ? heldCur.balance : det[cur]) || 0);
+        ok = got > 0 && amt <= held + 1e-9;
+        txt = got > 0 ? '≈ ' + fmtN(got) + ' BORB' : 'Taux ' + cur + ' ?';
+      }
+    }
+    getEl.textContent = txt;
+    prev.classList.toggle('off', !ok);
+    prev.querySelector('b').textContent = ok ? txt : '—';
+    prev.querySelector('span').textContent = ok ? 'Tu recevras' : (amt > 0 ? 'Montant indisponible' : 'Tu recevras');
   };
-  dirEl.addEventListener('change', paint);
-  curEl.addEventListener('change', paint);
+  m.card.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', () => {
+    dir = b.dataset.dir;
+    m.card.querySelectorAll('[data-dir]').forEach((x) => x.classList.toggle('on', x === b));
+    paint();
+  }));
+  m.card.querySelectorAll('[data-cur]').forEach((b) => b.addEventListener('click', () => {
+    cur = b.dataset.cur;
+    m.card.querySelectorAll('[data-cur]').forEach((x) => x.classList.toggle('on', x === b));
+    paint();
+  }));
+  amtEl.addEventListener('input', paint);
+  paint();
   m.card.querySelector('[data-go]').addEventListener('click', async () => {
     const amt = Number(String(amtEl.value).replace(',', '.'));
     const pin = pinEl.value.trim();
     if (!(amt > 0)) { toast('Montant invalide'); return; }
     if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); return; }
-    const toFiat = dirEl.value === 'tofiat';
-    const from = toFiat ? 'BORB' : curEl.value;
-    const to = toFiat ? curEl.value : 'BORB';
+    const toFiat = dir === 'tofiat';
+    const from = toFiat ? 'BORB' : cur;
+    const to = toFiat ? cur : 'BORB';
     const btn = m.card.querySelector('[data-go]');
     btn.disabled = true;
     /* Conversion LOCALE d'abord : le serveur injoignable ne doit jamais
@@ -669,7 +719,7 @@ function openAllocate() {
      * hors-ligne (pinOk = code configure dans le store). */
     const local = () => {
       if (!pinOk(pin)) { btn.disabled = false; toast('Code PIN incorrect'); return; }
-      const r = localConvert(uq, toFiat, curEl.value, amt);
+      const r = localConvert(uq, toFiat, cur, amt);
       if (!r.ok) { btn.disabled = false; toast(r.error || 'Conversion impossible'); return; }
       m.close();
       toast(toFiat

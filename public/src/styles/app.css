@@ -341,6 +341,44 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .tot{display:flex;justify-content:space-between;align-items:center;padding:12px 0;font-size:12px;color:var(--muted)}
 .tot b{font-size:16px;color:var(--txt)}
 
+/* ---------- conversion BORB <-> fiat ---------- */
+.conv-dir{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.conv-dir button{padding:9px 6px;border-radius:12px;border:1px solid var(--line2);background:rgba(255,255,255,.05);
+  color:var(--muted);font-size:11.5px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:6px;
+  transition:background .15s,border-color .15s,color .15s}
+.conv-dir button svg{width:13px;height:13px}
+.conv-dir button.on{background:linear-gradient(135deg,rgba(168,85,247,.28),rgba(47,124,246,.16));
+  border-color:rgba(168,85,247,.6);color:#e9d5ff}
+.conv-box{border:1px solid var(--line2);border-radius:16px;background:rgba(255,255,255,.04);padding:12px;margin-bottom:10px}
+.conv-row{display:flex;align-items:center;gap:10px}
+.conv-cur{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;
+  padding:7px 10px;border-radius:10px;min-width:88px;justify-content:center;flex:0 0 auto}
+.conv-cur.borb{background:rgba(126,226,161,.13);color:#9fe8bd;border:1px solid rgba(126,226,161,.25)}
+.conv-cur.fiat{background:rgba(168,85,247,.14);color:#d9bcff;border:1px solid rgba(168,85,247,.3)}
+.conv-amt{flex:1;min-width:0;background:transparent;border:none;outline:none;color:var(--txt);
+  font-size:22px;font-weight:800;text-align:right;font-family:inherit;padding:4px 0}
+.conv-amt::placeholder{color:var(--dim);font-weight:600;font-size:16px}
+.conv-mid{display:flex;justify-content:center;margin:1px 0}
+.conv-swap{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(255,255,255,.08);color:var(--muted);border:1px solid var(--line2)}
+.conv-swap svg{width:13px;height:13px}
+.conv-get{font-size:13px;font-weight:800;color:#9fe8bd;min-width:92px;text-align:right;flex:0 0 auto}
+.conv-curpick{display:flex;gap:6px;margin-bottom:12px}
+.conv-curpick button{flex:1;padding:8px 0;border-radius:10px;border:1px solid var(--line2);
+  background:rgba(255,255,255,.05);color:var(--muted);font-size:12px;font-weight:800;transition:.15s}
+.conv-curpick button.on{border-color:rgba(126,226,161,.55);color:#9fe8bd;background:rgba(126,226,161,.1)}
+.conv-pin{position:relative;margin-bottom:4px}
+.conv-pin .inp{padding-right:44px;letter-spacing:.3em;text-align:center;font-size:16px;font-weight:700}
+.conv-pin .lock{position:absolute;right:13px;top:50%;transform:translateY(-50%);
+  color:var(--dim);display:grid;place-items:center;pointer-events:none}
+.conv-pin .lock svg{width:15px;height:15px}
+.conv-res{margin-top:10px;padding:10px 12px;border-radius:12px;display:flex;justify-content:space-between;
+  align-items:center;gap:8px;background:rgba(126,226,161,.08);border:1px solid rgba(126,226,161,.22)}
+.conv-res span{font-size:11px;color:var(--muted)}
+.conv-res b{color:#9fe8bd;font-size:14px;white-space:nowrap}
+.conv-res.off{background:rgba(255,255,255,.04);border-color:var(--line2)}
+.conv-res.off b{color:var(--muted)}
+
 /* étapes / guide */
 .steprow{display:flex;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line2)}
 .steprow .n{width:22px;height:22px;flex:0 0 22px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:800;
