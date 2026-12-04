@@ -323,7 +323,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     if (!sexe) errs.sexe = 'Choisis ton sexe.';
     setFieldErr(errs);
     if (Object.keys(errs).length) return;
-    setNom(nom.toUpperCase());
+    setNom(nom.trim());
     next('naissance');
   };
 
@@ -404,8 +404,10 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
    *  repli sur /api/verify/challenge si Firebase est indisponible. */
   const envoyerOtp = async () => {
     const e164 = e164DuTelephone();
-    if (e164.replace(/\D/g, '').length < 8) {
-      setError('Numéro invalide (8 à 15 chiffres)');
+    const chiffres = telephone.replace(/\D/g, '');
+    if (chiffres.length < 8) {
+      setFieldError('telephone', 'Numéro trop court — 8 chiffres minimum.');
+      setStep('contact');
       return;
     }
     setOtpBusy(true);
@@ -806,11 +808,11 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 <input
                   type="text"
                   value={nom}
-                  onChange={(e) => { setNom(cleanNomInput(e.target.value.toUpperCase()).slice(0, 50)); clearFieldError('nom'); }}
+                  onChange={(e) => { setNom(cleanNomInput(e.target.value).slice(0, 50)); clearFieldError('nom'); }}
                   onKeyDown={(e) => e.key === 'Enter' && submitPrenom()}
                   onBlur={() => { if (nom.trim()) { const v = validateNom(nom); if (!v.valid) setFieldError('nom', v.error || 'Nom invalide'); } }}
                   placeholder="Ton nom de famille"
-                  className="zs-field-box zs-upper"
+                  className="zs-field-box"
                   maxLength={50}
                   autoComplete="family-name"
                 />
@@ -918,7 +920,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 ? 'Pays pris en charge — choisis le tien.'
                 : 'Nationalité ou origine hors liste — choisis ton pays dans le monde.'}
             </p>
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
+            {error && <p className="au-err" style={{textAlign:"center",marginTop:12}}>{error}</p>}
             <button onClick={submitNaissance} className="zs-btn-primary" style={{marginTop:14}}>
               CONTINUER
             </button>
@@ -1026,7 +1028,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               ))}
             </select>
 
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
+            {error && <p className="au-err" style={{textAlign:"center",marginTop:12}}>{error}</p>}
             <button onClick={submitLocalisation} className="zs-btn-primary" style={{marginTop:14}}>
               CONTINUER
             </button>
@@ -1045,7 +1047,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 >{l}</button>
               ))}
             </div>
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
+            {error && <p className="au-err" style={{textAlign:"center",marginTop:12}}>{error}</p>}
             <button onClick={submitProfil} className="zs-btn-primary" style={{marginTop:14}}>
               CONTINUER
             </button>
@@ -1089,10 +1091,10 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               </button>
             </div>
             {confirmPassword && password !== confirmPassword && (
-              <p className="text-[#F6465D] text-xs mt-1">Les mots de passe ne correspondent pas.</p>
+              <p className="au-err" style={{marginTop:4}}>Les mots de passe ne correspondent pas.</p>
             )}
             {fieldErr.confirm && <p className="au-err" style={{marginTop:2}}>{fieldErr.confirm}</p>}
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
+            {error && <p className="au-err" style={{textAlign:"center",marginTop:12}}>{error}</p>}
             <button onClick={submitSecurite} className="zs-btn-primary" style={{marginTop:14}}>
               CONTINUER
             </button>
@@ -1181,7 +1183,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 <span className="text-[#EAECEF]">politique de confidentialite</span> de UQ.
               </span>
             </label>
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
+            {error && <p className="au-err" style={{textAlign:"center",marginTop:12}}>{error}</p>}
             <button
               onClick={submitPromo}
               disabled={!consentOk}
