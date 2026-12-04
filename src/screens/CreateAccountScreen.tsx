@@ -50,6 +50,9 @@ const PAYS_SECOURS: GeoPays[] = [
   { code: 'TCD', code2: 'TD', nom: 'Tchad', phone_prefix: '+235', enabled: true, region_level: 'province', region_label_fr: 'Province' },
   { code: 'BDI', code2: 'BI', nom: 'Burundi', phone_prefix: '+257', enabled: true, region_level: 'province', region_label_fr: 'Province' },
   { code: 'TZA', code2: 'TZ', nom: 'Tanzanie', phone_prefix: '+255', enabled: true, region_level: 'region', region_label_fr: 'Region' },
+  { code: 'KEN', code2: 'KE', nom: 'Kenya', phone_prefix: '+254', enabled: true, region_level: 'region', region_label_fr: 'Comté' },
+  { code: 'RWA', code2: 'RW', nom: 'Rwanda', phone_prefix: '+250', enabled: true, region_level: 'region', region_label_fr: 'District' },
+  { code: 'UGA', code2: 'UG', nom: 'Ouganda', phone_prefix: '+256', enabled: true, region_level: 'region', region_label_fr: 'Region' },
 ];
 
 /** National RDC → E.164 (+243…) ; '' si vide ou invalide (9 chiffres, 8/9). */
