@@ -176,9 +176,14 @@
 .uq-auth input:focus-visible,.uq-auth select:focus-visible,.uq-auth button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .uq-auth .zs-field-box:focus-visible,.uq-auth .zs-area-box:focus-visible{outline:0}
 
+/* ---------- Transition entre les etapes du wizard ---------- */
+.uq-auth-stage main > div{animation:au-step .3s cubic-bezier(.2,.8,.3,1) both}
+@keyframes au-step{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+
 @media (prefers-reduced-motion:reduce){
   .uq-auth-aurora i{animation:none!important}
   .uq-auth-card{animation:none}
+  .uq-auth-stage main > div{animation:none}
 }
 @media (max-height:700px){
   .uq-auth .au-title,.uq-auth h1{font-size:1.35rem}
