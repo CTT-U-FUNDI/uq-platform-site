@@ -135,6 +135,9 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // (tous les pays pris en charge + province/ville), décochée = tous les
   // pays du monde (pas de geo seed).
   const [naissanceCon, setNaissanceCon] = useState(true);
+  // Dernier pays geo choisi — restaure la selection si l'utilisateur
+  // decoche puis re-coche la nationalite.
+  const [dernierGeoNaiss, setDernierGeoNaiss] = useState('COD');
   // Naissance : province/region + ville (ids backend)
   const [naissRegions, setNaissRegions] = useState<GeoItem[]>([]);
   const [naissVilles, setNaissVilles] = useState<GeoItem[]>([]);
@@ -152,8 +155,6 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   const [provProvId, setProvProvId] = useState(0);
   const [provVilleId, setProvVilleId] = useState(0);
   // Ville actuelle = adresse actuelle (pas de doublon) — provLib/adrLib suffisent.
-  const [villeProvenance, setVilleProvenance] = useState('');
-  const [villeActuelle, setVilleActuelle] = useState('');
   const [consentOk, setConsentOk] = useState(false);
   const [telephone, setTelephone] = useState('');
   const [smsCode, setSmsCode] = useState('');
@@ -851,7 +852,12 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <div className="mt-3">
               <select
                 value={paysNaissance}
-                onChange={(e) => { setPaysNaissance(e.target.value); setNaissProvId(0); setNaissVilleId(0); }}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setPaysNaissance(v);
+                  if (naissanceCon && paysList.some((p) => p.code === v)) setDernierGeoNaiss(v);
+                  setNaissProvId(0); setNaissVilleId(0);
+                }}
                 className="zs-field-box mb-2"
               >
                 {naissanceCon ? (
@@ -900,9 +906,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 onChange={(e) => {
                   const checked = e.target.checked;
                   setNaissanceCon(checked);
-                  setPaysNaissance(checked
-                    ? (paysList.some((p) => p.code === paysNaissance) ? paysNaissance : 'COD')
-                    : '');
+                  setPaysNaissance(checked ? dernierGeoNaiss : '');
                   setNaissProvId(0); setNaissVilleId(0);
                 }}
                 className="mt-0.5"
@@ -927,7 +931,13 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Où résides-tu, et sur quel numéro ?</h1>
             <select
               value={pays}
-              onChange={(e) => { setPays(e.target.value); setAdrProvId(0); setAdrVilleId(0); }}
+              onChange={(e) => {
+                setPays(e.target.value);
+                // Reset TOUTES les selections geo : province/ville d'adresse
+                // ET de provenance dependent du pays de residence.
+                setAdrProvId(0); setAdrVilleId(0);
+                setProvProvId(0); setProvVilleId(0);
+              }}
               className="zs-field-box mb-3"
             >
               {paysList.map(p => (
