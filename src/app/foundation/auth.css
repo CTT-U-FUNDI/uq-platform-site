@@ -184,3 +184,13 @@
   .uq-auth .au-title,.uq-auth h1{font-size:1.35rem}
   .uq-auth .zs-field-box,.uq-auth input.zs-field-box{min-height:46px}
 }
+
+/* ---------- Selects geo : chevron glass + etats ---------- */
+.uq-auth select.zs-field-box{
+  appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23bdb2da' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
+  background-repeat:no-repeat;background-position:right 14px center;
+  padding-right:38px;cursor:pointer;
+}
+.uq-auth select.zs-field-box:disabled{opacity:.4;cursor:default}
+.uq-auth select.zs-field-box optgroup{background:#1a1226;color:var(--au-mut)}

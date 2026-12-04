@@ -23,6 +23,7 @@ import {
   geoPaysOuverts, geoRegions, geoVilles,
   indicatifDe, type GeoPays, type GeoItem,
 } from '../services/geo';
+import { COUNTRIES } from '../data/countries';
 import { envoyerOtpFirebase, confirmerOtpFirebase } from '../services/phoneAuth';
 
 interface CreateAccountScreenProps {
@@ -73,7 +74,10 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // ===== GEO VERROUILLE (backend /api/geo/* — plus de saisie libre) =====
   const [paysList, setPaysList] = useState<GeoPays[]>(PAYS_SECOURS);
   const [pays, setPays] = useState('COD');              // ISO3 — pays de residence
-  const [paysNaissance, setPaysNaissance] = useState('COD'); // ISO3
+  const [paysNaissance, setPaysNaissance] = useState('COD'); // ISO3 (pays ouverts) ou ISO2 (monde)
+  // Case « nationalité congolaise » : cochée = liste geo ouverte (RDC/CMR/TCD
+  // + province/ville), décochée = tous les pays du monde (pas de geo seed).
+  const [naissanceCon, setNaissanceCon] = useState(true);
   // Naissance : province/region + ville (ids backend)
   const [naissRegions, setNaissRegions] = useState<GeoItem[]>([]);
   const [naissVilles, setNaissVilles] = useState<GeoItem[]>([]);
@@ -90,10 +94,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   const [provVilles, setProvVilles] = useState<GeoItem[]>([]);
   const [provProvId, setProvProvId] = useState(0);
   const [provVilleId, setProvVilleId] = useState(0);
-  const [actRegions, setActRegions] = useState<GeoItem[]>([]);
-  const [actVilles, setActVilles] = useState<GeoItem[]>([]);
-  const [actProvId, setActProvId] = useState(0);
-  const [actVilleId, setActVilleId] = useState(0);
+  // Ville actuelle = adresse actuelle (pas de doublon) — provLib/adrLib suffisent.
   const [villeProvenance, setVilleProvenance] = useState('');
   const [villeActuelle, setVilleActuelle] = useState('');
   const [consentOk, setConsentOk] = useState(false);
@@ -153,18 +154,23 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
 
   const paysCourant = paysList.find((p) => p.code === pays);
   const paysNaissCourant = paysList.find((p) => p.code === paysNaissance);
+  // Pays de naissance choisi dans la liste mondiale (ISO2) — pour le libelle.
+  const paysNaissMonde = COUNTRIES.find((c) => c.code === paysNaissance);
+  // Vrai si le pays de naissance a des provinces/villes geo (pays ouvert).
+  const naissGeoOk = !!paysNaissCourant;
 
   // Charge les provinces/villes quand on atteint une etape geo.
   useEffect(() => {
-    if (step === 'naissance') {
+    if (step === 'naissance' && naissGeoOk) {
       geoRegions(paysNaissance).then(setNaissRegions).catch(() => setNaissRegions([]));
+    } else if (step === 'naissance') {
+      setNaissRegions([]);
     }
     if (step === 'localisation') {
       geoRegions(pays).then(setAdrRegions).catch(() => setAdrRegions([]));
       geoRegions(pays).then(setProvRegions).catch(() => setProvRegions([]));
-      geoRegions(pays).then(setActRegions).catch(() => setActRegions([]));
     }
-  }, [step, pays, paysNaissance]);
+  }, [step, pays, paysNaissance, naissGeoOk]);
 
   useEffect(() => {
     if (naissProvId > 0) geoVilles(naissProvId).then(setNaissVilles).catch(() => setNaissVilles([]));
@@ -178,10 +184,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     if (provProvId > 0) geoVilles(provProvId).then(setProvVilles).catch(() => setProvVilles([]));
     else setProvVilles([]);
   }, [provProvId]);
-  useEffect(() => {
-    if (actProvId > 0) geoVilles(actProvId).then(setActVilles).catch(() => setActVilles([]));
-    else setActVilles([]);
-  }, [actProvId]);
+  // Ville actuelle = adresse actuelle (pas de doublon) — provLib/adrLib suffisent.
 
   /** Libelle "Ville, Province" pour les champs texte legacy. */
   const libelleGeo = (villes: GeoItem[], vid: number, regions: GeoItem[], pid: number) => {
@@ -243,15 +246,17 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     if (!v.valid) { setError(v.error || 'Prenom invalide'); return; }
     const vn = validateNom(nom);
     if (!vn.valid) { setError(vn.error || 'Nom invalide'); return; }
+    if (!sexe) { setError('Choisis ton sexe.'); return; }
     setNom(nom.toUpperCase());
     next('naissance');
   };
 
-  /** Naissance : date + province/ville de naissance (geo backend). */
+  /** Naissance : date + pays + province/ville si le pays a du geo. */
   const submitNaissance = () => {
     const v = validateDateNaissance(dateNaissance);
     if (!v.valid) { setError(v.error || 'Date invalide'); return; }
-    if (!naissProvId || !naissVilleId) {
+    if (!paysNaissance) { setError('Choisis ton pays de naissance'); return; }
+    if (naissGeoOk && (!naissProvId || !naissVilleId)) {
       setError('Choisis ta province et ta ville de naissance');
       return;
     }
@@ -269,9 +274,9 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     next('localisation');
   };
 
-  /** Localisation : adresse actuelle + provenance + ville actuelle. */
+  /** Localisation : adresse actuelle + provenance. */
   const submitLocalisation = () => {
-    if (!adrProvId || !adrVilleId || !provProvId || !provVilleId || !actProvId || !actVilleId) {
+    if (!adrProvId || !adrVilleId || !provProvId || !provVilleId) {
       setError('Choisis la province et la ville pour chaque section.');
       return;
     }
@@ -279,7 +284,6 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   };
 
   const submitProfil = () => {
-    if (!sexe) { setError('Choisis ton sexe.'); return; }
     if (!statutMarital) { setError('Choisis ta situation familiale.'); return; }
     next('securite');
   };
@@ -470,7 +474,8 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
 
   const submitPromo = async () => {
     if (!consentOk) { setError("Accepte les conditions pour créer ton compte."); return; }
-    if (!naissProvId || !naissVilleId) { setError('Lieu de naissance incomplet.'); return; }
+    if (!paysNaissance) { setError('Choisis ton pays de naissance.'); return; }
+    if (naissGeoOk && (!naissProvId || !naissVilleId)) { setError('Lieu de naissance incomplet.'); return; }
     // L'aidant saisi à l'étape contacts sera lié après création : le backend
     // /api/aidant/ajouter exige le JWT du nouveau compte — on le garde en
     // session pour que l'app puisse reprendre la demande au premier login.
@@ -487,10 +492,10 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     const telE164 = telephoneE164 || e164DuTelephone();
     // Geo verrouillee : libelles composables pour les champs legacy.
     const naissLib = libelleGeo(naissVilles, naissVilleId, naissRegions, naissProvId);
+    const nomNaiss = paysNaissCourant?.nom || paysNaissMonde?.nom || paysNaissance;
     const adrLib = libelleGeo(adrVilles, adrVilleId, adrRegions, adrProvId);
     const adresseComplete = [adresseDetail.trim(), adrLib].filter(Boolean).join(', ');
     const provLib = libelleGeo(provVilles, provVilleId, provRegions, provProvId);
-    const actLib = libelleGeo(actVilles, actVilleId, actRegions, actProvId);
     const nationalite = pays; // nationalite = pays de residence par defaut
     const neEtranger = paysNaissance !== nationalite;
 
@@ -530,7 +535,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           prenom,
           nom,
           date_naissance: dateNaissance,
-          lieu_naissance: naissLib || paysNaissance,
+          lieu_naissance: naissLib || nomNaiss,
           pays: paysCourant?.code2 || 'CD',
           adresse: adresseComplete,
           telephone: telE164,
@@ -547,7 +552,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           sexe,
           statut_marital: statutMarital,
           ville_provenance: provLib,
-          ville_actuelle: actLib,
+          ville_actuelle: adrLib,
           // Code promo du parrain : uniquement s'il a été saisi par l'utilisateur
           // (le code généré automatiquement n'est PAS un code de parrainage)
           ...(promoCode.trim() ? { code_promo_parrain: promoCode.trim().toUpperCase() } : {}),
@@ -718,8 +723,17 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               <Icon name="alert" size={14} tone="warning" />
               <span>Écris ton nom <b>exactement</b> comme sur ta pièce d'identité — il sera vérifié plus tard.</span>
             </div>
+            <p className="au-eyebrow" style={{margin:'16px 0 8px'}}>Sexe</p>
+            <div className="grid grid-cols-3 gap-3">
+              {[{v:'M',l:'♂️ Homme'},{v:'F',l:'♀️ Femme'},{v:'A',l:'⚧ Autre'}].map(({v,l}) => (
+                <button key={v} type="button"
+                  onClick={() => setSexe(v)}
+                  className={`zs-cat-tile ${sexe === v ? 'zs-selected' : ''}`}
+                >{l}</button>
+              ))}
+            </div>
             {error && <p className="au-err" style={{textAlign:"center"}}>{error}</p>}
-            {prenom.trim().length >= 2 && nom.trim().length >= 2 && (
+            {prenom.trim().length >= 2 && nom.trim().length >= 2 && sexe && (
               <button onClick={submitPrenom} className="zs-btn-primary">
                 CONTINUER
               </button>
@@ -746,37 +760,60 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 onChange={(e) => { setPaysNaissance(e.target.value); setNaissProvId(0); setNaissVilleId(0); }}
                 className="zs-field-box mb-2"
               >
-                {paysList.map(p => (
-                  <option key={p.code} value={p.code}>{p.nom}</option>
-                ))}
+                {naissanceCon
+                  ? paysList.map(p => (
+                      <option key={p.code} value={p.code}>{p.nom}</option>
+                    ))
+                  : COUNTRIES.map(c => (
+                      <option key={c.code} value={c.code}>{c.flag} {c.nom}</option>
+                    ))}
               </select>
-              <select
-                value={naissProvId || ''}
-                onChange={(e) => { setNaissProvId(Number(e.target.value)); setNaissVilleId(0); }}
-                className="zs-field-box mb-2"
-              >
-                <option value="">{paysNaissCourant?.region_label_fr || 'Province'}…</option>
-                {naissRegions.map(r => (
-                  <option key={r.id} value={r.id}>{r.nom}</option>
-                ))}
-              </select>
-              <select
-                value={naissVilleId || ''}
-                onChange={(e) => setNaissVilleId(Number(e.target.value))}
-                className="zs-field-box"
-                disabled={!naissProvId}
-              >
-                <option value="">Ville…</option>
-                {naissVilles.map(v => (
-                  <option key={v.id} value={v.id}>{v.nom}</option>
-                ))}
-              </select>
+              {naissGeoOk && (
+                <>
+                  <select
+                    value={naissProvId || ''}
+                    onChange={(e) => { setNaissProvId(Number(e.target.value)); setNaissVilleId(0); }}
+                    className="zs-field-box mb-2"
+                  >
+                    <option value="">{paysNaissCourant?.region_label_fr || 'Province'}…</option>
+                    {naissRegions.map(r => (
+                      <option key={r.id} value={r.id}>{r.nom}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={naissVilleId || ''}
+                    onChange={(e) => setNaissVilleId(Number(e.target.value))}
+                    className="zs-field-box"
+                    disabled={!naissProvId}
+                  >
+                    <option value="">Ville…</option>
+                    {naissVilles.map(v => (
+                      <option key={v.id} value={v.id}>{v.nom}</option>
+                    ))}
+                  </select>
+                </>
+              )}
             </div>
+            <label className="flex items-center gap-2 mt-3 mb-1 cursor-pointer" style={{lineHeight:1.4}}>
+              <input
+                type="checkbox"
+                checked={naissanceCon}
+                onChange={(e) => {
+                  setNaissanceCon(e.target.checked);
+                  setPaysNaissance(e.target.checked ? 'COD' : '');
+                  setNaissProvId(0); setNaissVilleId(0);
+                }}
+                className="mt-0.5"
+              />
+              <span className="text-[#8E8E9A] text-xs">🇨🇩 Je suis de nationalité congolaise</span>
+            </label>
             <p className="text-[#8E8E9A] text-xs mt-2 text-center">
-              Comme sur ta carte d'identite ou ton passeport.
+              {naissanceCon
+                ? "Comme sur ta carte d'identite ou ton passeport."
+                : 'Choisis ton pays de naissance dans le monde.'}
             </p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {dateNaissance && naissProvId > 0 && naissVilleId > 0 && (
+            {dateNaissance && paysNaissance && (!naissGeoOk || (naissProvId > 0 && naissVilleId > 0)) && (
               <button onClick={submitNaissance} className="zs-btn-primary">
                 CONTINUER
               </button>
@@ -880,33 +917,11 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               ))}
             </select>
 
-            <p className="au-eyebrow" style={{marginBottom:6}}>Ville actuelle</p>
-            <select
-              value={actProvId || ''}
-              onChange={(e) => { setActProvId(Number(e.target.value)); setActVilleId(0); }}
-              className="zs-field-box mb-2"
-            >
-              <option value="">{paysCourant?.region_label_fr || 'Province'}…</option>
-              {actRegions.map(r => (
-                <option key={r.id} value={r.id}>{r.nom}</option>
-              ))}
-            </select>
-            <select
-              value={actVilleId || ''}
-              onChange={(e) => setActVilleId(Number(e.target.value))}
-              className="zs-field-box"
-              disabled={!actProvId}
-            >
-              <option value="">Ville…</option>
-              {actVilles.map(v => (
-                <option key={v.id} value={v.id}>{v.nom}</option>
-              ))}
-            </select>
             <p className="text-[#8E8E9A] text-xs mt-2 text-center">
               Province et ville sont verifiees par le serveur — pas de texte libre.
             </p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {adrProvId > 0 && adrVilleId > 0 && provProvId > 0 && provVilleId > 0 && actProvId > 0 && actVilleId > 0 && (
+            {adrProvId > 0 && adrVilleId > 0 && provProvId > 0 && provVilleId > 0 && (
               <button onClick={submitLocalisation} className="zs-btn-primary">
                 CONTINUER
               </button>
@@ -917,17 +932,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
         {/* ECRAN : PROFIL — sexe + situation familiale */}
         {step === 'profil' && (
           <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:18}}>Quelques infos pour ton profil</h1>
-            <p className="au-eyebrow" style={{marginBottom:8}}>Sexe</p>
-            <div className="grid grid-cols-3 gap-3 mb-5">
-              {[{v:'M',l:'♂️ Homme'},{v:'F',l:'♀️ Femme'},{v:'A',l:'⚧ Autre'}].map(({v,l}) => (
-                <button key={v} type="button"
-                  onClick={() => setSexe(v)}
-                  className={`zs-cat-tile ${sexe === v ? 'zs-selected' : ''}`}
-                >{l}</button>
-              ))}
-            </div>
-            <p className="au-eyebrow" style={{marginBottom:8}}>Situation familiale</p>
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:18}}>Ta situation familiale ?</h1>
             <div className="grid grid-cols-2 gap-3">
               {[{v:'celibataire',l:'💍 Célibataire'},{v:'marie',l:'💒 Marié(e)'},{v:'divorce',l:'💔 Divorcé(e)'},{v:'veuf',l:'🕊️ Veuf(ve)'}].map(({v,l}) => (
                 <button key={v} type="button"
