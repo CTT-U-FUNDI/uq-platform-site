@@ -13,6 +13,7 @@ import {
 } from '../components/ui/UQIcons';
 import { FixoAssistant } from '../components/ui/FixoAssistant';
 import '../app/foundation/theme.css';
+import '../app/foundation/auth.css';
 import { useScreen } from '../context/ScreenContext';
 import {
   validatePrenom, validateNom, validateDateNaissance,
@@ -222,7 +223,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // ====================
 
   const goBack = () => {
-    const steps: Step[] = ['welcome', 'prenom', 'nom', 'date', 'lieu', 'pays', 'adresse', 'phone', 'sms', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle'];
+    const steps: Step[] = ['welcome', 'prenom', 'date', 'lieu', 'pays', 'adresse', 'phone', 'sms', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle'];
     const idx = steps.indexOf(step);
     if (idx > 0) setStep(steps[idx - 1]);
     else onBack();
@@ -240,12 +241,8 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   const submitPrenom = () => {
     const v = validatePrenom(prenom);
     if (!v.valid) { setError(v.error || 'Prenom invalide'); return; }
-    next('nom');
-  };
-
-  const submitNom = () => {
-    const v = validateNom(nom);
-    if (!v.valid) { setError(v.error || 'Nom invalide'); return; }
+    const vn = validateNom(nom);
+    if (!vn.valid) { setError(vn.error || 'Nom invalide'); return; }
     setNom(nom.toUpperCase());
     next('date');
   };
@@ -597,13 +594,15 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // ====================
 
   const stepNumber = (() => {
-    const order: Step[] = ['welcome', 'prenom', 'nom', 'date', 'lieu', 'pays', 'adresse', 'phone', 'sms', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle', 'contacts', 'promo'];
+    const order: Step[] = ['welcome', 'prenom', 'date', 'lieu', 'pays', 'adresse', 'phone', 'sms', 'password', 'password2', 'sexe', 'statut_marital', 'ville_provenance', 'ville_actuelle', 'contacts', 'promo'];
     const idx = order.indexOf(step);
     return idx >= 0 ? idx + 1 : 0;
   })();
 
   return (
-    <div className="zs-root uq-spatial-background ca-wizard min-h-screen flex flex-col relative overflow-hidden text-[var(--uq-text-primary)]">
+    <div className="zs-root ca-wizard uq-auth min-h-screen flex flex-col relative overflow-hidden text-[var(--uq-text-primary)]">
+      <div className="uq-auth-aurora" aria-hidden="true"><i /><i /><i /></div>
+      <div className="uq-auth-card" style={{ flex: '1 1 auto', width: 'min(100%,430px)', margin: '12px auto' }}>
       {/* Meme etat visuel que l'ecran de connexion : boutons pleine largeur,
           titres ajustes, champs identiques (zs-field-box / zs-btn-primary). */}
       <style>{`
@@ -616,17 +615,17 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
       {/* HEADER                                                      */}
       {/* ═══════════════════════════════════════════════════════════ */}
       {step !== 'welcome' && step !== 'creating' && step !== 'success' && (
-        <header className="relative z-10 flex items-center justify-between px-4 py-4">
-          <button onClick={goBack} className="w-10 h-10 rounded-full bg-[#1A1A24] border border-[#2A2A38] flex items-center justify-center text-[#EAECEF] active:scale-90 transition-all">
-            <Icon name="arrowLeft" size={20} />
+        <header className="au-top" style={{ padding: '14px 22px 4px' }}>
+          <button type="button" onClick={goBack} className="au-iconbtn" aria-label="Retour">
+            <Icon name="arrowLeft" size={18} />
           </button>
-          <div className="flex flex-col items-center">
-            <span className="text-xs text-[#8E8E9A] uppercase tracking-wider">CREER UN COMPTE</span>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+            <span className="au-eyebrow">Créer un compte</span>
             {stepNumber > 0 && (
-              <span className="text-[10px] text-[#5A5A6A]">Etape {stepNumber}/15</span>
+              <span className="au-count">Étape {stepNumber}/14</span>
             )}
           </div>
-          <button onClick={() => setMenuOpen(!menuOpen)} className="w-10 h-10 rounded-full bg-[#1A1A24] border border-[#2A2A38] flex items-center justify-center text-[#EAECEF] active:scale-90 transition-all">
+          <button type="button" onClick={() => setMenuOpen(!menuOpen)} className="au-iconbtn" aria-label="Options">
             <IconMoreVertical size={18} />
           </button>
         </header>
@@ -634,11 +633,11 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
 
       {/* Progress bar */}
       {step !== 'welcome' && step !== 'creating' && step !== 'success' && stepNumber > 0 && (
-        <div className="relative z-10 px-4 pb-2">
-          <div className="w-full h-1 bg-[#1A1A24] rounded-full overflow-hidden">
+        <div className="relative z-10 px-[22px] pb-2">
+          <div className="w-full h-1 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,.14)' }}>
             <div
               className="h-full rounded-full"
-              style={{ width: `${(stepNumber / 15) * 100}%`, background: 'linear-gradient(90deg,#e63946,#8a2be2)' }}
+              style={{ width: `${(stepNumber / 14) * 100}%`, background: 'linear-gradient(90deg,#7c3aed,#db2777)', transition: 'width .4s' }}
             />
           </div>
         </div>
@@ -665,7 +664,8 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
       {/* ═══════════════════════════════════════════════════════════ */}
       {/* CONTENU                                                     */}
       {/* ═══════════════════════════════════════════════════════════ */}
-      <main className="flex-1 flex flex-col items-center justify-center px-6 relative z-10">
+      <div className="uq-auth-stage" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      <main className="flex-1 flex flex-col items-center justify-center px-6 relative z-10" style={{ minHeight: '100%' }}>
 
         {/* ECRAN 1 : BIENVENUE */}
         {step === 'welcome' && (
@@ -684,48 +684,37 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           </div>
         )}
 
-        {/* ECRAN 2 : PRENOM */}
+        {/* ECRAN 2 : IDENTITE — prenom + nom de famille */}
         {step === 'prenom' && (
           <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Comment doit-on t'appeler ?</h1>
-            <input
-              type="text"
-              value={prenom}
-              onChange={(e) => setPrenom(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && submitPrenom()}
-              placeholder="Jean"
-              className="zs-field-box"
-              autoFocus
-            />
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {prenom.length >= 2 && (
-              <button onClick={submitPrenom} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* ECRAN 3 : NOM */}
-        {step === 'nom' && (
-          <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Quel est ton nom de famille ?</h1>
-            <div className="zs-field-box">
-              <p className="text-[#FCD535] text-xs"><Icon name="alert" size={14} tone="warning" /> Ecris ton nom EXACTEMENT comme sur ta piece d'identite (carte, passeport).</p>
-              <p className="text-[#8E8E9A] text-[10px] mt-1">Ce nom sera verifie plus tard dans ton profil.</p>
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:6}}>Comment doit-on t'appeler ?</h1>
+            <p className="au-sub" style={{textAlign:"center",marginBottom:18}}>Ton prénom et ton nom de famille.</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <input
+                type="text"
+                value={prenom}
+                onChange={(e) => setPrenom(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && submitPrenom()}
+                placeholder="Prénom — Jean"
+                className="zs-field-box"
+                autoFocus
+              />
+              <input
+                type="text"
+                value={nom}
+                onChange={(e) => setNom(e.target.value.toUpperCase())}
+                onKeyDown={(e) => e.key === 'Enter' && submitPrenom()}
+                placeholder="Nom de famille — MUTOMBO"
+                className="zs-field-box zs-upper"
+              />
             </div>
-            <input
-              type="text"
-              value={nom}
-              onChange={(e) => setNom(e.target.value.toUpperCase())}
-              onKeyDown={(e) => e.key === 'Enter' && submitNom()}
-              placeholder="MUTOMBO"
-              className="zs-field-box zs-upper"
-              autoFocus
-            />
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {nom.length >= 2 && (
-              <button onClick={submitNom} className="zs-btn-primary">
+            <div className="au-note" style={{ marginTop: 14 }}>
+              <Icon name="alert" size={14} tone="warning" />
+              <span>Écris ton nom <b>exactement</b> comme sur ta pièce d'identité — il sera vérifié plus tard.</span>
+            </div>
+            {error && <p className="au-err" style={{textAlign:"center"}}>{error}</p>}
+            {prenom.trim().length >= 2 && nom.trim().length >= 2 && (
+              <button onClick={submitPrenom} className="zs-btn-primary">
                 CONTINUER
               </button>
             )}
@@ -1271,6 +1260,8 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
         )}
 
       </main>
+      </div>
+      </div>{/* /uq-auth-card */}
 
       {/* FENETRE UQ AI */}
       {showUQAI && (

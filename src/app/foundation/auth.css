@@ -1,0 +1,186 @@
+/* ============================================================
+   UQ AUTH — écrans connexion & création de compte
+   Design issu de ecrans_connexion-creation.html :
+   fond aurora animé, carte glass, Bricolage Grotesque,
+   dégradé violet → rose. Scope : .uq-auth uniquement.
+   ============================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,650;12..96,800&display=swap');
+
+.uq-auth{
+  --au-bg:#0b0716;
+  --au-tx:#f6f2ff;
+  --au-mut:#bdb2da;
+  --au-line:rgba(255,255,255,.15);
+  --au-fill:rgba(255,255,255,.06);
+  --au-v:#a66bff;
+  --au-ok:#5be3a0;
+  --au-err:#ff8aa4;
+  --au-grad:linear-gradient(135deg,#7c3aed,#db2777);
+  --au-font:'Bricolage Grotesque',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  position:relative;
+  font-family:var(--au-font);
+  color:var(--au-tx);
+  background:var(--au-bg);
+  color-scheme:dark;
+}
+
+/* ---------- Aurore : 3 nappes floutées animées ---------- */
+.uq-auth-aurora{position:fixed;inset:0;overflow:hidden;z-index:0;pointer-events:none}
+.uq-auth-aurora i{position:absolute;width:70vmax;height:70vmax;border-radius:50%;filter:blur(90px);opacity:.5;will-change:transform}
+.uq-auth-aurora i:nth-child(1){background:#ff3366;top:-30vmax;left:-20vmax;animation:au-d1 22s infinite alternate ease-in-out}
+.uq-auth-aurora i:nth-child(2){background:#3a6eff;top:-20vmax;right:-30vmax;animation:au-d2 26s infinite alternate ease-in-out}
+.uq-auth-aurora i:nth-child(3){background:#9b4dff;bottom:-35vmax;left:10vmax;animation:au-d3 30s infinite alternate ease-in-out}
+@keyframes au-d1{to{transform:translate(18vmax,12vmax) scale(1.15)}}
+@keyframes au-d2{to{transform:translate(-14vmax,18vmax) scale(.9)}}
+@keyframes au-d3{to{transform:translate(12vmax,-14vmax) scale(1.1)}}
+
+/* ---------- Carte glass centrée ---------- */
+.uq-auth-card{
+  position:relative;z-index:1;
+  width:min(100%,420px);
+  max-height:min(calc(100dvh - 24px),760px);
+  margin:12px auto;
+  display:flex;flex-direction:column;
+  border-radius:28px;
+  background:rgba(20,12,38,.74);
+  backdrop-filter:blur(28px) saturate(1.3);
+  -webkit-backdrop-filter:blur(28px) saturate(1.3);
+  border:1px solid var(--au-line);
+  box-shadow:0 30px 70px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.1);
+  animation:au-pop .6s cubic-bezier(.2,.9,.3,1.15) both;
+  overflow:hidden;
+}
+@keyframes au-pop{from{opacity:0;transform:translateY(16px) scale(.96)}}
+.uq-auth-stage{flex:1;min-height:0;overflow-y:auto;padding:14px 22px 8px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+.uq-auth-stage::-webkit-scrollbar{width:4px}
+.uq-auth-stage::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:4px}
+
+/* ---------- Typo ---------- */
+.uq-auth h1,.uq-auth .au-title{
+  font-size:1.6rem;line-height:1.15;font-weight:650;letter-spacing:-.025em;
+  color:var(--au-tx);outline:none;
+}
+.uq-auth .au-sub{margin-top:6px;font-size:.92rem;color:var(--au-mut);line-height:1.45}
+.uq-auth .au-eyebrow{font-size:.72rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--au-mut)}
+.uq-auth .au-count{font-size:.8rem;color:var(--au-mut);min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums}
+
+/* ---------- Champs (écrasent zs-field-box dans ce scope) ---------- */
+.uq-auth .zs-field-box,.uq-auth .zs-area-box,.uq-auth select.zs-field-box{
+  min-height:52px;height:auto;
+  padding:0 16px;
+  display:flex;align-items:center;
+  background:var(--au-fill);
+  border:1px solid var(--au-line);
+  border-radius:14px;
+  color:var(--au-tx);
+  font-family:var(--au-font);
+  font-size:1rem;
+  box-shadow:none;
+  transition:border-color .2s,box-shadow .2s,background .2s;
+}
+.uq-auth input.zs-field-box{height:52px}
+.uq-auth textarea.zs-area-box{height:auto;padding:14px 16px;align-items:flex-start}
+.uq-auth .zs-field-box:focus,.uq-auth .zs-area-box:focus,.uq-auth select.zs-field-box:focus{
+  border-color:var(--au-v);
+  background:rgba(255,255,255,.09);
+  box-shadow:0 0 0 4px rgba(166,107,255,.22);
+}
+.uq-auth .zs-field-box::placeholder,.uq-auth input::placeholder{color:rgba(255,255,255,.3)}
+.uq-auth select.zs-field-box option{background:#1a1226;color:#fff}
+.uq-auth .zs-upper{text-transform:uppercase;letter-spacing:.05em}
+
+/* ---------- Boutons (écrasent zs-btn-*) ---------- */
+.uq-auth .zs-btn-primary{
+  width:100%;min-height:52px;height:auto;
+  padding:0 18px;
+  border-radius:14px;
+  border:1px solid rgba(255,255,255,.28);
+  background:var(--au-grad);
+  font-family:var(--au-font);
+  font-size:1rem;font-weight:600;letter-spacing:.01em;
+  box-shadow:0 10px 30px rgba(124,58,237,.45),inset 0 1px 0 rgba(255,255,255,.28);
+  transition:transform .15s,box-shadow .2s,filter .2s;
+}
+.uq-auth .zs-btn-primary:hover{filter:brightness(1.08);box-shadow:0 12px 36px rgba(219,39,119,.45),inset 0 1px 0 rgba(255,255,255,.28)}
+.uq-auth .zs-btn-primary:active{transform:scale(.98)}
+.uq-auth .zs-btn-primary:disabled{
+  background:var(--au-fill);border-color:var(--au-line);
+  color:rgba(255,255,255,.35);box-shadow:none;filter:none;
+}
+.uq-auth .zs-btn-secondary{
+  width:100%;min-height:52px;height:auto;
+  padding:0 18px;
+  border-radius:14px;
+  border:1px solid var(--au-line);
+  background:var(--au-fill);
+  font-family:var(--au-font);
+  font-size:.95rem;font-weight:600;color:var(--au-mut);
+  transition:background .2s,color .2s,transform .15s;
+}
+.uq-auth .zs-btn-secondary:hover{background:rgba(255,255,255,.12);color:var(--au-tx)}
+.uq-auth .zs-btn-secondary:active{transform:scale(.98)}
+.uq-auth .au-link{
+  background:none;border:0;color:#d9c2ff;cursor:pointer;
+  font-family:var(--au-font);font-size:.88rem;
+  text-decoration:underline;text-underline-offset:3px;padding:4px 0;
+}
+.uq-auth .au-link:hover{color:#fff}
+
+/* ---------- Header wizard (retour + segments + compteur) ---------- */
+.uq-auth .au-top{display:flex;align-items:center;gap:10px;min-height:44px;padding:14px 22px 4px;flex-shrink:0}
+.uq-auth .au-iconbtn{
+  width:36px;height:36px;flex-shrink:0;border-radius:50%;
+  border:1px solid var(--au-line);background:var(--au-fill);
+  display:grid;place-items:center;cursor:pointer;color:var(--au-mut);
+  transition:background .2s,color .2s;
+}
+.uq-auth .au-iconbtn:hover{background:rgba(255,255,255,.14);color:#fff}
+.uq-auth .au-segs{flex:1;display:flex;gap:4px}
+.uq-auth .au-seg{flex:1;height:4px;border-radius:4px;background:rgba(255,255,255,.14);transition:background .4s}
+.uq-auth .au-seg.done{background:var(--au-v)}
+.uq-auth .au-seg.cur{background:var(--au-grad)}
+
+/* ---------- Messages d'erreur / notes ---------- */
+.uq-auth .au-err{margin-top:8px;font-size:.8rem;line-height:1.35;color:var(--au-err)}
+.uq-auth .au-note{
+  display:flex;gap:10px;align-items:flex-start;
+  font-size:.82rem;line-height:1.5;color:var(--au-mut);
+  padding:12px 14px;border-radius:14px;margin-bottom:14px;
+  background:rgba(166,107,255,.09);border:1px solid rgba(166,107,255,.22);
+}
+.uq-auth .au-note svg{width:18px;height:18px;margin-top:1px;color:#cfaaff;flex-shrink:0}
+
+/* ---------- Titres d'étapes (zs-title-xl) ---------- */
+.uq-auth .zs-title-xl{
+  font-family:var(--au-font);
+  font-size:1.45rem;font-weight:650;letter-spacing:-.02em;
+  color:var(--au-tx);
+}
+
+/* ---------- Palette : harmonise les utilitaires Tailwind en dur
+   utilises dans les etapes du wizard ---------- */
+.uq-auth [class*="text-[#8E8E9A]"]{color:var(--au-mut)!important}
+.uq-auth [class*="text-[#5A5A6A]"]{color:#6f6590!important}
+.uq-auth [class*="text-[#F6465D]"]{color:var(--au-err)!important}
+.uq-auth [class*="text-[#EAECEF]"]{color:var(--au-tx)!important}
+.uq-auth [class*="text-[#cfd6e4]"]{color:var(--au-mut)!important}
+.uq-auth [class*="text-[#FCD535]"]{color:#ffd166!important}
+.uq-auth [class*="bg-[#1A1A24]"]{background:rgba(255,255,255,.08)!important}
+.uq-auth [class*="border-[#2A2A38]"]{border-color:var(--au-line)!important}
+.uq-auth [class*="bg-[#1A1A24]/95"],.uq-auth [class*="bg-[#1A1A24]/90"]{background:rgba(26,18,44,.92)!important}
+
+/* ---------- Divers ---------- */
+.uq-auth .au-mark{display:flex;justify-content:center;margin-bottom:14px}
+.uq-auth ::selection{background:rgba(166,107,255,.4)}
+.uq-auth input:focus-visible,.uq-auth select:focus-visible,.uq-auth button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.uq-auth .zs-field-box:focus-visible,.uq-auth .zs-area-box:focus-visible{outline:0}
+
+@media (prefers-reduced-motion:reduce){
+  .uq-auth-aurora i{animation:none!important}
+  .uq-auth-card{animation:none}
+}
+@media (max-height:700px){
+  .uq-auth .au-title,.uq-auth h1{font-size:1.35rem}
+  .uq-auth .zs-field-box,.uq-auth input.zs-field-box{min-height:46px}
+}

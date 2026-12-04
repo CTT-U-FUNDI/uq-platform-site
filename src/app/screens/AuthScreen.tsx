@@ -6,6 +6,7 @@ import { ZandoMark } from '../_hors_v3/components/ZandoMark';
 import { AuthAiSheet } from '../_hors_v3/components/AuthAiSheet';
 import { PhoneLoginSheet } from './PhoneLoginSheet';
 import '../foundation/theme.css';
+import '../foundation/auth.css';
 
 type AuthStep = 'account' | 'password' | 'pin';
 
@@ -237,10 +238,27 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
   };
 
   return (
-    <div className="zs-root uq-auth-shell" style={{ paddingBottom: 'calc(clamp(20px,6vh,48px) + env(safe-area-inset-bottom, 0px))' }}>
-      {/* Logo */}
-      <div style={{ textAlign: 'center', marginBottom: 30 }}>
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+    <div className="zs-root uq-auth uq-auth-shell" style={{ paddingBottom: 'calc(clamp(20px,6vh,48px) + env(safe-area-inset-bottom, 0px))' }}>
+      <div className="uq-auth-aurora" aria-hidden="true"><i /><i /><i /></div>
+      <div className="uq-auth-card">
+      {/* En-tête : retour + segments sur les étapes 2 et 3 */}
+      {step !== 'account' && (
+        <div className="au-top">
+          <button type="button" className="au-iconbtn" onClick={goBack} aria-label="Retour">
+            <Icon name="arrowLeft" size={18} />
+          </button>
+          <div className="au-segs" aria-hidden="true">
+            <span className={"au-seg " + (step === 'password' ? 'cur' : 'done')} />
+            <span className={"au-seg " + (step === 'pin' ? 'cur' : '')} />
+            <span className="au-seg" />
+          </div>
+          <span className="au-count">{step === 'password' ? '2/3' : '3/3'}</span>
+        </div>
+      )}
+      <div className="uq-auth-stage">
+      {/* Logo + titre */}
+      <div style={{ textAlign: 'center', marginBottom: 26 }}>
+        <div className="au-mark">
           <div style={{ position: 'relative', borderRadius: '24%', overflow: 'hidden', boxShadow: '0 12px 32px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.06)' }}>
             <ZandoMark size={64} zoom={1.08} />
             <div
@@ -253,19 +271,18 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
             />
           </div>
         </div>
-        <div style={{ fontSize: 13, color: '#ffffff', marginTop: 6, fontWeight: 600, letterSpacing: '.02em' }}>
-          {step === 'account' ? (
-            <>
-              Saisis ton ID <span style={{ color: '#3b9dff', fontWeight: 800 }}>UQ</span>
-            </>
-          ) : step === 'password' ? 'Mot de passe' : 'Vérification PIN'}
-        </div>
+        <h1 className="au-title" style={{ fontSize: step === 'account' ? '1.45rem' : '1.3rem' }}>
+          {step === 'account' ? <>Saisis ton ID <span style={{ color: 'var(--au-v)', fontWeight: 800 }}>UQ</span></> : step === 'password' ? 'Mot de passe' : 'Vérification PIN'}
+        </h1>
+        <p className="au-sub">
+          {step === 'account' ? 'Entre ton numéro UQ pour continuer.' : step === 'password' ? 'Le mot de passe de ton compte UQ.' : 'Saisis le code PIN de connexion.'}
+        </p>
       </div>
 
       {step === 'account' && (
         <div className="uq-auth-form">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, background: 'var(--surface)', borderRadius: 18, padding: '6px 10px 6px 50px', minHeight: 50, width: 'min(280px, 100%)', margin: '0 auto' }}>
-            <span style={{ fontWeight: 800, letterSpacing: 1, color: '#3b9dff', flex: 'none' }}>UQ-</span>
+          <div className="zs-field-box" style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 14px', minHeight: 52, width: 'min(280px, 100%)', margin: '0 auto' }}>
+            <span style={{ fontWeight: 800, letterSpacing: 1, color: 'var(--au-v)', flex: 'none' }}>UQ-</span>
             <input
               value={uq.replace(/^UQ-/i, '')}
               onChange={(e) => {
@@ -277,7 +294,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
               autoComplete="username"
               autoFocus
               maxLength={15}
-              style={{ width: '14ch', border: 'none', outline: 'none', background: 'transparent', color: '#fff', fontFamily: 'inherit', fontSize: 15, letterSpacing: 1, textAlign: 'left' }}
+              style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 15, letterSpacing: 1 }}
             />
           </div>
           {(() => {
@@ -288,20 +305,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
                 className="zs-btn-primary"
                 disabled={busy || !ready}
                 onClick={sendStep1}
-                style={{
-                  display: 'block',
-                  width: 'min(220px, 72%)',
-                  minHeight: 44,
-                  margin: '0 auto',
-                  borderRadius: 14,
-                  border: ready ? '1px solid rgba(59,157,255,.6)' : '1px solid rgba(255,255,255,.1)',
-                  background: ready
-                    ? 'linear-gradient(135deg,#3b9dff,#8a2be2)'
-                    : 'rgba(255,255,255,.06)',
-                  color: ready ? '#fff' : 'rgba(255,255,255,.35)',
-                  boxShadow: ready ? '0 4px 16px rgba(59,157,255,.3)' : 'none',
-                  transition: 'all .5s ease',
-                }}
+                style={{ display: 'block', width: 'min(280px, 100%)', margin: '14px auto 0' }}
               >
                 {busy ? 'Vérification…' : 'Continuer'}
               </button>
@@ -357,6 +361,10 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
           </div>
         </div>
       )}
+
+      <p className="au-sub" style={{ textAlign: 'center', fontSize: 10, marginTop: 26, letterSpacing: '.04em', color: '#5a5470' }}>UQZ · ton marché de poche</p>
+      </div>
+      </div>
 
       {(() => {
         const isInfo = Boolean(info) && !error;
@@ -430,8 +438,6 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         </div>
         ) : null;
       })()}
-      <p style={{ color: '#3f3f4a', fontSize: 9.5, marginTop: 34, textAlign: 'center', letterSpacing: '.04em' }}>UQZ · ton marché de poche</p>
-
       {/* Menu 3 points : options d'accès centrées */}
 
       {menuOpen && (
