@@ -602,6 +602,18 @@ function qrDataUrl(text) {
  * uq_index.db) et déduit les frais plateforme. Le PIN du compte est exigé.
  * Une fois en USD/CDF/EUR, la valeur ne peut revenir en BORB qu'en repassant
  * par une conversion explicite — elle n'entre jamais dans le carnet d'ordres. */
+/* Acces lecture pour les autres ecrans (P2P trading) : soldes reels
+ * charges par loadWallet — BORB ledger + fiat detenu + etat reseau. */
+export function walletBalances() {
+  return {
+    ready: W.ready,
+    online: W.online,
+    borb: borbTotal(),
+    frozen: (W.borb && W.borb.balance && Number(W.borb.balance.frozen_points)) || 0,
+    currencies: W.currencies.map((c) => ({ code: c.code, balance: Number(c.balance) || 0 }))
+  };
+}
+
 export async function openAllocate() {
   /* La conversion vit dans UQ Trading (onglet P2P) — on peut y arriver
    * sans avoir ouvert le coffre : on charge le wallet d'abord. */
@@ -615,6 +627,7 @@ export async function openAllocate() {
     title: 'Allouer / convertir',
     lead: 'Déplace de la valeur entre le BORB et tes portefeuilles fiat.',
     body:
+      '<div class="conv-bal" id="convbal"></div>' +
       '<div class="conv-dir">' +
         '<button data-dir="tofiat" class="on">' + icon('sparkle') + '<span>BORB → Devise</span></button>' +
         '<button data-dir="toborb">' + icon('refresh') + '<span>Devise → BORB</span></button>' +
@@ -663,8 +676,20 @@ export async function openAllocate() {
   const badge = (c) => c === 'BORB'
     ? '<span class="conv-cur borb">' + icon('shield') + ' BORB</span>'
     : '<span class="conv-cur fiat">' + esc(c) + '</span>';
+  const balEl = m.card.querySelector('#convbal');
+  /* Soldes disponibles : BORB fongible + chaque devise fiat détenue —
+   * visibles AVANT de choisir le sens, comme sur une vraie exchange. */
+  const paintBal = () => {
+    const chips = ['<span class="cb-chip borb">' + icon('shield') + '<b>' + fmtN(borbTotal()) + '</b> BORB</span>'];
+    W.currencies.forEach((c) => {
+      const n = Number(c.balance) || 0;
+      if (n > 0) chips.push('<span class="cb-chip fiat"><b>' + fmtN(n) + '</b> ' + esc(c.code) + '</span>');
+    });
+    balEl.innerHTML = chips.join('');
+  };
   /* Apercu live : montant saisi → ce que l'utilisateur recevra. */
   const paint = () => {
+    paintBal();
     const toFiat = dir === 'tofiat';
     const from = toFiat ? 'BORB' : cur;
     const to = toFiat ? cur : 'BORB';

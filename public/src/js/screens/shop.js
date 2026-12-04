@@ -3,8 +3,8 @@ import { state, save, toggleFollow } from '../core/store.js';
 import { icon, filled, esc, stars, on, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
-import { p2pOffers, p2pOfferCreate, p2pOfferTake } from '../core/api.js';
-import { openAllocate } from './wallet.js?v=2';
+import { p2pOffers, p2pOfferCreate, p2pOfferTake, serverHealth } from '../core/api.js';
+import { openAllocate, loadWallet, walletBalances } from './wallet.js?v=3';
 
 /* ---------------- rendu ---------------- */
 export function render(ctx) {
@@ -107,6 +107,12 @@ function p2pBody() {
         '<span class="go">Ouvrir</span></button>' +
     '</div>' +
     '<div class="card tight" style="margin-bottom:12px">' +
+      '<div style="padding:10px 14px 4px;display:flex;align-items:center;gap:8px">' +
+        '<b style="font-size:12px">Mes soldes</b>' +
+        '<span class="tiny" style="margin-left:auto">réels · même source que le coffre</span></div>' +
+      '<div class="conv-bal" id="p2pbal" style="padding:4px 14px 12px"></div>' +
+    '</div>' +
+    '<div class="card tight" style="margin-bottom:12px">' +
       '<div style="padding:10px 14px;display:flex;align-items:center;gap:8px">' +
         '<b style="font-size:12px">Carnet d’ordres BORB</b>' +
         '<span class="tiny" style="margin-left:auto">séquestre UQ · données réelles</span></div>' +
@@ -182,6 +188,25 @@ function mountBody(root, shop, tab) {
   /* Échange direct BORB ⇄ fiat — feuille partagée avec le coffre. */
   qs('[data-convert]', root)?.addEventListener('click', () => { openAllocate(); });
 
+  /* ---- Soldes réels : même source que le coffre (loadWallet → W) ---- */
+  const balBox = qs('#p2pbal', root);
+  const paintP2pBal = () => {
+    if (!balBox) return;
+    const b = walletBalances();
+    const fmtN = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+    const chips = ['<span class="cb-chip borb">' + icon('shield') + '<b>' + fmtN(b.borb) + '</b> BORB</span>'];
+    b.currencies.forEach((c) => {
+      if (c.balance > 0) chips.push('<span class="cb-chip fiat"><b>' + fmtN(c.balance) + '</b> ' + esc(c.code) + '</span>');
+    });
+    if (b.frozen > 0) chips.push('<span class="cb-chip"><b>' + (b.frozen / 100).toFixed(2) + '</b> BORB gelés</span>');
+    if (!chips.length || (b.borb === 0 && !b.currencies.some((c) => c.balance > 0))) {
+      balBox.innerHTML = '<span class="tiny">Aucun solde pour le moment.</span>';
+      return;
+    }
+    balBox.innerHTML = chips.join('');
+  };
+  loadWallet().then(paintP2pBal);
+
   /* ---- Carnet d'ordres réel : /api/p2p/market/offers ---- */
   let pcur = 'USD';
   const loadBook = () => {
@@ -203,9 +228,15 @@ function mountBody(root, shop, tab) {
         (buys.length ? buys.map(offerRow).join('')
           : '<div class="empty" style="padding:10px">Aucune offre d’achat en ' + pcur + '.</div>');
       on(root, '[data-take]', 'click', (el) => takeOffer(el));
-    }).catch(() => {
+    }).catch(async () => {
       const box2 = qs('#p2pbook', root);
-      if (box2) box2.innerHTML = '<div class="empty" style="padding:16px">Carnet indisponible — réessaie plus tard.</div>';
+      if (!box2) return;
+      /* Sonde : distingue « serveur coupé » d'un carnet vide. */
+      let msg = 'Carnet indisponible — réessaie plus tard.';
+      try { await serverHealth(); } catch { msg = 'Serveur injoignable — vérifie ta connexion.'; }
+      box2.innerHTML = '<div class="empty" style="padding:16px">' + esc(msg) +
+        '<br/><br/><button class="btn sm ghost" id="pretry">Réessayer</button></div>';
+      qs('#pretry', root)?.addEventListener('click', loadBook);
     });
   };
 
@@ -260,6 +291,9 @@ function mountBody(root, shop, tab) {
     const min = Number(qs('#pmin', root)?.value || 1);
     if (!(qty > 0)) { toast('Quantité invalide'); return; }
     if (!(rate > 0)) { toast('Taux invalide (1 BORB = X devise)'); return; }
+    /* Garde solde réel : on ne publie jamais plus que le BORB disponible. */
+    const dispo = walletBalances().borb;
+    if (qty > dispo + 1e-9) { toast('Solde BORB insuffisant — ' + dispo.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' BORB dispo'); return; }
     const btn = qs('#psell', root);
     btn.disabled = true;
     try {
