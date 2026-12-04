@@ -289,6 +289,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
                 const digits = e.target.value.replace(/\D/g, '').slice(0, 15);
                 setUq(digits ? 'UQ-' + digits : '');
               }}
+              onKeyDown={(e) => e.key === 'Enter' && uq.replace(/^UQ-/i, '').length >= 8 && sendStep1()}
               placeholder="00000000"
               inputMode="numeric"
               autoComplete="username"
@@ -311,6 +312,9 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
               </button>
             );
           })()}
+          {error && step === 'account' && (
+            <p className="au-err" style={{ textAlign: 'center', marginTop: 12, maxWidth: 280, marginLeft: 'auto', marginRight: 'auto' }}>{error}</p>
+          )}
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: 18 }}>
             <button
               type="button"
@@ -339,8 +343,11 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         <div className="uq-auth-form">
           <input
             className="zs-field-box" type="password" autoComplete="current-password" placeholder="Mot de passe"
-            value={password} onChange={(e) => setPassword(e.target.value)} autoFocus maxLength={64}
+            value={password} onChange={(e) => setPassword(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && sendPassword()}
+            autoFocus maxLength={128}
           />
+          {error && step === 'password' && <p className="au-err" style={{ textAlign: 'center', marginTop: 10 }}>{error}</p>}
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="zs-btn-secondary" style={{ flex: 1 }} onClick={goBack}>Retour</button>
             <button className="zs-btn-primary" style={{ flex: 2 }} disabled={busy} onClick={sendPassword}>{busy ? 'Vérification…' : 'Connexion'}</button>
@@ -353,8 +360,10 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
           <input
             className="zs-field-box" type="password" inputMode="numeric" autoComplete="one-time-code" placeholder="Code PIN de connexion"
             value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} autoFocus maxLength={6}
+            onKeyDown={(e) => e.key === 'Enter' && sendPin()}
             style={{ textAlign: 'center', letterSpacing: 8, fontSize: 20 }}
           />
+          {error && step === 'pin' && <p className="au-err" style={{ textAlign: 'center', marginTop: 10 }}>{error}</p>}
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="zs-btn-secondary" style={{ flex: 1 }} onClick={goBack}>Retour</button>
             <button className="zs-btn-primary" style={{ flex: 2 }} disabled={busy} onClick={sendPin}>{busy ? 'Vérification…' : 'Finaliser'}</button>
@@ -367,13 +376,11 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       </div>
 
       {(() => {
-        const isInfo = Boolean(info) && !error;
-        const isReseau = !isInfo && /serveur|connexion|réveil|réessaie dans quelques|prend son temps/i.test(error);
-        const accent = isInfo ? '#3b9dff' : isReseau ? '#f5b544' : '#e63946';
-        const accentSoft = isInfo ? 'rgba(59,157,255,.14)' : isReseau ? 'rgba(245,181,68,.13)' : 'rgba(230,57,70,.14)';
-        const accentBorder = isInfo ? 'rgba(59,157,255,.4)' : isReseau ? 'rgba(245,181,68,.4)' : 'rgba(230,57,70,.45)';
-        const titre = isInfo ? 'Info' : isReseau ? 'On est là !' : 'Oups !';
-        return (error || info) ? (
+        const isInfo = Boolean(info);
+        const accent = '#3b9dff';
+        const accentSoft = 'rgba(59,157,255,.14)';
+        const accentBorder = 'rgba(59,157,255,.4)';
+        return info ? (
         <div
           onClick={() => { setError(''); setInfo(''); }}
           style={{
@@ -414,25 +421,21 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
               <Icon name="alertTriangle" size={20} />
             </div>
             <div style={{ fontSize: 14, fontWeight: 800, color: '#fff', marginBottom: 5 }}>
-              {titre}
+              Info
             </div>
             <div style={{ fontSize: 12.5, color: '#aab0bd', lineHeight: 1.5, marginBottom: 14 }}>
-              {error || info}
+              {info}
             </div>
             <button
               type="button"
               onClick={() => { setError(''); setInfo(''); }}
               style={{
                 width: '100%', minHeight: 40, borderRadius: 11, border: 'none', cursor: 'pointer',
-                background: isInfo
-                  ? 'linear-gradient(135deg,#3b9dff,#8a2be2)'
-                  : isReseau
-                    ? 'linear-gradient(135deg,#f5b544,#e63946)'
-                    : 'linear-gradient(135deg,#c1121f,#e63946)',
+                background: 'linear-gradient(135deg,#3b9dff,#8a2be2)',
                 color: '#fff', fontSize: 13.5, fontWeight: 700,
               }}
             >
-              {isInfo ? 'Super' : 'Compris'}
+              Super
             </button>
           </div>
         </div>

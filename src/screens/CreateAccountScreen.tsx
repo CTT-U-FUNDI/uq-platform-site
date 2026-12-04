@@ -131,8 +131,9 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   const [paysList, setPaysList] = useState<GeoPays[]>(PAYS_SECOURS);
   const [pays, setPays] = useState('COD');              // ISO3 — pays de residence
   const [paysNaissance, setPaysNaissance] = useState('COD'); // ISO3 (pays ouverts) ou ISO2 (monde)
-  // Case « nationalité congolaise » : cochée = liste geo ouverte (RDC/CMR/TCD
-  // + province/ville), décochée = tous les pays du monde (pas de geo seed).
+  // Case « nationalité = pays de naissance » : cochée = liste geo ouverte
+  // (tous les pays pris en charge + province/ville), décochée = tous les
+  // pays du monde (pas de geo seed).
   const [naissanceCon, setNaissanceCon] = useState(true);
   // Naissance : province/region + ville (ids backend)
   const [naissRegions, setNaissRegions] = useState<GeoItem[]>([]);
@@ -193,6 +194,17 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // UI
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // Erreurs inline par champ — affichees sous chaque input des que
+  // l'utilisateur a touche le champ ou tente de continuer.
+  const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
+  const setFieldError = (champ: string, msg: string) =>
+    setFieldErr((f) => ({ ...f, [champ]: msg }));
+  const clearFieldError = (champ: string) =>
+    setFieldErr((f) => {
+      if (!f[champ]) return f;
+      const { [champ]: _drop, ...rest } = f;
+      return rest;
+    });
   const [menuOpen, setMenuOpen] = useState(false);
   const [showUQAI, setShowUQAI] = useState(false);
   const [uqaiTopic, setUqaiTopic] = useState<string | undefined>(undefined);
@@ -297,12 +309,19 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // VALIDATIONS
   // ====================
 
+  /** Nettoie une saisie de nom : lettres, espaces, apostrophe, tiret. */
+  const cleanNomInput = (v: string) =>
+    v.replace(/[^a-zA-ZÀ-ÖØ-öø-ÿ'’\- ]/g, '');
+
   const submitPrenom = () => {
+    const errs: Record<string, string> = {};
     const v = validatePrenom(prenom);
-    if (!v.valid) { setError(v.error || 'Prenom invalide'); return; }
+    if (!v.valid) errs.prenom = v.error || 'Prénom invalide';
     const vn = validateNom(nom);
-    if (!vn.valid) { setError(vn.error || 'Nom invalide'); return; }
-    if (!sexe) { setError('Choisis ton sexe.'); return; }
+    if (!vn.valid) errs.nom = vn.error || 'Nom invalide';
+    if (!sexe) errs.sexe = 'Choisis ton sexe.';
+    setFieldErr(errs);
+    if (Object.keys(errs).length) return;
     setNom(nom.toUpperCase());
     next('naissance');
   };
@@ -322,8 +341,13 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   /** Contact : pays de residence + telephone (indicatif auto). */
   const submitContact = () => {
     const e164 = e164DuTelephone();
-    if (e164.replace(/\D/g, '').length < 8) {
-      setError('Numéro invalide (8 à 15 chiffres)');
+    const chiffres = telephone.replace(/\D/g, '');
+    if (chiffres.length < 8) {
+      setFieldError('telephone', 'Numéro trop court — 8 chiffres minimum.');
+      return;
+    }
+    if (chiffres.length > 12) {
+      setFieldError('telephone', 'Numéro trop long — 12 chiffres maximum.');
       return;
     }
     setTelephoneE164(e164);
@@ -345,9 +369,13 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   };
 
   const submitSecurite = () => {
+    const errs: Record<string, string> = {};
     const v = validatePassword(password);
-    if (!v.valid) { setError(v.error || 'Mot de passe invalide'); return; }
-    if (password !== confirmPassword) { setError('Les mots de passe ne correspondent pas'); return; }
+    if (!v.valid) errs.password = v.error || 'Mot de passe invalide';
+    if (confirmPassword && password !== confirmPassword) errs.confirm = 'Les mots de passe ne correspondent pas.';
+    else if (!confirmPassword) errs.confirm = 'Confirme ton mot de passe.';
+    setFieldErr(errs);
+    if (Object.keys(errs).length) return;
     next('final');
   };
 
@@ -754,46 +782,56 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
         {/* ECRAN 2 : IDENTITE — prenom + nom de famille */}
         {step === 'prenom' && (
           <div className="w-full max-w-sm">
-            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:6}}>Comment doit-on t'appeler ?</h1>
-            <p className="au-sub" style={{textAlign:"center",marginBottom:18}}>Ton prénom et ton nom de famille.</p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input
-                type="text"
-                value={prenom}
-                onChange={(e) => setPrenom(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && submitPrenom()}
-                placeholder="Prénom — Jean"
-                className="zs-field-box"
-                autoFocus
-              />
-              <input
-                type="text"
-                value={nom}
-                onChange={(e) => setNom(e.target.value.toUpperCase())}
-                onKeyDown={(e) => e.key === 'Enter' && submitPrenom()}
-                placeholder="Nom de famille — MUTOMBO"
-                className="zs-field-box zs-upper"
-              />
-            </div>
-            <div className="au-note" style={{ marginTop: 14 }}>
-              <Icon name="alert" size={14} tone="warning" />
-              <span>Écris ton nom <b>exactement</b> comme sur ta pièce d'identité — il sera vérifié plus tard.</span>
+            <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Comment doit-on t'appeler ?</h1>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <label className="au-eyebrow" style={{display:'block',marginBottom:6}}>Prénom</label>
+                <input
+                  type="text"
+                  value={prenom}
+                  onChange={(e) => { setPrenom(cleanNomInput(e.target.value).slice(0, 50)); clearFieldError('prenom'); }}
+                  onKeyDown={(e) => e.key === 'Enter' && submitPrenom()}
+                  onBlur={() => { if (prenom.trim()) { const v = validatePrenom(prenom); if (!v.valid) setFieldError('prenom', v.error || 'Prénom invalide'); } }}
+                  placeholder="Ton prénom"
+                  className="zs-field-box"
+                  autoFocus
+                  maxLength={50}
+                  autoComplete="given-name"
+                />
+                {fieldErr.prenom && <p className="au-err" style={{marginTop:5}}>{fieldErr.prenom}</p>}
+              </div>
+              <div>
+                <label className="au-eyebrow" style={{display:'block',marginBottom:6}}>Nom de famille</label>
+                <input
+                  type="text"
+                  value={nom}
+                  onChange={(e) => { setNom(cleanNomInput(e.target.value.toUpperCase()).slice(0, 50)); clearFieldError('nom'); }}
+                  onKeyDown={(e) => e.key === 'Enter' && submitPrenom()}
+                  onBlur={() => { if (nom.trim()) { const v = validateNom(nom); if (!v.valid) setFieldError('nom', v.error || 'Nom invalide'); } }}
+                  placeholder="Ton nom de famille"
+                  className="zs-field-box zs-upper"
+                  maxLength={50}
+                  autoComplete="family-name"
+                />
+                {fieldErr.nom && <p className="au-err" style={{marginTop:5}}>{fieldErr.nom}</p>}
+              </div>
             </div>
             <p className="au-eyebrow" style={{margin:'16px 0 8px'}}>Sexe</p>
             <div className="grid grid-cols-3 gap-3">
               {[{v:'M',l:'♂️ Homme'},{v:'F',l:'♀️ Femme'},{v:'A',l:'⚧ Autre'}].map(({v,l}) => (
                 <button key={v} type="button"
-                  onClick={() => setSexe(v)}
+                  onClick={() => { setSexe(v); clearFieldError('sexe'); }}
                   className={`zs-cat-tile ${sexe === v ? 'zs-selected' : ''}`}
                 >{l}</button>
               ))}
             </div>
-            {error && <p className="au-err" style={{textAlign:"center"}}>{error}</p>}
-            {prenom.trim().length >= 2 && nom.trim().length >= 2 && sexe && (
-              <button onClick={submitPrenom} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
+            {fieldErr.sexe && <p className="au-err" style={{textAlign:"center",marginTop:6}}>{fieldErr.sexe}</p>}
+            <p className="text-[#8E8E9A]" style={{fontSize:11,textAlign:'center',margin:'14px 0 4px',lineHeight:1.5}}>
+              Si tu as un nom de famille, écris-le exactement comme sur ta pièce d'identité.
+            </p>
+            <button onClick={submitPrenom} className="zs-btn-primary" style={{marginTop:10}}>
+              CONTINUER
+            </button>
           </div>
         )}
 
@@ -860,25 +898,26 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 type="checkbox"
                 checked={naissanceCon}
                 onChange={(e) => {
-                  setNaissanceCon(e.target.checked);
-                  setPaysNaissance(e.target.checked ? 'COD' : '');
+                  const checked = e.target.checked;
+                  setNaissanceCon(checked);
+                  setPaysNaissance(checked
+                    ? (paysList.some((p) => p.code === paysNaissance) ? paysNaissance : 'COD')
+                    : '');
                   setNaissProvId(0); setNaissVilleId(0);
                 }}
                 className="mt-0.5"
               />
-              <span className="text-[#8E8E9A] text-xs">🇨🇩 Je suis de nationalité congolaise</span>
+              <span className="text-[#8E8E9A] text-xs">Ma nationalité correspond à mon pays de naissance</span>
             </label>
             <p className="text-[#8E8E9A] text-xs mt-2 text-center">
               {naissanceCon
-                ? "Comme sur ta carte d'identite ou ton passeport."
-                : 'Choisis ton pays de naissance dans le monde.'}
+                ? 'Pays pris en charge — choisis le tien.'
+                : 'Nationalité ou origine hors liste — choisis ton pays dans le monde.'}
             </p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {dateNaissance && paysNaissance && (!naissGeoOk || (naissProvId > 0 && naissVilleId > 0)) && (
-              <button onClick={submitNaissance} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
+            <button onClick={submitNaissance} className="zs-btn-primary" style={{marginTop:14}}>
+              CONTINUER
+            </button>
           </div>
         )}
 
@@ -902,21 +941,20 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               <input
                 type="tel"
                 value={telephone}
-                onChange={(e) => setTelephone(e.target.value.replace(/\D/g,'').slice(0,12))}
-                onKeyDown={(e) => e.key === 'Enter' && telephone.replace(/\D/g,'').length >= 8 && submitContact()}
+                onChange={(e) => { setTelephone(e.target.value.replace(/\D/g,'').slice(0,12)); clearFieldError('telephone'); }}
+                onKeyDown={(e) => e.key === 'Enter' && submitContact()}
                 placeholder="810 000 000"
                 className="zs-field-box flex-1"
                 inputMode="tel"
+                autoComplete="tel-national"
                 autoFocus
               />
             </div>
-            <p className="text-[#8E8E9A] text-xs mt-2 text-center">Saisis ton numero sans l'indicatif — il est ajoute automatiquement. La verification par code se fera plus tard.</p>
-            {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {telephone.replace(/\D/g,'').length >= 8 && (
-              <button onClick={submitContact} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
+            {fieldErr.telephone && <p className="au-err" style={{marginTop:5}}>{fieldErr.telephone}</p>}
+            <p className="text-[#8E8E9A] text-xs mt-2 text-center">Sans indicatif — ajouté automatiquement.</p>
+            <button onClick={submitContact} className="zs-btn-primary" style={{marginTop:14}}>
+              CONTINUER
+            </button>
           </div>
         )}
 
@@ -978,15 +1016,10 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               ))}
             </select>
 
-            <p className="text-[#8E8E9A] text-xs mt-2 text-center">
-              Province et ville sont verifiees par le serveur — pas de texte libre.
-            </p>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {adrProvId > 0 && adrVilleId > 0 && provProvId > 0 && provVilleId > 0 && (
-              <button onClick={submitLocalisation} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
+            <button onClick={submitLocalisation} className="zs-btn-primary" style={{marginTop:14}}>
+              CONTINUER
+            </button>
           </div>
         )}
 
@@ -1003,11 +1036,9 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               ))}
             </div>
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {sexe && statutMarital && (
-              <button onClick={submitProfil} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
+            <button onClick={submitProfil} className="zs-btn-primary" style={{marginTop:14}}>
+              CONTINUER
+            </button>
           </div>
         )}
 
@@ -1015,42 +1046,46 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
         {step === 'securite' && (
           <div className="w-full max-w-sm">
             <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Sécurise ton compte</h1>
-            <div className="relative mb-3">
+            <div className="relative mb-1">
               <input
                 type={showPassword ? 'text' : 'password'}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="8+ caracteres"
+                onChange={(e) => { setPassword(e.target.value.slice(0,64)); clearFieldError('password'); }}
+                placeholder="Mot de passe"
                 className="zs-field-box"
+                autoComplete="new-password"
+                style={{ paddingRight: 48 }}
               />
-              <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-[#8E8E9A]">
-                <IconEye size={18} />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Masquer' : 'Afficher'} className="absolute right-1 top-1/2 -translate-y-1/2 text-[#8E8E9A]" style={{width:40,height:40,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'none',cursor:'pointer'}}>
+                <IconEye size={19} />
               </button>
             </div>
-            <div className="relative mb-3">
+            <p className="text-[#8E8E9A] text-xs mt-1 mb-2">8+ caractères, 1 majuscule, 1 minuscule, 1 chiffre</p>
+            {fieldErr.password && <p className="au-err" style={{marginTop:2}}>{fieldErr.password}</p>}
+            <div className="relative mb-1">
               <input
                 type={showPassword ? 'text' : 'password'}
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => { setConfirmPassword(e.target.value.slice(0,64)); clearFieldError('confirm'); }}
                 onKeyDown={(e) => e.key === 'Enter' && submitSecurite()}
                 placeholder="Confirme ton mot de passe"
                 className="zs-field-box"
+                autoComplete="new-password"
                 autoFocus
+                style={{ paddingRight: 48 }}
               />
-              <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-[#8E8E9A]">
-                <IconEye size={18} />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Masquer' : 'Afficher'} className="absolute right-1 top-1/2 -translate-y-1/2 text-[#8E8E9A]" style={{width:40,height:40,display:'flex',alignItems:'center',justifyContent:'center',border:'none',background:'none',cursor:'pointer'}}>
+                <IconEye size={19} />
               </button>
             </div>
-            <p className="text-[#8E8E9A] text-xs mt-2">Min 8 car, 1 majuscule, 1 minuscule, 1 chiffre</p>
             {confirmPassword && password !== confirmPassword && (
-              <p className="text-[#F6465D] text-xs mt-1 text-center">Les mots de passe ne correspondent pas.</p>
+              <p className="text-[#F6465D] text-xs mt-1">Les mots de passe ne correspondent pas.</p>
             )}
+            {fieldErr.confirm && <p className="au-err" style={{marginTop:2}}>{fieldErr.confirm}</p>}
             {error && <p className="text-[#F6465D] text-sm mt-3 text-center">{error}</p>}
-            {password.length >= 8 && confirmPassword.length > 0 && password === confirmPassword && (
-              <button onClick={submitSecurite} className="zs-btn-primary">
-                CONTINUER
-              </button>
-            )}
+            <button onClick={submitSecurite} className="zs-btn-primary" style={{marginTop:14}}>
+              CONTINUER
+            </button>
           </div>
         )}
 

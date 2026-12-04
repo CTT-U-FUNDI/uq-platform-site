@@ -200,6 +200,13 @@
 .uq-auth select.zs-field-box:disabled{opacity:.4;cursor:default}
 .uq-auth select.zs-field-box optgroup{background:#1a1226;color:var(--au-mut)}
 
+/* ---------- Cibles tactiles Android (>= 44px) ---------- */
+.uq-auth .au-iconbtn{width:44px;height:44px}
+.uq-auth .au-link{display:inline-flex;align-items:center;min-height:40px;padding:8px 12px}
+.uq-auth input[type="checkbox"]{width:19px;height:19px;accent-color:var(--au-v);flex:none}
+.uq-auth input[type="date"]{color-scheme:dark}
+.uq-auth .au-err{font-size:.84rem}
+
 /* ---------- Android : petits ecrans + safe-area ---------- */
 .uq-auth-stage{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
 .uq-auth select.zs-field-box{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
