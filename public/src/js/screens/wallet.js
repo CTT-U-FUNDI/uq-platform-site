@@ -33,6 +33,8 @@ const W = {
   nodeSolde: null,   // {solde_borb, solde_femto, bande} — LE ledger réel
   nodeTaux: null,    // {taux_usd} — prix BORB côté nœud
   loading: false,
+  ready: false,      // vrai quand le 1er chargement wallet est terminé —
+                     // le clavier PIN n'apparait JAMAIS avant.
   err: ''
 };
 
@@ -51,7 +53,9 @@ function myUq() {
 
 export async function loadWallet(force = false) {
   const uq = myUq();
-  if (!uq || !hasSession() || (W.borb && !force)) return W;
+  /* Pas de session ou donnees deja en memoire : le wallet est « pret »
+   * immediatement — le clavier peut s'afficher. */
+  if (!uq || !hasSession() || (W.borb && !force)) { W.ready = true; return W; }
   if (W.loading) return W;
   W.loading = true;
   W.err = '';
@@ -78,6 +82,7 @@ export async function loadWallet(force = false) {
   const failed = [b, w, c, t, tx, rt, ns, nt].filter((r) => r.status === 'rejected').length;
   if (failed === 5) W.err = 'Serveur injoignable';
   W.loading = false;
+  W.ready = true; // wallet « prêt » même en cas d'erreurs partielles
   return W;
 }
 
@@ -97,6 +102,23 @@ function borbTotal() {
 
 function borbDisplay() {
   return (W.borb && W.borb.balance && W.borb.balance.display) || borbTotal().toFixed(2) + ' BORB';
+}
+
+/* ---------------- ecran de chargement ----------------
+ * Affiche tant que le wallet n'est pas « prêt » (1er fetch termine).
+ * Le clavier PIN n'apparait qu'apres — jamais de code demande
+ * sur des donnees pas encore chargees. */
+function loadingScreen() {
+  return (
+    '<div class="screen" style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:70vh;gap:16px">' +
+      '<div class="wload-spin" aria-hidden="true"></div>' +
+      '<div style="text-align:center">' +
+        '<h1 style="font-size:18px;margin:0 0 4px">Coffre UQ</h1>' +
+        '<p class="small" style="margin:0">Chargement de ton wallet…</p>' +
+      '</div>' +
+      (W.err ? '<p class="tiny" style="color:#ff8aa4;margin:0">' + esc(W.err) + '</p>' : '') +
+    '</div>'
+  );
 }
 
 /* ---------------- verrou PIN réel ---------------- */
@@ -287,12 +309,18 @@ export function handlePayDeepLink(rawUrl) {
 }
 
 export function render() {
+  /* Ordre strict : chargement → ( pret ? clavier PIN : ecran vide ).
+   * Le code n'est jamais montre avant que le wallet soit charge. */
+  if (!W.ready) return loadingScreen();
   return vaultOpen() ? walletScreen() : lockScreen();
 }
 
 export function mount(root) {
   loadMe().then(() => window.__uqRender?.());
   loadWallet().then(() => window.__uqRender?.());
+  /* Pas de clavier tant que le wallet charge — mountLock n'a rien a
+   * ecouter sur l'ecran de chargement. */
+  if (!W.ready) return;
   if (!vaultOpen()) return mountLock(root);
 
   qs('[data-back]', root)?.addEventListener('click', () => back());

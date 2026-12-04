@@ -349,6 +349,10 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .steprow .t b{display:block;color:var(--txt);font-size:12.5px;margin-bottom:2px}
 
 /* wallet */
+.wload-spin{width:36px;height:36px;border-radius:50%;
+  border:3px solid rgba(255,255,255,.12);border-top-color:#a855f7;
+  animation:wspin .8s linear infinite}
+@keyframes wspin{to{transform:rotate(360deg)}}
 .lockwrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:0 28px 90px}
 .lockico{width:64px;height:64px;border-radius:22px;display:grid;place-items:center;
   background:linear-gradient(135deg,rgba(168,85,247,.22),rgba(0,122,255,.18));border:1px solid var(--line)}
