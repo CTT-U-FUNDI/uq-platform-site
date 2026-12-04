@@ -350,6 +350,7 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .cb-chip b{color:var(--txt);font-size:11.5px}
 .cb-chip.borb{border-color:rgba(126,226,161,.3);color:#9fe8bd;background:rgba(126,226,161,.08)}
 .cb-chip.fiat{border-color:rgba(168,85,247,.3);color:#d9bcff;background:rgba(168,85,247,.08)}
+.cb-chip.crypto{border-color:rgba(251,191,36,.35);color:#fcd34d;background:rgba(251,191,36,.09)}
 
 /* ---------- conversion BORB <-> fiat ---------- */
 .conv-dir{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}

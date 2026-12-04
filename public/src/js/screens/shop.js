@@ -4,7 +4,7 @@ import { icon, filled, esc, stars, on, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
 import { p2pOffers, p2pOfferCreate, p2pOfferTake, serverHealth } from '../core/api.js';
-import { openAllocate, loadWallet, walletBalances } from './wallet.js?v=5';
+import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets } from './wallet.js?v=6';
 
 /* ---------------- rendu ---------------- */
 export function render(ctx) {
@@ -69,7 +69,15 @@ function bodyFor(shop, tab) {
   }
   if (tab === 'p2p') return p2pBody();
 
+  /* Crypto : achat réel en BORB au taux officiel — les soldes vivent
+   * ici dans le trading, jamais dans le wallet (fiat + BORB only). */
   return '<div class="card tight" style="margin-bottom:12px">' +
+    '<div style="padding:10px 14px 4px;display:flex;align-items:center;gap:8px">' +
+      '<b style="font-size:12px">Crypto — taux officiels</b>' +
+      '<span class="tiny" style="margin-left:auto">achat en BORB</span></div>' +
+    '<div id="cryptobox"><div class="empty" style="padding:14px">Chargement des taux…</div></div>' +
+  '</div>' +
+  '<div class="card tight" style="margin-bottom:12px">' +
     '<div style="padding:12px 14px 8px;display:flex;align-items:center;gap:8px">' +
       '<b style="font-size:12.5px">Offres de la boutique</b>' +
       '<span class="tiny" style="margin-left:auto">' + shop.offers.length + ' offres</span>' +
@@ -180,9 +188,97 @@ export function mount(root, ctx) {
   });
 }
 
+/* ---- Crypto : catalogue à taux officiels, achat en BORB ----
+ * Chaque actif affiche son prix USD officiel + équivalent BORB +
+ * solde détenu (soldes crypto = trading uniquement). */
+function paintCryptoBox(root) {
+  const box = qs('#cryptobox', root);
+  if (!box) return;
+  loadWallet().then(() => {
+    if (!qs('#cryptobox', root)) return;
+    const assets = cryptoAssets();
+    const held = cryptoHeld();
+    if (!assets.length) {
+      box.innerHTML = '<div class="empty" style="padding:14px">Taux crypto indisponibles pour le moment.</div>';
+      return;
+    }
+    box.innerHTML = assets.map((a) => {
+      const h = held[a.code] || 0;
+      const fmtUsd = Math.round(a.usd).toLocaleString('fr-FR');
+      const fmtBorb = a.borbUsd > 0
+        ? (a.usd / a.borbUsd).toLocaleString('fr-FR', { maximumFractionDigits: 6 }) : '—';
+      return '<div class="li"><span class="ico" style="background:rgba(251,191,36,.13);color:#fcd34d">' +
+          '<b style="font-size:10px">' + a.code + '</b></span>' +
+        '<span class="txt"><b>' + esc(a.name) + ' · ' + a.code + '</b><span>' +
+        '1 ' + a.code + ' = ' + fmtUsd + ' USD ≈ ' + fmtBorb + ' BORB' +
+        (h > 0 ? ' · solde ' + h.toLocaleString('fr-FR', { maximumFractionDigits: 8 }) : '') +
+        '</span></span>' +
+        '<button class="btn sm ghost" data-buycrypto="' + a.code + '">Acheter</button></div>';
+    }).join('');
+    on(root, '[data-buycrypto]', 'click', (el) => openBuyCrypto(el.dataset.buycrypto));
+  });
+}
+
+/* Feuille d'achat crypto : montant en BORB → aperçu crypto → PIN.
+ * Même moteur que la conversion (convertAssets) : local + file de
+ * synchro hors-ligne, API wallets/convert en ligne. */
+function openBuyCrypto(code) {
+  const uq = (localStorage.getItem('uq_number') || '').trim();
+  if (!uq) { toast('Connecte-toi pour acheter'); return; }
+  const asset = cryptoAssets().find((a) => a.code === code);
+  if (!asset || !(asset.usd > 0) || !(asset.borbUsd > 0)) { toast('Taux ' + code + ' indisponible'); return; }
+  const off = walletBalances().online === false;
+  const m = sheet({
+    title: 'Acheter ' + asset.name,
+    lead: 'Paie en BORB au taux officiel — tu reçois du ' + code + ' sur ton portefeuille trading.',
+    body:
+      '<div class="wz-recap"><span class="conv-cur borb">' + icon('shield') + ' BORB</span>' +
+      '<span class="wz-arrow">' + icon('refresh') + '</span>' +
+      '<span class="conv-cur crypto">' + code + '</span></div>' +
+      '<label class="wz-amt"><input id="cyamt" inputmode="decimal" placeholder="0" autocomplete="off"/>' +
+      '<span class="wz-unit">BORB</span></label>' +
+      '<div class="conv-res off" id="cyprev"><span>Tu recevras</span><b>—</b></div>' +
+      '<p class="tiny" style="margin:8px 0 10px">1 ' + code + ' ≈ ' +
+        (asset.usd / asset.borbUsd).toLocaleString('fr-FR', { maximumFractionDigits: 6 }) +
+        ' BORB' + (off ? ' · mode hors-ligne' : '') + '</p>' +
+      '<div class="conv-pin"><input class="inp" id="cypin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/>' +
+      '<span class="lock">' + icon('lock') + '</span></div>',
+    actions: '<button class="btn" style="width:100%" data-go>Acheter</button>'
+  });
+  const inp = m.card.querySelector('#cyamt');
+  const pinEl = m.card.querySelector('#cypin');
+  const prev = m.card.querySelector('#cyprev');
+  const amtOf = () => Number(String(inp.value).replace(',', '.')) || 0;
+  const qtyOf = () => { const a = amtOf(); return a > 0 ? (a * asset.borbUsd) / asset.usd : 0; };
+  const paint = () => {
+    const a = amtOf(), q = qtyOf();
+    const ok = q > 0 && a <= walletBalances().borb + 1e-9;
+    prev.classList.toggle('off', !ok);
+    prev.querySelector('b').textContent = ok
+      ? '≈ ' + q.toLocaleString('fr-FR', { maximumFractionDigits: 8 }) + ' ' + code : '—';
+    prev.querySelector('span').textContent = ok ? 'Tu recevras'
+      : (a > 0 ? 'Montant indisponible' : 'Tu recevras');
+  };
+  inp.addEventListener('input', paint);
+  paint();
+  m.card.querySelector('[data-go]').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const amt = amtOf(), pin = pinEl.value.trim();
+    btn.disabled = true;
+    const r = await convertAssets(uq, 'BORB', code, amt, pin);
+    if (!r.ok) { btn.disabled = false; toast(r.error || 'Achat impossible'); return; }
+    m.close();
+    toast('≈ ' + (r.got != null ? r.got.toLocaleString('fr-FR', { maximumFractionDigits: 8 }) : '—') +
+      ' ' + code + ' achetés' + (r.local ? ' (synchro en attente)' : ''));
+    loadWallet(true).then(() => window.__uqRender?.());
+    window.__uqRender?.();
+  });
+}
+
 function mountBody(root, shop, tab) {
   qs('[data-start]', root)?.addEventListener('click', () => startFlow(shop));
 
+  if (tab === 'boutique') paintCryptoBox(root);
   if (tab !== 'p2p') return;
 
   /* Échange direct BORB ⇄ fiat — feuille partagée avec le coffre. */
@@ -193,10 +289,15 @@ function mountBody(root, shop, tab) {
   const paintP2pBal = () => {
     if (!balBox) return;
     const b = walletBalances();
-    const fmtN = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+    const fmtN = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 8 });
     const chips = ['<span class="cb-chip borb">' + icon('shield') + '<b>' + fmtN(b.borb) + '</b> BORB</span>'];
+    const heldCrypto = cryptoHeld();
     b.currencies.forEach((c) => {
+      if (heldCrypto[c.code] !== undefined) return; // crypto → chip dédiée
       if (c.balance > 0) chips.push('<span class="cb-chip fiat"><b>' + fmtN(c.balance) + '</b> ' + esc(c.code) + '</span>');
+    });
+    Object.keys(heldCrypto).forEach((c) => {
+      if (heldCrypto[c] > 0) chips.push('<span class="cb-chip crypto"><b>' + fmtN(heldCrypto[c]) + '</b> ' + c + '</span>');
     });
     if (b.frozen > 0) chips.push('<span class="cb-chip"><b>' + (b.frozen / 100).toFixed(2) + '</b> BORB gelés</span>');
     if (!chips.length || (b.borb === 0 && !b.currencies.some((c) => c.balance > 0))) {
