@@ -46,8 +46,9 @@ const WIZARD_ORDER: Step[] = [
  *  Secours statique si l'API geo est injoignable. */
 const PAYS_SECOURS: GeoPays[] = [
   { code: 'COD', code2: 'CD', nom: 'Congo-Kinshasa', phone_prefix: '+243', enabled: true, region_level: 'province', region_label_fr: 'Province' },
-  { code: 'CMR', code2: 'CG', nom: 'Cameroun', phone_prefix: '+237', enabled: true, region_level: 'region', region_label_fr: 'Region' },
+  { code: 'CMR', code2: 'CM', nom: 'Cameroun', phone_prefix: '+237', enabled: true, region_level: 'region', region_label_fr: 'Region' },
   { code: 'TCD', code2: 'TD', nom: 'Tchad', phone_prefix: '+235', enabled: true, region_level: 'province', region_label_fr: 'Province' },
+  { code: 'BDI', code2: 'BI', nom: 'Burundi', phone_prefix: '+257', enabled: true, region_level: 'province', region_label_fr: 'Province' },
 ];
 
 /** National RDC → E.164 (+243…) ; '' si vide ou invalide (9 chiffres, 8/9). */
