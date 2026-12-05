@@ -7,7 +7,7 @@ import {
   followAdd, followRemove, networkList, networkAccept, networkReject, networkRequest,
   chatReportReponse,
 } from '../core/api.js?v=4';
-import { icon, esc, on, qs, qsa } from '../core/dom.js';
+import { icon, esc, on, qs, qsa } from '../core/dom.js?v=2';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
 

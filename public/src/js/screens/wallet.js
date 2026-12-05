@@ -6,7 +6,7 @@ import {
   borbNodeSolde, borbNodeTaux, borbNodeCompte, walletsConvert,
   vaultStatus, vaultSplit, vaultCombine, serverHealth
 } from '../core/api.js?v=4';
-import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js';
+import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js?v=2';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
 import { copyNatif, biometryNatif } from '../core/native.js';
@@ -124,7 +124,7 @@ function borbDisplay() {
  * immediatement et est mise en file (state.wallet.offline.queue) pour
  * etre rejouee au retour du reseau. Le PIN local (store.pin) fait foi
  * hors-ligne — le PIN serveur n'est pas verifiable sans connexion. */
-function borbPriceUsd() {
+export function borbPriceUsd() {
   /* Live d'abord (nœud puis rates/live), ensuite le DERNIER taux réel
    * capturé par le moteur local — jamais de valeur inventée : 0 =
    * « Taux indisponible » → refus honnête des conversions. */

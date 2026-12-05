@@ -1,4 +1,4 @@
-import { icon, qs } from '../core/dom.js';
+import { icon, qs } from '../core/dom.js?v=2';
 
 const layer = () => qs('#layer');
 let pop = null;

@@ -1,6 +1,6 @@
 import { state, toggleLike, toggleFollow, unreadNotifs, save, SHOP_TYPES, RATE, setRate } from '../core/store.js?v=2';
 import { CATEGORIES, SUBS, subsOf, SHOPS, ADS, LISTINGS, VIDEOS } from '../data/seed.js';
-import { icon, filled, usd, fc, compact, esc, on, qs, stars, slug } from '../core/dom.js';
+import { icon, filled, usd, fc, compact, esc, on, qs, stars, slug } from '../core/dom.js?v=2';
 import { go } from '../core/router.js';
 import { toast, popover, sheet, modal, closePop } from '../ui/kit.js';
 import { productPanel, shopPanel, videoPanel, adSlide, shopHero } from '../ui/cards.js';
