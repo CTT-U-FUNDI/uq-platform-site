@@ -5,7 +5,7 @@
  * multi_wallets) + ledger nœud pour le BORB — la route exclut BORB. */
 
 import { esc, qs } from '../../../core/dom.js?v=3';
-import { tradingOverview } from '../../../core/api.js?v=7';
+import { tradingOverview } from '../../../core/api.js?v=8';
 import { loadWallet, walletBalances, borbPriceUsd, fiatRate } from '../../wallet.js?v=12';
 import { lastSeenLabel } from '../../../core/watchdog.js?v=1';
 

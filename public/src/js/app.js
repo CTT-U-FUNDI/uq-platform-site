@@ -20,7 +20,7 @@ import * as uprofile from './screens/uprofile.js';
 import * as myshop from './screens/myshop.js';
 import * as shops from './screens/shops.js';
 import * as shopstudio from './screens/shopstudio.js';
-import { hasSession, clearSession } from './core/api.js?v=7';
+import { hasSession, clearSession } from './core/api.js?v=8';
 import { secureNatif } from './core/native.js';
 import { startOutboxWorker } from './core/remote.js';
 import { startRateEngine } from './core/rates.js?v=2';

@@ -16,7 +16,9 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'https://api.uqplatform.com',
+        // api.uqplatform.com pointe encore vers l'ancien service suspendu ;
+        // le service live est uq-platform-api-jzhh.onrender.com.
+        target: 'https://uq-platform-api-jzhh.onrender.com',
         changeOrigin: true,
       },
     },

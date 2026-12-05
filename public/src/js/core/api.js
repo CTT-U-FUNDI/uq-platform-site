@@ -16,6 +16,11 @@ const NATIVE_APP = (() => {
 })();
 const IS_LOCAL_WEB = !NATIVE_APP && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const BASES = IS_LOCAL_WEB ? [''] : [
+  /* Service live actuel (srv-dc4uems9v7es738f08fg recréé → URL -jzhh).
+   * api.uqplatform.com et uq-platform-api.onrender.com pointent encore
+   * vers l'ancien service suspendu — gardés en fallback le temps que le
+   * domaine custom soit re-pointé dans le dashboard Render. */
+  'https://uq-platform-api-jzhh.onrender.com',
   'https://api.uqplatform.com',
   'https://uq-platform-api.onrender.com',
 ];
