@@ -1,4 +1,4 @@
-import { state, findMyShop, SHOP_TYPES } from '../core/store.js';
+import { state, findMyShop, SHOP_TYPES } from '../core/store.js?v=2';
 import { icon, filled, esc, usd, on, qs } from '../core/dom.js';
 import { go } from '../core/router.js';
 import { toast } from '../ui/kit.js';

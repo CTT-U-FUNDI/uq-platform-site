@@ -1,5 +1,5 @@
 import { zandoItems, zandoItemCreate, zandoItemPublish, me as apiMe, profileStats, reputationGet, followList, borbBalanceSeries, hasSession } from './api.js?v=3';
-import { state, save, profileSave } from './store.js';
+import { state, save, profileSave } from './store.js?v=2';
 
 /* remote.js — items ZANDO réels depuis /api/zando/items.
  * Cache en mémoire + conversion vers le format « listing » du feed. */

@@ -1,4 +1,4 @@
-import { state, save, profileSave, profileGet } from '../core/store.js';
+import { state, save, profileSave, profileGet } from '../core/store.js?v=2';
 import {
   chatV2Contacts, chatV2Directory, chatV2Send, chatV2Thread, chatV2SetKey,
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite,

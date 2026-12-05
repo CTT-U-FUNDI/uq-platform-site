@@ -1,4 +1,4 @@
-import { state } from '../core/store.js';
+import { state } from '../core/store.js?v=2';
 import { icon, esc, on, qs, compact, usd } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';

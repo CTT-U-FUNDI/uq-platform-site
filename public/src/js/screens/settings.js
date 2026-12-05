@@ -1,4 +1,4 @@
-import { state, save, resetAll, setPin, fmtUsd, RATE } from '../core/store.js';
+import { state, save, resetAll, setPin, fmtUsd, RATE } from '../core/store.js?v=2';
 import { cachedRate, ratesLiveCached, rateValue } from '../core/api.js?v=3';
 import { clearSession } from '../core/api.js?v=3';
 import { meData, loadMe } from '../core/remote.js';
@@ -60,7 +60,8 @@ export function render() {
     '<div class="card tight" style="margin-bottom:12px">' +
       '<div style="padding:12px 14px 4px" class="eyebrow">Préférences</div>' +
       '<div class="li"><span class="ico">' + icon('wallet') + '</span>' +
-        '<span class="txt"><b>Devise d’affichage</b><span>conversion auto · 1 $ = ' + cdfLive.toLocaleString('fr-FR') + ' FC' + (cachedRate('CDF') ? ' · live' : '') + '</span></span>' +
+        '<span class="txt"><b>Devise d’affichage</b><span>conversion auto · 1 $ = ' +
+        (cdfLive > 0 ? cdfLive.toLocaleString('fr-FR') + ' FC' + (cachedRate('CDF') ? ' · live' : '') : 'taux indisponible') + '</span></span>' +
         '<select class="inp" data-cur style="width:86px;padding:7px 9px;font-size:11px">' +
           '<option ' + (p.devise === 'USD' ? 'selected' : '') + '>USD</option>' +
           '<option ' + (p.devise === 'CDF' ? 'selected' : '') + '>CDF</option></select></div>' +

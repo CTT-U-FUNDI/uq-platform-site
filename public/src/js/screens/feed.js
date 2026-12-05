@@ -1,4 +1,4 @@
-import { state, toggleLike, toggleFollow, unreadNotifs, save, SHOP_TYPES, RATE, setRate } from '../core/store.js';
+import { state, toggleLike, toggleFollow, unreadNotifs, save, SHOP_TYPES, RATE, setRate } from '../core/store.js?v=2';
 import { CATEGORIES, SUBS, subsOf, SHOPS, ADS, LISTINGS, VIDEOS } from '../data/seed.js';
 import { icon, filled, usd, fc, compact, esc, on, qs, stars, slug } from '../core/dom.js';
 import { go } from '../core/router.js';
@@ -609,7 +609,13 @@ function openVideo(id) {
     if (!playing) return;
     if (secs >= total) { finish(); return; }
     secs += 1;
-    if (v.price > 0) {
+    /* Monétisation suspendue si le taux CDF live est inconnu — jamais
+     * de crédit à un taux inventé (le débiteur paierait pour rien). */
+    const moneta = v.price > 0 && cdfRate > 0;
+    if (v.price > 0 && cdfRate <= 0 && secs === 1) {
+      toast('Taux CDF indisponible — lecture sans monétisation');
+    }
+    if (moneta) {
       if (state.wallet.usd < v.price) { playing = false; toast('Solde épuisé · lecture arrêtée'); return; }
       state.wallet.usd -= v.price;
       state.wallet.cdf += Math.round(v.price * 0.7 * cdfRate);
@@ -617,7 +623,7 @@ function openVideo(id) {
     }
     pv.textContent = charged ? charged.toFixed(2).replace('.', ',') + ' $' : '0,00 $';
     bar.style.width = Math.min(100, (secs / total) * 100) + '%';
-    info.textContent = secs + ' s vues · ' + (v.price ? (v.price * 0.7 * cdfRate).toFixed(0) + ' FC/s au créateur' : 'gratuit');
+    info.textContent = secs + ' s vues · ' + (moneta ? (v.price * 0.7 * cdfRate).toFixed(0) + ' FC/s au créateur' : (v.price ? 'monétisation indisponible' : 'gratuit'));
   };
   timer = setInterval(tick, 1000);
 
@@ -631,6 +637,7 @@ function openVideo(id) {
     save();
     info.textContent = 'Fin · ' + secs + ' s vues';
     if (charged) toast(charged.toFixed(2).replace('.', ',') + ' $ débités · ' + Math.round(charged * 0.7 * cdfRate) + ' FC au créateur');
+    else if (v.price > 0) toast('Vidéo terminée · monétisation indisponible (taux)');
     else toast('Vidéo gratuite terminée');
   };
   m.card.querySelector('#stop').addEventListener('click', () => { m.close(); });

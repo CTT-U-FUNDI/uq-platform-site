@@ -1,4 +1,4 @@
-import { state, toggleLike, save } from '../core/store.js';
+import { state, toggleLike, save } from '../core/store.js?v=2';
 import { LISTINGS } from '../data/seed.js';
 import { findListing, refresh } from '../core/remote.js';
 import { zandoItemInteract, zandoItemInteractions } from '../core/api.js?v=3';

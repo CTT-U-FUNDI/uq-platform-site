@@ -1,5 +1,5 @@
 import { profilePublic, followAdd, followRemove, chatV2Directory, chatV2Invite, networkRequest, chatReport, zandoShopItems, p2pOffers } from '../core/api.js?v=3';
-import { profileGet, profileSave } from '../core/store.js';
+import { profileGet, profileSave } from '../core/store.js?v=2';
 import { icon, esc, qs, usd } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';

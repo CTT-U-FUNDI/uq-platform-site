@@ -1,5 +1,5 @@
 import { CATEGORIES } from '../data/seed.js';
-import { allListings } from '../core/store.js';
+import { allListings } from '../core/store.js?v=2';
 import { remoteListings, refresh } from '../core/remote.js';
 import { demandesList } from '../core/api.js?v=3';
 import { icon, usd, esc, on, qs } from '../core/dom.js';

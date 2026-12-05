@@ -1,6 +1,6 @@
 import { icon, filled, usd, stars, esc, compact } from '../core/dom.js';
 import { ADMINS } from '../data/seed.js';
-import { state } from '../core/store.js';
+import { state } from '../core/store.js?v=2';
 
 export function sellerRow(item, opts = {}) {
   if (item.type === 'shop') {

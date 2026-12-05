@@ -1,4 +1,4 @@
-import { state, save } from './store.js';
+import { state, save } from './store.js?v=2';
 
 const MQ = typeof window !== 'undefined' && window.matchMedia
   ? window.matchMedia('(prefers-color-scheme: light)')

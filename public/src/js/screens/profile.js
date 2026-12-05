@@ -1,5 +1,5 @@
 import { PROFILE, COVERS } from '../data/seed.js';
-import { state, allListings, myShops, meCacheGet, meCacheSave } from '../core/store.js';
+import { state, allListings, myShops, meCacheGet, meCacheSave } from '../core/store.js?v=2';
 import { meData, loadMe, remoteListings, refresh, loadStats, loadReputation, loadSeries, seriesData, statsData, repData } from '../core/remote.js';
 import { followAdd, followRemove, profileNote } from '../core/api.js?v=3';
 import { icon, filled, esc, stars, compact, on, qs, usd, slug } from '../core/dom.js';

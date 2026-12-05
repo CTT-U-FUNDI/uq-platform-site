@@ -1,4 +1,4 @@
-import { state, save, pinOk, unlockVault, lockVault, vaultOpen, fmtUsd, fmtFc, RATE, setRate } from '../core/store.js';
+import { state, save, pinOk, unlockVault, lockVault, vaultOpen, fmtUsd, fmtFc, RATE, setRate } from '../core/store.js?v=2';
 import { meData, loadMe } from '../core/remote.js';
 import {
   borbBalance, accountWallets, walletCurrencies, walletTransfers,
@@ -117,15 +117,20 @@ function borbDisplay() {
  * etre rejouee au retour du reseau. Le PIN local (store.pin) fait foi
  * hors-ligne — le PIN serveur n'est pas verifiable sans connexion. */
 function borbPriceUsd() {
+  /* JAMAIS de taux invente : 0 = inconnu → les conversions refusent
+   * honnetement (« Taux indisponible ») au lieu de convertir à un
+   * prix fictif. Sources live : nœud (/taux/live) puis rates/live. */
   const n = Number(W.nodeTaux && W.nodeTaux.taux_usd) ||
             Number(W.rates && W.rates.borb_usd);
-  return Number.isFinite(n) && n > 0 ? n : 0.5;
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
-/* Unites de `code` par 1 USD (CDF≈2800, EUR≈0.92…). 0 = taux inconnu. */
+/* Unites de `code` par 1 USD — taux LIVE uniquement, 0 = inconnu.
+ * CDF passe par RATE (derive live via setRate) en dernier recours. */
 function fiatRate(code) {
   if (code === 'USD') return 1;
-  if (code === 'CDF') return RATE;
-  return rateValue(W.rates && W.rates.rates && W.rates.rates[code]);
+  const live = rateValue(W.rates && W.rates.rates && W.rates.rates[code]);
+  if (live > 0) return live;
+  return code === 'CDF' && RATE > 0 ? RATE : 0;
 }
 function fiatToUsd(code, amt) { const r = fiatRate(code); return r ? amt / r : 0; }
 function usdToFiat(code, usd) { const r = fiatRate(code); return r ? usd * r : 0; }

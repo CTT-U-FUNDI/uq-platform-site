@@ -1,5 +1,5 @@
 import { SHOPS } from '../data/seed.js';
-import { state, save, toggleFollow } from '../core/store.js';
+import { state, save, toggleFollow } from '../core/store.js?v=2';
 import { icon, filled, esc, stars, on, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
@@ -7,7 +7,7 @@ import { p2pOffers, p2pOfferCreate, p2pOfferTake, p2pOrders, p2pOrderConfirm,
   p2pOrderComplete, p2pOrderCancel, serverHealth,
   tradingMarkets, tradingOrderbook, tradingTrades, tradingOrders,
   tradingOrderCreate, tradingOrderCancel } from '../core/api.js?v=3';
-import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets } from './wallet.js?v=6';
+import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets } from './wallet.js?v=7';
 
 /* ---------------- rendu ---------------- */
 export function render(ctx) {

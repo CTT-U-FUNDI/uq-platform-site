@@ -1,4 +1,4 @@
-import { state, save, findMyShop, myShops, upsertMyShop, removeMyShop, shopSlug, SHOP_TYPES, DEFAULT_MENU } from '../core/store.js';
+import { state, save, findMyShop, myShops, upsertMyShop, removeMyShop, shopSlug, SHOP_TYPES, DEFAULT_MENU } from '../core/store.js?v=2';
 import { icon, esc, on, qs, qsa, usd } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, confirmDialog } from '../ui/kit.js';

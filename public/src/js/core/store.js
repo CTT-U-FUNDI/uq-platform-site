@@ -228,10 +228,11 @@ export function setPin(next) {
 }
 
 /* --- argent ---
- * Taux USD→CDF : la VALEUR affichée/convertie localement vient du moteur
- * live (/api/rates/live via api.liveRate → setRate). 2800 n'est qu'un
- * dernier recours hors-ligne — jamais la source de vérité. */
-export let RATE = 2800;
+ * Taux USD→CDF : UNIQUEMENT la valeur live (/api/rates/live via
+ * api.liveRate → setRate). Aucun taux codé en dur — un taux inventé
+ * fait perdre de l'argent réel. RATE=0 tant qu'aucun taux live n'a
+ * été observé : les conversions refusent alors honnetement. */
+export let RATE = 0;
 export function setRate(v) {
   const n = Number(v);
   if (Number.isFinite(n) && n > 0) RATE = n;
@@ -245,6 +246,7 @@ export function fmtFc(n) {
 }
 
 export function convertToCdf(amount) {
+  if (!(RATE > 0)) return { ok: false, error: 'Taux CDF indisponible — connexion requise' };
   const fee = amount * 0.006;
   if (amount + fee > state.wallet.usd) return { ok: false, error: 'Solde USD insuffisant' };
   state.wallet.usd -= amount + fee;

@@ -1,5 +1,5 @@
 import { SHOPS } from '../data/seed.js';
-import { myShops, upsertMyShop } from '../core/store.js';
+import { myShops, upsertMyShop } from '../core/store.js?v=2';
 import { meData } from '../core/remote.js';
 import { shopsList } from '../core/api.js?v=3';
 import { icon, filled, esc, on, qs } from '../core/dom.js';
