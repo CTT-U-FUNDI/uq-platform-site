@@ -239,6 +239,13 @@ function p2pBody() {
         '<div id="p2pbook"><div class="empty" style="padding:14px">Chargement du carnet…</div></div>' +
       '</div>' +
       '<div>' +
+        /* Panneau Trader style Binance : ACHETER/VENDRE au meilleur
+         * prix du carnet (market) — prend la meilleure offre dispo. */
+        '<div class="card tight" style="margin-bottom:12px">' +
+          '<div class="exch-sec-t"><b style="font-size:12px">Trader — prix marché</b>' +
+          '<span class="tiny">meilleure offre · escrow</span></div>' +
+          '<div id="p2ptradebox"><div class="empty" style="padding:12px 14px">Chargement…</div></div>' +
+        '</div>' +
         '<div class="card tight" style="margin-bottom:12px">' +
           '<div class="exch-sec-t"><b style="font-size:12px">Mes ordres</b>' +
           '<span class="tiny">escrow UQ · réel</span></div>' +
@@ -1381,6 +1388,7 @@ function mountBody(root, shop, tab) {
       paintP2pCur();
       paintBook();
       paintMktHead();
+      refreshTrade();
     });
   };
   /* Bandeau de cotation : prix BORBlive dans la devise choisie
@@ -1448,8 +1456,10 @@ function mountBody(root, shop, tab) {
       paintBook();
       paintMyOffers();
       paintMktHead();
+      paintP2pTrade();
     }).catch(async () => {
       const box2 = qs('#p2pbook', root);
+      paintP2pTrade(); // avant la sonde : le panneau ne reste pas sur « Chargement… »
       if (!box2) return;
       /* Sonde : distingue « serveur coupé » d'un carnet vide. */
       let msg = 'Carnet indisponible — réessaie plus tard.';
@@ -1548,6 +1558,66 @@ function mountBody(root, shop, tab) {
         toast(err && err.message ? err.message : 'Ordre impossible');
       }
     });
+  };
+
+  /* ---- Panneau Trader (style Binance) : ACHETER/VENDRE au meilleur
+   * prix du carnet — une market order sur la meilleure offre dispo.
+   * Acheter = meilleure offre de VENTE (plus bas taux) ; Vendre =
+   * meilleure offre d'ACHAT (plus haut taux). Même flux takeOffer
+   * (récap + PIN + escrow) — aucune logique dupliquée. ---- */
+  let tradeSide = 'buy';
+  let bestTradeOffer = null;
+  const fmtT = (n, d = 2) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
+  const bestTradeOfferOf = () => {
+    const c = bookOffers.filter((o) => o.currency === pcur);
+    return tradeSide === 'buy'
+      ? c.filter((o) => o.side === 'sell').sort((a, b) => Number(a.rate) - Number(b.rate))[0] || null
+      : c.filter((o) => o.side === 'buy').sort((a, b) => Number(b.rate) - Number(a.rate))[0] || null;
+  };
+  const refreshTrade = () => {
+    const prev = qs('#tprev', root), go = qs('#tgo', root), inp = qs('#tamt', root);
+    if (!prev || !go || !inp) return;
+    bestTradeOffer = bestTradeOfferOf();
+    const rate = bestTradeOffer ? Number(bestTradeOffer.rate) || 0 : 0;
+    const amt = Number(String(inp.value).replace(',', '.')) || 0;
+    const fiat = amt * rate;
+    go.disabled = !bestTradeOffer;
+    go.textContent = bestTradeOffer
+      ? (tradeSide === 'buy' ? 'Acheter' : 'Vendre') + ' · ' + fmtT(amt > 0 ? fiat : 0) + ' ' + pcur
+      : 'Aucune offre ' + pcur;
+    go.style.background = tradeSide === 'buy'
+      ? 'linear-gradient(135deg,#16a34a,#22c55e)' : 'linear-gradient(135deg,#dc2626,#ef4444)';
+    prev.textContent = bestTradeOffer
+      ? '≈ ' + fmtT(fiat) + ' ' + pcur + ' · 1 BORB = ' + fmtRate(rate) + ' ' + pcur +
+        (amt > 0 ? '' : ' — entre un montant')
+      : 'Aucune offre ' + (tradeSide === 'buy' ? 'de vente' : "d'achat") + ' en ' + pcur + '.';
+  };
+  const paintP2pTrade = () => {
+    const box = qs('#p2ptradebox', root);
+    if (!box) return;
+    if (!box.dataset.ready) {
+      box.dataset.ready = '1';
+      box.innerHTML =
+        '<div class="conv-dir" id="tside" style="margin:2px 14px 8px">' +
+          '<button data-tside="buy" class="on">' + icon('trendup') + ' Acheter</button>' +
+          '<button data-tside="sell">' + icon('trenddown') + ' Vendre</button></div>' +
+        '<div style="padding:0 14px">' +
+          '<div class="conv-row"><input class="conv-amt" id="tamt" inputmode="decimal" placeholder="Montant en BORB"/>' +
+          '<span class="conv-cur borb">' + icon('shield') + ' BORB</span></div>' +
+          '<p class="tiny" id="tprev" style="margin:6px 0 8px"></p>' +
+          '<button class="btn" id="tgo" style="width:100%"></button>' +
+        '</div>';
+      box.querySelectorAll('[data-tside]').forEach((b) => b.addEventListener('click', () => {
+        tradeSide = b.dataset.tside;
+        box.querySelectorAll('[data-tside]').forEach((x) => x.classList.toggle('on', x === b));
+        refreshTrade();
+      }));
+      qs('#tamt', root)?.addEventListener('input', refreshTrade);
+      qs('#tgo', root)?.addEventListener('click', () => {
+        if (bestTradeOffer) takeOffer(null, bestTradeOffer);
+      });
+    }
+    refreshTrade();
   };
 
   /* Publier sa propre offre : formulaire sensible → feuille dédiée. */
