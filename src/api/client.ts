@@ -12,7 +12,15 @@ const envUrl = (import.meta as any).env?.VITE_API_URL;
  * direct et se faisait bloquer par CORS (localhost:3000 absent des
  * origines autorisees). On garde '' dans API_BASES pour le failover. */
 const PRIMARY_BASE = envUrl || ((import.meta as any).env?.DEV ? '' : 'https://api.uqplatform.com');
-const API_BASES: string[] = [...new Set([PRIMARY_BASE, 'https://uq-platform-api.onrender.com'])];
+/* Fallbacables : -jzhh = service live actuel ; api.uqplatform.com et
+ * uq-platform-api.onrender.com = anciens services suspendus (gardés
+ * en dernier recours si le domaine custom est re-pointé). */
+const API_BASES: string[] = [...new Set([
+  PRIMARY_BASE,
+  'https://uq-platform-api-jzhh.onrender.com',
+  'https://api.uqplatform.com',
+  'https://uq-platform-api.onrender.com',
+])];
 const API_BASE = PRIMARY_BASE;
 
 const isNative = Capacitor.isNativePlatform();

@@ -54,7 +54,7 @@ const APPLICATIONS: Application[] = [
     accent: '#34d399',
     lien: {
       label: 'Ouvrir le wallet',
-      href: 'https://uq-borb-node.onrender.com/wallet',
+      href: 'https://uq-borb-node-r5q8.onrender.com/wallet',
       externe: true,
     },
   },
@@ -191,7 +191,7 @@ export function LandingScreen({
     e.preventDefault();
     if (contactEtat === 'envoi') return;
     setContactEtat('envoi');
-    const api = (import.meta.env.VITE_API_URL as string | undefined) || 'https://api.uqplatform.com';
+    const api = (import.meta.env.VITE_API_URL as string | undefined) || 'https://uq-platform-api-jzhh.onrender.com';
     try {
       const r = await fetch(`${api}/api/contact`, {
         method: 'POST',
