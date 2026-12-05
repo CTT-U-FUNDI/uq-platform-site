@@ -10,6 +10,7 @@ import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
 import { copyNatif, biometryNatif } from '../core/native.js';
+import { snapRateOf, snapBorbUsd, rateSnapshot, snapshotAgeLabel } from '../core/rates.js?v=1';
 
 /* ---------------- Coffre réel ----------------
  * Toutes les données viennent du backend :
@@ -57,6 +58,13 @@ function myUq() {
 
 export async function loadWallet(force = false) {
   const uq = myUq();
+  /* Hydrate les taux depuis le moteur local AVANT tout fetch : même
+   * backend coupé, les conversions ont les derniers taux réels. */
+  const pc = rateSnapshot();
+  if (pc) {
+    if (!W.rates) W.rates = { rates: pc.rates || {}, borb_usd: pc.borb_usd || 0 };
+    if (!W.nodeTaux && pc.node_taux > 0) W.nodeTaux = { taux_usd: pc.node_taux };
+  }
   /* Pas de session ou donnees deja en memoire : le wallet est « pret »
    * immediatement — le clavier peut s'afficher. */
   if (!uq || !hasSession() || (W.borb && !force)) { W.ready = true; return W; }
@@ -117,19 +125,22 @@ function borbDisplay() {
  * etre rejouee au retour du reseau. Le PIN local (store.pin) fait foi
  * hors-ligne — le PIN serveur n'est pas verifiable sans connexion. */
 function borbPriceUsd() {
-  /* JAMAIS de taux invente : 0 = inconnu → les conversions refusent
-   * honnetement (« Taux indisponible ») au lieu de convertir à un
-   * prix fictif. Sources live : nœud (/taux/live) puis rates/live. */
-  const n = Number(W.nodeTaux && W.nodeTaux.taux_usd) ||
-            Number(W.rates && W.rates.borb_usd);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  /* Live d'abord (nœud puis rates/live), ensuite le DERNIER taux réel
+   * capturé par le moteur local — jamais de valeur inventée : 0 =
+   * « Taux indisponible » → refus honnête des conversions. */
+  const live = Number(W.nodeTaux && W.nodeTaux.taux_usd) ||
+               Number(W.rates && W.rates.borb_usd);
+  if (Number.isFinite(live) && live > 0) return live;
+  return snapBorbUsd();
 }
-/* Unites de `code` par 1 USD — taux LIVE uniquement, 0 = inconnu.
- * CDF passe par RATE (derive live via setRate) en dernier recours. */
+/* Unites de `code` par 1 USD — live, puis snapshot local, puis RATE
+ * (derive live CDF), 0 = inconnu. */
 function fiatRate(code) {
   if (code === 'USD') return 1;
   const live = rateValue(W.rates && W.rates.rates && W.rates.rates[code]);
   if (live > 0) return live;
+  const snap = snapRateOf(code);
+  if (snap > 0) return snap;
   return code === 'CDF' && RATE > 0 ? RATE : 0;
 }
 function fiatToUsd(code, amt) { const r = fiatRate(code); return r ? amt / r : 0; }
@@ -213,8 +224,10 @@ function localConvert(uq, from, to, amt) {
   if (!(got > 0)) return { ok: false, error: 'Montant converti nul' };
   assetMove(from, -amt);
   assetMove(to, got);
+  const age = snapshotAgeLabel();
+  const suffix = ' (hors-ligne' + (age ? ' · taux ' + age : '') + ')';
   W.transfers.unshift({ id: 'loc-' + now, type: 'receive', counterparty: 'Conversion locale',
-    currency: to, amount: got, memo: from + ' → ' + to + ' (hors-ligne)', timestamp: now });
+    currency: to, amount: got, memo: from + ' → ' + to + suffix, timestamp: now });
   queuePendingConvert(uq, { kind: 'convert', from, to, amount: amt });
   return { ok: true, got };
 }

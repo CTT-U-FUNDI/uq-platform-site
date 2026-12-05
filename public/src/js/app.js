@@ -7,7 +7,7 @@ import * as feed from './screens/feed.js?v=2';
 import * as shop from './screens/shop.js?v=8';
 import * as listing from './screens/listing.js';
 import * as explorer from './screens/explorer.js';
-import * as wallet from './screens/wallet.js?v=7';
+import * as wallet from './screens/wallet.js?v=8';
 import * as chat from './screens/chat2.js';
 import * as profile from './screens/profile.js';
 import * as studio from './screens/studio.js';
@@ -23,6 +23,7 @@ import * as shopstudio from './screens/shopstudio.js';
 import { hasSession, clearSession } from './core/api.js?v=3';
 import { secureNatif } from './core/native.js';
 import { startOutboxWorker } from './core/remote.js';
+import { startRateEngine } from './core/rates.js?v=1';
 import { startNotifLoop } from './core/notif.js';
 
 const TABS = [
@@ -179,6 +180,7 @@ function boot() {
    * 60 s, au retour réseau et au retour au premier plan. */
   startOutboxWorker();
   startNotifLoop();
+  startRateEngine(); /* capture les taux en continu → snapshot offline */
   start();
 }
 
