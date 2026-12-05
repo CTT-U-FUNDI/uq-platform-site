@@ -7,7 +7,7 @@ import { p2pOffers, p2pOfferCreate, p2pOfferTake, p2pOrders, p2pOrderConfirm,
   p2pOrderComplete, p2pOrderCancel, serverHealth,
   tradingMarkets, tradingOrderbook, tradingTrades, tradingOrders,
   tradingOrderCreate, tradingOrderCancel } from '../core/api.js?v=3';
-import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets } from './wallet.js?v=8';
+import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets } from './wallet.js?v=9';
 
 /* ---------------- rendu ---------------- */
 export function render(ctx) {

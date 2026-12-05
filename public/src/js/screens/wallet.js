@@ -10,7 +10,7 @@ import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
 import { copyNatif, biometryNatif } from '../core/native.js';
-import { snapRateOf, snapBorbUsd, rateSnapshot, snapshotAgeLabel } from '../core/rates.js?v=1';
+import { snapRateOf, snapBorbUsd, rateSnapshot, rateFreshness, snapshotAgeLabel } from '../core/rates.js?v=1';
 
 /* ---------------- Coffre réel ----------------
  * Toutes les données viennent du backend :
@@ -804,7 +804,7 @@ export async function openAllocate() {
         '<button class="wz-max" data-max>Max · ' + fmtAsset(from, bal) + '</button>' +
         '<div class="conv-res off" id="wzprev"><span>Tu recevras</span><b>—</b></div>' +
         '<p class="tiny" style="margin:8px 0 0">Solde ' + esc(from) + ' : <b>' + fmtAsset(from, bal) + '</b>' +
-        (W.online === false ? ' · mode hors-ligne' : '') + '</p>';
+        (W.online === false ? ' · mode hors-ligne' : '') + rateTag() + '</p>';
     } else {
       /* Écran 4 — CODE PIN : récapitulatif + code + conversion. */
       const amt = Number(String(amtStr).replace(',', '.'));
@@ -825,6 +825,14 @@ export async function openAllocate() {
     wire();
   };
 
+  /* Fraîcheur du taux affichée honnêtement : live (<2 min), cache daté,
+   * ou rien si jamais capturé. */
+  const rateTag = () => {
+    const f = rateFreshness();
+    if (f === 'live') return ' · taux live';
+    if (f === 'cache') { const a = snapshotAgeLabel(); return a ? ' · taux ' + a : ' · taux cache'; }
+    return '';
+  };
   /* Aperçu live : USD par actif → conversion croisée. */
   const previewGot = (f, t, amt) => {
     if (!(amt > 0)) return 0;

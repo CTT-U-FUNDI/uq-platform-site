@@ -7,7 +7,7 @@ import * as feed from './screens/feed.js?v=2';
 import * as shop from './screens/shop.js?v=8';
 import * as listing from './screens/listing.js';
 import * as explorer from './screens/explorer.js';
-import * as wallet from './screens/wallet.js?v=8';
+import * as wallet from './screens/wallet.js?v=9';
 import * as chat from './screens/chat2.js';
 import * as profile from './screens/profile.js';
 import * as studio from './screens/studio.js';
