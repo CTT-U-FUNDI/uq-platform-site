@@ -307,8 +307,13 @@ h3{font-size:13.5px}
 .bullet .be{font-size:20px}
 .bullet .bt{font-size:10.5px;text-align:center;color:var(--muted);line-height:1.25}
 .segs{display:flex;gap:5px;padding:4px;margin:12px 14px;border-radius:14px;background:rgba(255,255,255,.05);
-  border:1px solid var(--line2)}
-.seg{flex:1;padding:8px 4px;border-radius:10px;font-size:11.5px;font-weight:600;color:var(--muted);text-align:center;white-space:nowrap}
+  border:1px solid var(--line2);overflow-x:auto;scrollbar-width:none}
+.segs::-webkit-scrollbar{display:none}
+.seg{flex:1;min-width:60px;padding:7px 4px 6px;border-radius:10px;font-size:11.5px;font-weight:600;color:var(--muted);text-align:center;white-space:nowrap;
+  display:flex;flex-direction:column;align-items:center;gap:3px}
+.seg-ic{display:grid;place-items:center;color:var(--muted)}
+.seg-ic svg{width:14px;height:14px}
+.seg.on .seg-ic{color:var(--txt)}
 .seg.on{color:var(--txt);background:rgba(255,255,255,.1)}
 [data-theme="light"] .seg.on{background:#fff;box-shadow:0 2px 8px rgba(16,20,40,.08)}
 

@@ -12,22 +12,19 @@ import { snapshotAgeLabel } from '../core/rates.js';
 
 /* Menu SVG de la boutique trading : chaque entrée ouvre son écran
  * dédié (données réelles uniquement). */
-const SHOP_MENU = [
-  { ic: 'chart', t: 'Marché', s: 'cours BORB · crypto · fiat', act: 'market' },
-  { ic: 'wallet', t: 'Mon trading', s: 'soldes · réserves · trades 24 h', act: 'overview' },
-  { ic: 'p2p', t: 'P2P fiat', s: 'carnet · ordres · séquestre', act: 'tab-p2p' },
-  { ic: 'arrows', t: 'Conversion', s: 'BORB ⇄ 41 devises', act: 'convert' },
-  { ic: 'lock', t: 'Code remise', s: 'escrow · litiges', act: 'codes' },
-  { ic: 'shield', t: 'Séquestre', s: 'comment ça marche', act: 'escrow' }
-];
-function shopMenuHTML() {
-  /* Barre d'icônes compacte — style rail d'apps : pastille + label
-   * minuscule, défilante horizontalement sur petit écran. */
-  return '<div class="mi-bar">' + SHOP_MENU.map((m) =>
-    '<button class="mi" data-mi="' + m.act + '" title="' + m.t + ' — ' + m.s + '">' +
-      '<span class="mi-ico">' + icon(m.ic) + '</span>' +
-      '<span class="mi-txt">' + m.t + '</span></button>').join('') + '</div>';
-}
+/* Chaque menu = un onglet pleine page (icône SVG + label), comme une
+ * app exchange — aucune popup : le contenu remplit #shopbody. */
+const TAB_META = {
+  boutique: { ic: 'bag', t: 'Boutique' },
+  marche: { ic: 'chart', t: 'Marché' },
+  p2p: { ic: 'p2p', t: 'P2P' },
+  conversion: { ic: 'arrows', t: 'Conversion' },
+  trading: { ic: 'wallet', t: 'Mon trading' },
+  codes: { ic: 'lock', t: 'Code remise' },
+  escrow: { ic: 'shield', t: 'Séquestre' },
+  guide: { ic: 'gradcap', t: 'Guide' }
+};
+const TRADING_TABS = ['boutique', 'marche', 'p2p', 'conversion', 'trading', 'codes', 'escrow', 'guide'];
 
 /* ---------------- rendu ---------------- */
 export function render(ctx) {
@@ -40,7 +37,7 @@ export function render(ctx) {
   const trading = shop.kind === 'trading';
   const tab = ctx.params.get('tab') || (trading ? 'boutique' : 'boutique');
 
-  const tabs = ['boutique', trading ? 'p2p' : 'guide'].concat(trading ? ['guide'] : []);
+  const tabs = trading ? TRADING_TABS : ['boutique', 'guide'];
 
   return (
     '<div class="screen" style="padding-bottom:110px">' +
@@ -53,12 +50,13 @@ export function render(ctx) {
         '<button class="tbtn" data-share-shop aria-label="Partager">' + icon('share') + '</button>' +
         '<button class="tbtn" data-follow-shop2 aria-label="Suivre">' + icon(following ? 'check' : 'plus') + '</button>' +
       '</div>' +
-      /* Onglets principaux en haut + rail de sous-menus — la navigation
-       * complète est visible dès l'ouverture, sur les 3 écrans. */
-      '<div class="segs">' + tabs.map((t) =>
-        '<button class="seg ' + (tab === t ? 'on' : '') + '" data-tab="' + t + '">' +
-        (t === 'boutique' ? 'Boutique' : t === 'guide' ? 'Guide' : 'P2P') + '</button>').join('') + '</div>' +
-      (trading ? shopMenuHTML() : '') +
+      /* Tous les menus en onglets pleine page — icône + label,
+       * défilables horizontalement sur petit écran. */
+      '<div class="segs">' + tabs.map((t) => {
+        const meta = TAB_META[t] || { ic: 'bag', t };
+        return '<button class="seg ' + (tab === t ? 'on' : '') + '" data-tab="' + t + '">' +
+          '<span class="seg-ic">' + icon(meta.ic) + '</span><span>' + meta.t + '</span></button>';
+      }).join('') + '</div>' +
       '<div class="shop-hero" style="--g1:' + shop.gradient[0] + ';--g2:' + shop.gradient[1] + '">' +
         '<div class="media"><span class="orb" style="--g1:' + shop.gradient[0] + '"></span>' +
           (shop.media === 'video' ? '<span class="sweep"></span>' : '') +
@@ -108,6 +106,11 @@ function bodyFor(shop, tab) {
         (shop.kind === 'plays' ? 'Monétiser mon contenu' : shop.kind === 'wifi' ? 'Vendre ma 4G' : 'Commencer') + '</button></div>';
   }
   if (tab === 'p2p') return p2pBody();
+  if (tab === 'marche') return marketBody();
+  if (tab === 'conversion') return conversionBody();
+  if (tab === 'trading') return tradingBody();
+  if (tab === 'codes') return infoBody('codes');
+  if (tab === 'escrow') return infoBody('escrow');
 
   /* Vrai marché : paires USD/{fiat} adossées à l'oracle taux — carnet
    * d'ordres, ordres market/limit, soldes débités en transaction. */
@@ -231,6 +234,92 @@ function p2pBody() {
   );
 }
 
+/* Onglet Marché : cours réels — BORB + crypto + paires fiat. */
+function marketBody() {
+  return (
+    '<div class="card tight" style="margin-bottom:12px">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Crypto & BORB — cours</b>' +
+      '<span class="tiny">nœud + oracle · réel</span></div>' +
+      '<div id="mktcrypto"><div class="empty" style="padding:14px">Chargement des cours…</div></div>' +
+    '</div>' +
+    '<div class="card tight">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Paires fiat USD/{devise}</b>' +
+      '<span class="tiny">exchange · toucher = carnet + ordres</span></div>' +
+      '<div id="mktfiat"><div class="empty" style="padding:14px">Chargement des marchés…</div></div>' +
+    '</div>'
+  );
+}
+
+/* Onglet Conversion : page dédiée BORB ⇄ fiat — même moteur réel
+ * que le coffre (convertAssets : PIN, API, file hors-ligne). */
+function conversionBody() {
+  return (
+    '<div class="card tight" style="margin-bottom:12px">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Conversion BORB ⇄ devise</b>' +
+      '<span class="tiny">taux live · PIN requis</span></div>' +
+      '<div class="conv-bal" id="convbal" style="padding:10px 14px 0"></div>' +
+      '<div style="padding:0 14px">' +
+        '<div class="conv-dir" id="convdir">' +
+          '<button data-cd="sell" class="on">' + icon('trendup') + ' BORB → Devise</button>' +
+          '<button data-cd="buy">' + icon('trenddown') + ' Devise → BORB</button></div>' +
+        '<div class="conv-box">' +
+          '<div class="conv-row"><span class="conv-cur borb">' + icon('shield') + ' BORB</span>' +
+            '<input class="conv-amt" id="camt" inputmode="decimal" placeholder="0,00"/></div>' +
+          '<div class="conv-mid"><span class="conv-swap">' + icon('refresh') + '</span></div>' +
+          '<div class="conv-row"><select class="inp" id="ccur" style="flex:1"></select>' +
+            '<span class="conv-get" id="cget">≈ —</span></div>' +
+        '</div>' +
+        '<div class="conv-pin"><input class="inp" id="cpin" type="password" inputmode="numeric" maxlength="6" placeholder="Code PIN"/>' +
+          '<span class="lock">' + icon('lock') + '</span></div>' +
+        '<p class="tiny" id="cinfo" style="margin:0 0 8px"></p>' +
+        '<button class="btn" style="width:100%" id="cdogo">Convertir</button>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
+/* Onglet Mon trading : soldes valorisés + réserves + activité 24 h —
+ * /api/trading/overview/{uq}, données backend réelles. */
+function tradingBody() {
+  const uq = (localStorage.getItem('uq_number') || '').trim();
+  if (!uq) {
+    return '<div class="card tight"><div class="empty" style="padding:22px">' +
+      'Connecte-toi pour voir tes soldes et trades.</div></div>';
+  }
+  return (
+    '<div class="card tight" style="margin-bottom:12px">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Mon trading</b>' +
+      '<span class="tiny">soldes · réserves · trades 24 h · réel</span></div>' +
+      '<div id="tradingbox"><div class="empty" style="padding:16px">Chargement…</div></div>' +
+    '</div>'
+  );
+}
+
+/* Onglets Code remise / Séquestre : pages explicatives pleine largeur. */
+function infoBody(kind) {
+  const codes = kind === 'codes';
+  const rows = codes
+    ? [['Génération', 'Un code unique par ordre, renouvelable en cas de litige'],
+       ['Vérification', 'Le backend compare les codes déclarés par les deux parties'],
+       ['Litige', 'Codes divergents → arbitrage UQ sous 24 h']]
+    : [['Séquestre à la prise', 'Les BORB sont gelés dès qu’un ordre est créé'],
+       ['Libération', 'Vendeur payé → « Libérer les BORB » → fonds versés'],
+       ['Non-réception', 'Acheteur signale → litige → arbitrage UQ'],
+       ['Annulation', 'Possible tant que le paiement n’est pas déclaré']];
+  return (
+    '<div class="card tight" style="margin-bottom:12px">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">' + (codes ? 'Code de remise' : 'Séquestre UQ') + '</b>' +
+      '<span class="tiny">protection des fonds</span></div>' +
+      '<div class="list" style="margin:0 -16px">' +
+        rows.map((r) =>
+          '<div class="li"><span class="txt"><b>' + esc(r[0]) + '</b><span>' + esc(r[1]) + '</span></span></div>').join('') +
+      '</div>' +
+      '<p class="tiny" style="padding:10px 14px 4px;margin:0">Statuts réels visibles dans l’onglet P2P → Mes ordres.</p>' +
+    '</div>' +
+    '<div style="padding:0 14px"><button class="btn" style="width:100%" data-gop2p>Voir mes ordres</button></div>'
+  );
+}
+
 /* ---------------- montage ---------------- */
 export function mount(root, ctx) {
   const shop = SHOPS.find((s) => s.slug === ctx.params.get('slug'));
@@ -260,16 +349,6 @@ export function mount(root, ctx) {
     } catch { toast('Partage impossible sur cet appareil'); }
   });
 
-  /* Menu SVG : chaque entrée → son écran dédié. */
-  on(root, '[data-mi]', 'click', (el) => {
-    const a = el.dataset.mi;
-    if (a === 'tab-p2p') { root.querySelector('[data-tab="p2p"]')?.click(); return; }
-    if (a === 'convert') { openAllocate(); return; }
-    if (a === 'market') return openMarketSheet();
-    if (a === 'overview') return openOverviewSheet();
-    if (a === 'codes' || a === 'escrow') return escrowInfoSheet(a);
-  });
-
   /* Cours live dans la topbar (trading uniquement). */
   if (shop.kind === 'trading') {
     const paintTopQuote = () => {
@@ -297,13 +376,17 @@ export function mount(root, ctx) {
   /* Chemins d'acquisition réels du BORB (trading uniquement). */
   on(root, '[data-path]', 'click', (el) => {
     const p = el.dataset.path;
-    if (p === 'convert') { openAllocate(); return; }
+    if (p === 'convert') {
+      root.querySelector('[data-tab="conversion"]')?.click() || openAllocate();
+      return;
+    }
     if (p === 'p2p') {
       root.querySelector('[data-tab="p2p"]')?.click();
       return;
     }
     if (p === 'market') {
-      qs('#marketbox', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      root.querySelector('[data-tab="marche"]')?.click() ||
+        qs('#marketbox', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
 
@@ -413,6 +496,147 @@ function paintFxBook(root) {
   }).catch(() => {
     if (!qs('#fxbook', root)) return;
     box.innerHTML = '<div class="empty" style="padding:14px">Marché indisponible — serveur injoignable.</div>';
+  });
+}
+
+/* Onglet Marché : cours réels inline (BORB + crypto + paires fiat). */
+function paintMarketTab(root) {
+  const cbox = qs('#mktcrypto', root), fbox = qs('#mktfiat', root);
+  if (!cbox || !fbox) return;
+  const fmtP = (n, d = 4) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
+  const borbUsd = borbPriceUsd();
+  const age = snapshotAgeLabel();
+  const quote = (name, sub, price, buy) =>
+    '<div class="li" style="padding:10px 14px">' +
+      '<span class="ico" style="background:rgba(168,85,247,.14);color:#d9bcff"><b style="font-size:10px">' + esc(name) + '</b></span>' +
+      '<span class="txt"><b>' + esc(sub) + '</b><span>' + price + '</span></span>' +
+      (buy ? '<button class="btn sm ghost" data-mkbuy="' + buy + '">Acheter</button>' : '') + '</div>';
+  cbox.innerHTML =
+    quote('B', 'BORB — prix nœud', borbUsd > 0 ? '≈ ' + fmtP(borbUsd, 4) + ' USD' + (age ? ' · ' + age : '') : 'taux indisponible') +
+    cryptoAssets().map((a) => {
+      const eq = borbUsd > 0 ? fmtP(a.usd / borbUsd, 6) : '—';
+      return quote(a.code, a.name, '≈ ' + fmtP(a.usd, 2) + ' USD · ' + eq + ' BORB', a.code);
+    }).join('');
+  on(root, '[data-mkbuy]', 'click', (el) => openBuyCrypto(el.dataset.mkbuy));
+  tradingMarkets().then((d) => {
+    if (!qs('#mktfiat', root)) return;
+    const markets = (d && d.markets) || [];
+    fbox.innerHTML = markets.length ? markets.slice(0, 15).map((mk) =>
+      '<button class="li" data-mkpair="' + esc(mk.pair) + '" style="width:100%;text-align:left">' +
+        '<span class="ico" style="background:rgba(47,124,246,.14);color:#9cc9ff"><b style="font-size:9px">' + esc(mk.quote) + '</b></span>' +
+        '<span class="txt"><b>USD/' + esc(mk.quote) + '</b><span>1 USD = ' + fmtP(mk.price, 4) + ' ' + esc(mk.quote) +
+        ' · ' + (mk.trades_24h || 0) + ' trades/24h</span></span>' +
+        '<span class="go">' + icon('chev') + '</span></button>').join('')
+      : '<div class="empty" style="padding:14px">Aucun marché actif.</div>';
+    on(root, '[data-mkpair]', 'click', (el) => openMarket(el.dataset.mkpair));
+  }).catch(() => {
+    if (qs('#mktfiat', root)) fbox.innerHTML =
+      '<div class="empty" style="padding:14px">Marché indisponible — serveur injoignable.</div>';
+  });
+}
+
+/* Onglet Conversion : page dédiée — soldes, sens, aperçu live, PIN. */
+function paintConversionTab(root) {
+  const balBox = qs('#convbal', root), dirBox = qs('#convdir', root),
+    curSel = qs('#ccur', root), amtInp = qs('#camt', root),
+    getEl = qs('#cget', root), infoEl = qs('#cinfo', root);
+  if (!balBox || !dirBox || !curSel) return;
+  let dir = 'sell'; // sell = BORB→devise · buy = devise→BORB
+  const fmtN = (n, d = 2) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
+  const fmtR = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 6 });
+  curSel.innerHTML = CATALOG_FIAT.map((c) => '<option' + (c === 'USD' ? ' selected' : '') + '>' + c + '</option>').join('');
+  const paintBal = () => {
+    const b = walletBalances();
+    const chips = ['<span class="cb-chip borb">' + icon('shield') + '<b>' + fmtN(b.borb, 4) + '</b> BORB</span>'];
+    const held = cryptoHeld();
+    b.currencies.forEach((c) => {
+      if (held[c.code] !== undefined) return;
+      if (c.balance > 0) chips.push('<span class="cb-chip fiat"><b>' + fmtN(c.balance) + '</b> ' + esc(c.code) + '</span>');
+    });
+    balBox.innerHTML = chips.join('');
+  };
+  const preview = () => {
+    const amt = Number(amtInp.value || 0);
+    const cur = curSel.value;
+    const borbUsd = borbPriceUsd(), fx = fiatRate(cur);
+    if (!(amt > 0) || !(borbUsd > 0) || !(fx > 0)) { getEl.textContent = '≈ —'; return; }
+    /* sell : BORB→devise = amt × prixUSD × taux fiat · buy : devise→BORB */
+    const got = dir === 'sell' ? amt * borbUsd * fx : amt / (fx * borbUsd);
+    getEl.textContent = '≈ ' + fmtR(got) + (dir === 'sell' ? ' ' + cur : ' BORB');
+    if (infoEl) {
+      const age = snapshotAgeLabel();
+      infoEl.textContent = 'Taux ' + (age || 'live') + ' · 1 BORB ≈ ' + fmtR(borbUsd * fx) + ' ' + cur;
+    }
+  };
+  dirBox.querySelectorAll('[data-cd]').forEach((b) => b.addEventListener('click', () => {
+    dir = b.dataset.cd;
+    dirBox.querySelectorAll('[data-cd]').forEach((x) => x.classList.toggle('on', x === b));
+    preview();
+  }));
+  curSel.addEventListener('change', preview);
+  amtInp.addEventListener('input', preview);
+  loadWallet().then(() => { paintBal(); preview(); });
+  qs('#cdogo', root)?.addEventListener('click', async () => {
+    const amt = Number(amtInp.value || 0);
+    const cur = curSel.value;
+    const pin = qs('#cpin', root)?.value || '';
+    if (!(amt > 0)) { toast('Montant invalide'); return; }
+    const from = dir === 'sell' ? 'BORB' : cur;
+    const to = dir === 'sell' ? cur : 'BORB';
+    const btn = qs('#cdogo', root);
+    btn.disabled = true;
+    try {
+      const uq = localStorage.getItem('uq_number') || '';
+      const r = await convertAssets(uq, from, to, amt, pin);
+      if (r.ok) {
+        toast('≈ ' + (r.got != null ? fmtR(r.got) : '—') + ' ' + to + ' crédités' + (r.local ? ' (synchro en attente)' : ''));
+        amtInp.value = ''; qs('#cpin', root).value = '';
+        loadWallet(true).then(() => { paintBal(); preview(); });
+      } else toast(r.error || 'Conversion refusée');
+    } finally { btn.disabled = false; }
+  });
+  preview();
+}
+
+/* Onglet Mon trading : /api/trading/overview/{uq} — soldes valorisés,
+ * réserves des ordres ouverts, activité 24 h, derniers trades. */
+function paintTradingTab(root) {
+  const box = qs('#tradingbox', root);
+  if (!box) return;
+  const uq = (localStorage.getItem('uq_number') || '').trim();
+  const fmt = (n, dd = 2) => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: dd });
+  const row = (a, b, c) =>
+    '<div class="li" style="padding:9px 14px"><span class="txt"><b>' + a + '</b>' +
+    (b ? '<span>' + b + '</span>' : '') + '</span>' + (c ? '<span class="val">' + c + '</span>' : '') + '</div>';
+  tradingOverview(uq).then((d) => {
+    if (!qs('#tradingbox', root)) return;
+    if (!d || d.status === 'error') {
+      box.innerHTML = '<div class="empty" style="padding:16px">' +
+        esc((d && d.message) || 'Données indisponibles.') + '</div>';
+      return;
+    }
+    const bal = (d.soldes || d.balances || []).filter((s) => Number(s.balance || s.usd_value || 0) !== 0);
+    const res = d.reserves || d.reserves_json || [];
+    const last = (d.dernieres_trades || d.recent_trades || d.trades || []).slice(0, 6);
+    box.innerHTML =
+      '<p class="wz-h" style="margin:0 0 4px">Soldes valorisés (USD)</p>' +
+      (bal.length ? bal.map((s) => row(esc(s.code || s.currency),
+        fmt(s.balance, 4), '≈ ' + fmt(s.usd_value) + ' $')).join('')
+        : '<div class="empty" style="padding:10px">Aucun solde.</div>') +
+      '<p class="wz-h" style="margin:12px 0 4px">Réserves — ordres ouverts</p>' +
+      (res.length ? res.map((r) => row(esc(r.currency),
+        fmt(r.amount, 4), '≈ ' + fmt(r.usd_value) + ' $')).join('')
+        : '<div class="empty" style="padding:10px">Aucune réserve.</div>') +
+      '<p class="wz-h" style="margin:12px 0 4px">Activité</p>' +
+      row('Trades 24 h',
+        fmt(d.trades_24h || d.trades_24h_count || 0, 0) + ' trade(s)',
+        '≈ ' + fmt(d.volume_trades_usd_24h || d.volume_24h) + ' $') +
+      (last.length ? '<p class="wz-h" style="margin:12px 0 4px">Derniers trades</p>' + last.map((t) =>
+        row(esc(t.pair || ''), esc(t.side || '') + ' · ' + fmt(t.amount || t.total, 4),
+          fmt(t.price, 4))).join('') : '');
+  }).catch(() => {
+    if (qs('#tradingbox', root)) box.innerHTML =
+      '<div class="empty" style="padding:16px">Serveur injoignable — réessaie plus tard.</div>';
   });
 }
 
@@ -620,11 +844,21 @@ function mountBody(root, shop, tab) {
   qs('[data-start]', root)?.addEventListener('click', () => startFlow(shop));
 
   if (tab === 'boutique') { paintMarketBox(root); paintCryptoBox(root); }
+  if (tab === 'marche') paintMarketTab(root);
+  if (tab === 'conversion') paintConversionTab(root);
+  if (tab === 'trading') paintTradingTab(root);
   if (tab === 'guide' && shop.kind === 'trading') paintGuideStats(root);
+
+  /* Pages Code remise / Séquestre : retour vers les ordres réels. */
+  qs('[data-gop2p]', root)?.addEventListener('click', () => {
+    root.querySelector('[data-tab="p2p"]')?.click();
+  });
   if (tab !== 'p2p') return;
 
-  /* Échange direct BORB ⇄ fiat — feuille partagée avec le coffre. */
-  qs('[data-convert]', root)?.addEventListener('click', () => { openAllocate(); });
+  /* Conversion BORB ⇄ fiat — onglet dédié (même moteur réel que le coffre). */
+  qs('[data-convert]', root)?.addEventListener('click', () => {
+    root.querySelector('[data-tab="conversion"]')?.click();
+  });
 
   /* ---- Soldes réels : même source que le coffre (loadWallet → W) ---- */
   const balBox = qs('#p2pbal', root);
@@ -1008,135 +1242,6 @@ function openPublishSheet(onDone) {
     } catch (err) {
       toast(err && err.message ? err.message : 'Publication impossible');
     } finally { btn.disabled = false; }
-  });
-}
-
-/* ---- Menu : Marché — cours réels BORB + crypto + paires fiat ---- */
-function openMarketSheet() {
-  const m = sheet({
-    title: 'Marché — cours en direct',
-    lead: 'Prix réels : nœud BORB + oracle fiat. Toucher une paire fiat ouvre son carnet.',
-    wide: true,
-    body: '<div class="empty" style="padding:16px">Chargement des cours…</div>'
-  });
-  const fmtP = (n, d = 4) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
-  const row = (name, sub, price, pair) =>
-    '<div class="li"' + (pair ? ' data-pair="' + esc(pair) + '"' : '') + ' style="padding:10px 14px">' +
-      '<span class="ico" style="background:rgba(168,85,247,.14);color:#d9bcff"><b style="font-size:11px">' + esc(name) + '</b></span>' +
-      '<span class="txt"><b>' + esc(sub) + '</b><span>' + price + '</span></span>' +
-      (pair ? '<button class="btn sm ghost" data-gomkt>Trader</button>' : '') + '</div>';
-  /* Crypto + BORB : synchrones (moteur de taux local). */
-  const borbUsd = borbPriceUsd();
-  const age = snapshotAgeLabel();
-  let html = '<p class="wz-h" style="margin:0 0 4px">Crypto & BORB</p>' +
-    row('B', 'BORB — prix nœud', borbUsd > 0 ? '≈ ' + fmtP(borbUsd, 4) + ' USD' + (age ? ' · ' + age : '') : 'taux indisponible') +
-    cryptoAssets().map((a) => {
-      const borbEq = borbUsd > 0 ? fmtP(a.usd / borbUsd, 6) : '—';
-      return row(a.code, a.name, '≈ ' + fmtP(a.usd, 2) + ' USD · ' + borbEq + ' BORB');
-    }).join('');
-  m.card.querySelector('.sbody').innerHTML = html +
-    '<p class="wz-h" style="margin:12px 0 4px">Paires fiat USD/{devise}</p>' +
-    '<div class="empty" style="padding:12px">Chargement des marchés…</div>';
-  tradingMarkets().then((d) => {
-    const markets = ((d && d.markets) || []).slice(0, 8);
-    const box = m.card.querySelector('.sbody');
-    if (!box) return;
-    const tail = box.querySelector('.empty:last-child');
-    const frag = markets.length
-      ? markets.map((mk) => row('U/' + mk.quote, 'USD/' + mk.quote,
-          '1 USD = ' + fmtP(mk.price, 4) + ' ' + mk.quote + ' · ' + (mk.trades_24h || 0) + ' trades/24h', mk.pair)).join('')
-      : '<div class="empty" style="padding:12px">Aucun marché actif.</div>';
-    tail ? tail.outerHTML = frag : (box.innerHTML += frag);
-    box.querySelectorAll('[data-gomkt]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const pair = b.closest('.li')?.dataset?.pair;
-        m.close();
-        if (pair) openMarket(pair);
-      });
-    });
-  }).catch(() => {
-    const box = m.card.querySelector('.sbody');
-    if (box) box.querySelector('.empty:last-child') &&
-      (box.querySelector('.empty:last-child').outerHTML =
-        '<div class="empty" style="padding:12px">Marché indisponible — serveur injoignable.</div>');
-  });
-}
-
-/* ---- Menu : Mon trading — vue compte réelle /api/trading/overview ---- */
-function openOverviewSheet() {
-  const uq = (localStorage.getItem('uq_number') || '').trim();
-  if (!uq) {
-    sheet({ title: 'Mon trading', lead: 'Connecte-toi pour voir tes soldes et trades.', body: '' });
-    return;
-  }
-  const m = sheet({
-    title: 'Mon trading',
-    lead: 'Soldes valorisés, réserves des ordres ouverts, activité 24 h — données backend réelles.',
-    wide: true,
-    body: '<div class="empty" style="padding:16px">Chargement…</div>'
-  });
-  tradingOverview(uq).then((d) => {
-    const box = m.card.querySelector('.sbody');
-    if (!box) return;
-    if (!d || d.status === 'error') {
-      box.innerHTML = '<div class="empty" style="padding:16px">' + esc((d && d.message) || 'Données indisponibles.') + '</div>';
-      return;
-    }
-    const fmt = (n, dd = 2) => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: dd });
-    const bal = (d.soldes || d.balances || []).filter((s) => Number(s.balance || s.usd_value || 0) !== 0);
-    const res = d.reserves || d.reserves_json || [];
-    const last = (d.dernieres_trades || d.recent_trades || d.trades || []).slice(0, 6);
-    box.innerHTML =
-      '<p class="wz-h" style="margin:0 0 4px">Soldes valorisés (USD)</p>' +
-      (bal.length ? bal.map((s) =>
-        '<div class="li" style="padding:9px 14px"><span class="txt"><b>' + esc(s.code || s.currency) + '</b>' +
-        '<span>' + fmt(s.balance, 4) + '</span></span>' +
-        '<span class="val">≈ ' + fmt(s.usd_value) + ' $</span></div>').join('')
-        : '<div class="empty" style="padding:10px">Aucun solde.</div>') +
-      '<p class="wz-h" style="margin:12px 0 4px">Réserves — ordres ouverts</p>' +
-      (res.length ? res.map((r) =>
-        '<div class="li" style="padding:9px 14px"><span class="txt"><b>' + esc(r.currency) + '</b>' +
-        '<span>' + fmt(r.amount, 4) + '</span></span>' +
-        '<span class="val">≈ ' + fmt(r.usd_value) + ' $</span></div>').join('')
-        : '<div class="empty" style="padding:10px">Aucune réserve.</div>') +
-      '<p class="wz-h" style="margin:12px 0 4px">Activité</p>' +
-      '<div class="li" style="padding:9px 14px"><span class="txt"><b>Trades 24 h</b><span>' +
-        fmt(d.trades_24h || d.trades_24h_count || 0, 0) + ' trade(s)</span></span>' +
-      '<span class="val">≈ ' + fmt(d.volume_trades_usd_24h || d.volume_24h) + ' $</span></div>' +
-      (last.length ? '<p class="wz-h" style="margin:12px 0 4px">Derniers trades</p>' + last.map((t) =>
-        '<div class="li" style="padding:7px 14px"><span class="txt"><b>' + esc(t.pair || '') + '</b>' +
-        '<span>' + esc(t.side || '') + ' · ' + fmt(t.amount || t.total, 4) + '</span></span>' +
-        '<span class="val" style="font-size:10px">' + fmt(t.price, 4) + '</span></div>').join('') : '');
-  }).catch(() => {
-    const box = m.card.querySelector('.sbody');
-    if (box) box.innerHTML = '<div class="empty" style="padding:16px">Serveur injoignable — réessaie plus tard.</div>';
-  });
-}
-
-/* ---- Menu : info escrow / codes de remise (honnête, statique) ---- */
-function escrowInfoSheet(kind) {
-  const codes = kind === 'codes';
-  sheet({
-    title: codes ? 'Code de remise' : 'Séquestre UQ',
-    lead: codes
-      ? 'Chaque ordre P2P génère un code à 4 chiffres que vendeur et acheteur échangent pour valider la transaction.'
-      : 'Tes BORB et les fonds fiat des ordres passent par le séquestre UQ — libérés uniquement après validation des deux parties.',
-    body:
-      '<div class="list" style="margin:0 -16px">' +
-      (codes
-        ? '<div class="li"><span class="txt"><b>Génération</b><span>Un code unique par ordre, renouvelable en cas de litige</span></span></div>' +
-          '<div class="li"><span class="txt"><b>Vérification</b><span>Le backend compare les codes déclarés par les deux parties</span></span></div>' +
-          '<div class="li"><span class="txt"><b>Litige</b><span>Codes divergents → arbitrage UQ sous 24 h</span></span></div>'
-        : '<div class="li"><span class="txt"><b>Séquestre à la prise</b><span>Les BORB sont gelés dès qu’un ordre est créé</span></span></div>' +
-          '<div class="li"><span class="txt"><b>Libération</b><span>Vendeur payé → « Libérer les BORB » → fonds versés</span></span></div>' +
-          '<div class="li"><span class="txt"><b>Non-réception</b><span>Acheteur signale → litige → arbitrage UQ</span></span></div>' +
-          '<div class="li"><span class="txt"><b>Annulation</b><span>Possible tant que le paiement n’est pas déclaré</span></span></div>') +
-      '</div>' +
-      '<p class="tiny" style="margin:12px 0 0">Statuts réels visibles dans l’onglet P2P → Mes ordres.</p>',
-    actions: '<button class="btn" style="width:100%" data-gop2p>Voir mes ordres</button>'
-  }).card.querySelector('[data-gop2p]')?.addEventListener('click', () => {
-    document.querySelector('#layer').innerHTML = '';
-    document.querySelector('.screen [data-tab="p2p"]')?.click();
   });
 }
 
