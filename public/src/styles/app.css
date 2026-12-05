@@ -969,7 +969,7 @@ html.still *{animation:none!important;transition:none!important}
 .shop-topid{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2}
 .shop-topid b{font-size:14px;font-weight:800}
 .shop-topid .tiny{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mi-bar{display:flex;gap:2px;overflow-x:auto;padding:4px 10px 8px;scrollbar-width:none}
+.mi-bar{display:flex;gap:6px;overflow-x:auto;padding:4px 10px 8px;scrollbar-width:none}
 .mi-bar::-webkit-scrollbar{display:none}
 .mi{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;
   min-width:52px;padding:6px 4px 5px;border-radius:11px;border:1px solid transparent;
@@ -982,15 +982,3 @@ html.still *{animation:none!important;transition:none!important}
 .mi-txt{font-size:9.5px;font-weight:600;line-height:1.1;max-width:56px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-/* Sous-navigation trading : liste icône+label SANS fond —
- * style nav secondaire d'exchange, souligné sur l'actif. */
-.subbar{display:flex;gap:2px;overflow-x:auto;padding:0 8px;
-  border-bottom:1px solid var(--line2);scrollbar-width:none}
-.subbar::-webkit-scrollbar{display:none}
-.subi{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;
-  padding:9px 10px 8px;font-family:inherit;font-size:10.5px;font-weight:600;color:var(--muted);
-  border-bottom:2px solid transparent;white-space:nowrap;background:none;border-top:none;border-left:none;border-right:none;cursor:pointer}
-.subi svg{width:14px;height:14px}
-.subi.on{color:#d9bcff;border-bottom-color:#a855f7}
-.subi:active{opacity:.7}
-[data-theme="light"] .subi.on{color:#6d28d9;border-bottom-color:#7c3aed}
