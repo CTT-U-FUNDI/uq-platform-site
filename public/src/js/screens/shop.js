@@ -21,11 +21,12 @@ const SHOP_MENU = [
   { ic: 'shield', t: 'Séquestre', s: 'comment ça marche', act: 'escrow' }
 ];
 function shopMenuHTML() {
-  return '<div class="shop-menu">' + SHOP_MENU.map((m) =>
-    '<button class="mi" data-mi="' + m.act + '">' +
+  /* Barre d'icônes compacte — style rail d'apps : pastille + label
+   * minuscule, défilante horizontalement sur petit écran. */
+  return '<div class="mi-bar">' + SHOP_MENU.map((m) =>
+    '<button class="mi" data-mi="' + m.act + '" title="' + m.t + ' — ' + m.s + '">' +
       '<span class="mi-ico">' + icon(m.ic) + '</span>' +
-      '<span class="mi-txt"><b>' + m.t + '</b><span>' + m.s + '</span></span>' +
-      '<span class="mi-go">' + icon('chev') + '</span></button>').join('') + '</div>';
+      '<span class="mi-txt">' + m.t + '</span></button>').join('') + '</div>';
 }
 
 /* ---------------- rendu ---------------- */
@@ -58,8 +59,7 @@ export function render(ctx) {
           '<span class="big" style="font-size:58px;opacity:.5;z-index:2">' + shop.emoji + '</span></div>' +
       '</div>' +
       '<div class="shop-head">' +
-        (trading
-          ? '<div class="shop-slogan">' + esc(shop.slogan) + '</div>' + shopMenuHTML()
+        (trading ? '<div class="shop-slogan">' + esc(shop.slogan) + '</div>'
           : '<div class="shop-line">' +
             '<span class="shop-ava">' + shop.emoji + '</span>' +
             '<div style="flex:1;min-width:0">' +
@@ -75,6 +75,9 @@ export function render(ctx) {
       '<div class="segs">' + tabs.map((t) =>
         '<button class="seg ' + (tab === t ? 'on' : '') + '" data-tab="' + t + '">' +
         (t === 'boutique' ? 'Boutique' : t === 'guide' ? 'Guide' : 'P2P') + '</button>').join('') + '</div>' +
+      /* Rail d'icônes — dans la zone des onglets, visible sur les 3
+       * écrans (boutique, p2p, guide), style app exchange. */
+      (trading ? shopMenuHTML() : '') +
       '<div id="shopbody">' + bodyFor(shop, tab) + '</div>' +
     '</div>'
   );
