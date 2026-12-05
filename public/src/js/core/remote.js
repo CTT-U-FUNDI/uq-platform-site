@@ -1,4 +1,4 @@
-import { zandoItems, zandoItemCreate, zandoItemPublish, me as apiMe, profileStats, reputationGet, followList, borbBalanceSeries, hasSession } from './api.js';
+import { zandoItems, zandoItemCreate, zandoItemPublish, me as apiMe, profileStats, reputationGet, followList, borbBalanceSeries, hasSession } from './api.js?v=2';
 import { state, save, profileSave } from './store.js';
 
 /* remote.js — items ZANDO réels depuis /api/zando/items.

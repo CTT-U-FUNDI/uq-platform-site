@@ -441,6 +441,17 @@ export const pinStatus = (uq) => post('/api/account/pin/status', { uq_number: uq
  * crédite multi_wallets, frais plateforme déduits. Persisté serveur. */
 export const walletsConvert = (payload) => post('/api/account/wallets/convert', payload);
 
+/* TRADING — vrai marché : paires USD/{fiat} adossées à l'oracle taux.
+ * markets/orderbook/trades publics ; orders exigent uq + JWT + PIN.
+ * Ordre market : exécuté immédiatement à l'oracle (frais prélevés).
+ * Ordre limit : funds immobilisés, matching ultérieur. */
+export const tradingMarkets = () => get('/api/trading/markets');
+export const tradingOrderbook = (pair) => get('/api/trading/orderbook/' + encodeURIComponent(pair));
+export const tradingTrades = (pair) => get('/api/trading/trades/' + encodeURIComponent(pair));
+export const tradingOrders = (uq) => get('/api/trading/orders/' + encodeURIComponent(uq));
+export const tradingOrderCreate = (payload) => post('/api/trading/orders', payload);
+export const tradingOrderCancel = (id, uq) => post('/api/trading/orders/' + id + '/cancel', { uq });
+
 /* Vault Shamir 3/5 — la clé de récupération du coffre est découpée et
  * distribuée : GitHub + Firestore + base Render (3 parts cloud) et
  * 2 codes personnels. Aucun cloud seul ne peut reconstruire le secret. */

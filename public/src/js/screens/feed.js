@@ -5,7 +5,7 @@ import { go } from '../core/router.js';
 import { toast, popover, sheet, modal, closePop } from '../ui/kit.js';
 import { productPanel, shopPanel, videoPanel, adSlide, shopHero } from '../ui/cards.js';
 import { remoteListings, findListing } from '../core/remote.js';
-import { demandeCreate, zandoItemInteract, zandoItemInteractions, liveRate } from '../core/api.js';
+import { demandeCreate, zandoItemInteract, zandoItemInteractions, liveRate } from '../core/api.js?v=2';
 import { shareNatif } from '../core/native.js';
 
 /* ---------------- top bar ---------------- */

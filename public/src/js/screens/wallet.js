@@ -5,7 +5,7 @@ import {
   borbTransactions, borbSend, pinVerify, pinStatus, ratesLiveCached, rateValue, cachedRate, hasSession,
   borbNodeSolde, borbNodeTaux, borbNodeCompte, walletsConvert,
   vaultStatus, vaultSplit, vaultCombine, serverHealth
-} from '../core/api.js';
+} from '../core/api.js?v=2';
 import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';

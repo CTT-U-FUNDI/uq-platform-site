@@ -3,7 +3,9 @@ import { state, save, toggleFollow } from '../core/store.js';
 import { icon, filled, esc, stars, on, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
-import { p2pOffers, p2pOfferCreate, p2pOfferTake, serverHealth } from '../core/api.js';
+import { p2pOffers, p2pOfferCreate, p2pOfferTake, serverHealth,
+  tradingMarkets, tradingOrderbook, tradingTrades, tradingOrders,
+  tradingOrderCreate, tradingOrderCancel } from '../core/api.js?v=2';
 import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets } from './wallet.js?v=6';
 
 /* ---------------- rendu ---------------- */
@@ -69,9 +71,15 @@ function bodyFor(shop, tab) {
   }
   if (tab === 'p2p') return p2pBody();
 
-  /* Crypto : achat réel en BORB au taux officiel — les soldes vivent
-   * ici dans le trading, jamais dans le wallet (fiat + BORB only). */
+  /* Vrai marché : paires USD/{fiat} adossées à l'oracle taux — carnet
+   * d'ordres, ordres market/limit, soldes débités en transaction. */
   return '<div class="card tight" style="margin-bottom:12px">' +
+    '<div style="padding:10px 14px 4px;display:flex;align-items:center;gap:8px">' +
+      '<b style="font-size:12px">Marché des changes</b>' +
+      '<span class="tiny" style="margin-left:auto">USD · données réelles</span></div>' +
+    '<div id="marketbox"><div class="empty" style="padding:14px">Chargement du marché…</div></div>' +
+  '</div>' +
+  '<div class="card tight" style="margin-bottom:12px">' +
     '<div style="padding:10px 14px 4px;display:flex;align-items:center;gap:8px">' +
       '<b style="font-size:12px">Crypto — taux officiels</b>' +
       '<span class="tiny" style="margin-left:auto">achat en BORB</span></div>' +
@@ -188,6 +196,131 @@ export function mount(root, ctx) {
   });
 }
 
+/* ---- Marché des changes RÉEL : /api/trading/* ----
+ * Paires USD/{fiat} : prix oracle public, carnet d'ordres, trades.
+ * Ordre market = exécution immédiate à l'oracle (frais) ; limit =
+ * fonds immobilisés. Soldes débités/crédités côté backend en tx. */
+function paintMarketBox(root) {
+  const box = qs('#marketbox', root);
+  if (!box) return;
+  tradingMarkets().then((d) => {
+    if (!qs('#marketbox', root)) return;
+    const markets = (d && d.markets) || [];
+    if (!markets.length) {
+      box.innerHTML = '<div class="empty" style="padding:14px">Aucun marché actif.</div>';
+      return;
+    }
+    const fmt = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 4 });
+    box.innerHTML = markets.slice(0, 12).map((mk) =>
+      '<button class="li" data-market="' + esc(mk.pair) + '" style="width:100%;text-align:left">' +
+        '<span class="ico" style="background:rgba(47,124,246,.14);color:#9cc9ff"><b style="font-size:10px">' + esc(mk.quote) + '</b></span>' +
+        '<span class="txt"><b>USD/' + esc(mk.quote) + '</b><span>' +
+        '1 USD = ' + fmt(mk.price) + ' ' + esc(mk.quote) +
+        ' · ' + (mk.trades_24h || 0) + ' trades/24h</span></span>' +
+        '<span class="go">' + icon('chev') + '</span></button>').join('');
+    on(root, '[data-market]', 'click', (el) => openMarket(el.dataset.market));
+  }).catch(async () => {
+    const box2 = qs('#marketbox', root);
+    if (!box2) return;
+    let msg = 'Marché indisponible — réessaie plus tard.';
+    try { await serverHealth(); } catch { msg = 'Serveur injoignable — vérifie ta connexion.'; }
+    box2.innerHTML = '<div class="empty" style="padding:14px">' + esc(msg) +
+      '<br/><br/><button class="btn sm ghost" id="mretry">Réessayer</button></div>';
+    qs('#mretry', root)?.addEventListener('click', () => paintMarketBox(root));
+  });
+}
+
+/* Détail d'une paire : carnet (bids/asks), derniers trades, passage
+ * d'ordre market/limit avec PIN, et mes ordres ouverts + annulation. */
+function openMarket(pair) {
+  const uq = (localStorage.getItem('uq_number') || '').trim();
+  const m = sheet({
+    title: 'Marché ' + pair,
+    lead: 'Carnet d’ordres public — exécution à l’oracle pour les ordres au marché.',
+    body: '<div class="empty" style="padding:16px">Chargement du carnet…</div>'
+  });
+  Promise.all([tradingOrderbook(pair), tradingTrades(pair), uq ? tradingOrders(uq) : Promise.resolve(null)])
+    .then(([book, trades, mine]) => {
+      const b = book || {}, t = trades || {}, mo = mine || {};
+      const fmtP = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 6 });
+      const lvl = (arr, color) => (arr || []).slice(0, 6).map((l) =>
+        '<div class="li" style="padding:7px 14px"><span class="txt"><b style="color:' + color + '">' +
+        fmtP(l.price) + '</b><span>' + fmtP(l.amount) + ' ' + esc(b.base || 'USD') +
+        ' · ' + (l.orders || 0) + ' ordre(s)</span></span>' +
+        '<span class="val" style="color:var(--muted);font-size:11px">' + fmtP(l.price * l.amount) + '</span></div>').join('');
+      const asks = lvl(b.asks, '#ff8aa4'), bids = lvl(b.bids, '#9fe8bd');
+      const tr = ((t.trades) || []).slice(0, 8).map((x) =>
+        '<div class="li" style="padding:6px 14px"><span class="txt"><b>' + fmtP(x.price) + '</b>' +
+        '<span>' + fmtP(x.amount) + ' · ' + esc(x.side === 'buy' ? 'achat' : 'vente') + '</span></span>' +
+        '<span class="val" style="color:var(--muted);font-size:10px">' +
+        new Date((x.created_at || 0) * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + '</span></div>').join('');
+      const orders = (mo.orders || []).filter((o) => o.status === 'open' || o.status === 'Open');
+      m.card.querySelector('.sbody').innerHTML =
+        '<div class="conv-res" style="margin-bottom:10px"><span>Prix oracle · ' + esc(pair) + '</span>' +
+        '<b>' + fmtP(b.oracle_price || b.last_price || '—') + '</b></div>' +
+        '<p class="wz-h" style="margin-top:0">Vente (asks)</p>' + (asks || '<div class="empty" style="padding:8px">—</div>') +
+        '<p class="wz-h">Achat (bids)</p>' + (bids || '<div class="empty" style="padding:8px">—</div>') +
+        '<p class="wz-h">Derniers trades</p>' + (tr || '<div class="empty" style="padding:8px">—</div>') +
+        (uq ? '<p class="wz-h">Passer un ordre</p>' +
+          '<div class="conv-dir" style="margin-bottom:8px">' +
+            '<button data-oside="buy" class="on">Acheter USD</button>' +
+            '<button data-oside="sell">Vendre USD</button></div>' +
+          '<div class="conv-dir" style="margin-bottom:8px">' +
+            '<button data-otype="market" class="on">Marché</button>' +
+            '<button data-otype="limit">Limite</button></div>' +
+          '<div class="conv-row" style="margin-bottom:8px"><input class="inp" id="oamt" inputmode="decimal" placeholder="Montant USD" style="flex:1"/>' +
+          '<input class="inp" id="oprice" inputmode="decimal" placeholder="Prix" style="width:34%;display:none"/></div>' +
+          '<div class="conv-pin"><input class="inp" id="opin" type="password" inputmode="numeric" maxlength="6" placeholder="••••••"/>' +
+          '<span class="lock">' + icon('lock') + '</span></div>' +
+          '<button class="btn" style="width:100%;margin-top:10px" data-ogo>Envoyer l’ordre</button>' :
+          '<p class="tiny">Connecte-toi pour trader.</p>') +
+        (orders.length ? '<p class="wz-h">Mes ordres ouverts</p>' + orders.map((o) =>
+          '<div class="li"><span class="txt"><b>' + esc(o.side === 'buy' ? 'Achat' : 'Vente') + ' ' +
+          fmtP(o.amount) + ' USD</b><span>' + esc(o.order_type || '') + ' @ ' + fmtP(o.price) + '</span></span>' +
+          '<button class="btn sm ghost" data-ocancel="' + o.id + '">Annuler</button></div>').join('') : '');
+      /* interactions */
+      const body = m.card.querySelector('.sbody');
+      let oside = 'buy', otype = 'market';
+      body.querySelectorAll('[data-oside]').forEach((b2) => b2.addEventListener('click', () => {
+        oside = b2.dataset.oside; body.querySelectorAll('[data-oside]').forEach((x) => x.classList.toggle('on', x === b2));
+      }));
+      body.querySelectorAll('[data-otype]').forEach((b2) => b2.addEventListener('click', () => {
+        otype = b2.dataset.otype; body.querySelectorAll('[data-otype]').forEach((x) => x.classList.toggle('on', x === b2));
+        const pr = body.querySelector('#oprice'); if (pr) pr.style.display = otype === 'limit' ? '' : 'none';
+      }));
+      body.querySelector('[data-ogo]')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        const amount = Number(String(body.querySelector('#oamt').value).replace(',', '.'));
+        const price = Number(String(body.querySelector('#oprice').value).replace(',', '.'));
+        const pin = body.querySelector('#opin').value.trim();
+        if (!(amount > 0)) { toast('Montant USD invalide'); return; }
+        if (otype === 'limit' && !(price > 0)) { toast('Prix limite requis'); return; }
+        btn.disabled = true;
+        try {
+          const r = await tradingOrderCreate({ uq, pair, side: oside, type: otype, amount,
+            ...(otype === 'limit' ? { price } : {}), pin });
+          if (r && r.status === 'success') {
+            toast((oside === 'buy' ? 'Achat' : 'Vente') + ' ' + amount + ' USD ' +
+              (r.execution === 'oracle' ? 'exécuté à l’oracle' : 'placé en limite'));
+            loadWallet(true).then(() => window.__uqRender?.());
+            m.close();
+          } else { btn.disabled = false; toast((r && r.message) || 'Ordre refusé'); }
+        } catch (err) { btn.disabled = false; toast(err.message || 'Ordre impossible'); }
+      });
+      body.querySelectorAll('[data-ocancel]').forEach((b2) => b2.addEventListener('click', async () => {
+        try {
+          const r = await tradingOrderCancel(Number(b2.dataset.ocancel), uq);
+          if (r && r.status === 'success') { toast('Ordre annulé'); m.close(); openMarket(pair); }
+          else toast((r && r.message) || 'Annulation refusée');
+        } catch (err) { toast(err.message || 'Annulation impossible'); }
+      }));
+    })
+    .catch(() => {
+      m.card.querySelector('.sbody').innerHTML =
+        '<div class="empty" style="padding:16px">Carnet indisponible — serveur injoignable.</div>';
+    });
+}
+
 /* ---- Crypto : catalogue à taux officiels, achat en BORB ----
  * Chaque actif affiche son prix USD officiel + équivalent BORB +
  * solde détenu (soldes crypto = trading uniquement). */
@@ -278,7 +411,7 @@ function openBuyCrypto(code) {
 function mountBody(root, shop, tab) {
   qs('[data-start]', root)?.addEventListener('click', () => startFlow(shop));
 
-  if (tab === 'boutique') paintCryptoBox(root);
+  if (tab === 'boutique') { paintMarketBox(root); paintCryptoBox(root); }
   if (tab !== 'p2p') return;
 
   /* Échange direct BORB ⇄ fiat — feuille partagée avec le coffre. */

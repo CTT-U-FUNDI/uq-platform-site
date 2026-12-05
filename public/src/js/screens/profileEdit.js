@@ -1,5 +1,5 @@
 import { meData, loadMe } from '../core/remote.js';
-import { profileUpdate, avatarSet, coverSet, preferencesGet, preferencesSet } from '../core/api.js';
+import { profileUpdate, avatarSet, coverSet, preferencesGet, preferencesSet } from '../core/api.js?v=2';
 import { icon, esc, qs } from '../core/dom.js';
 import { back } from '../core/router.js';
 import { toast } from '../ui/kit.js';

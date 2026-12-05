@@ -1,5 +1,5 @@
 import { state, save } from '../core/store.js';
-import { chatInbox, chatMessages, chatSend, chatMarkRead, post } from '../core/api.js';
+import { chatInbox, chatMessages, chatSend, chatMarkRead, post } from '../core/api.js?v=2';
 import { icon, esc, on, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
