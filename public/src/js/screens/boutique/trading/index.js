@@ -8,7 +8,7 @@ import { openAllocate, loadWallet, borbPriceUsd } from '../../wallet.js?v=12';
 import { GROUPS, SUB_GROUP, subBarHTML } from './nav.js?v=1';
 import { bodyFor } from './bodies.js?v=1';
 import { paintFxBook, paintMarketTab, paintCoursFiat, paintPublications,
-  paintEarn, paintPerf, paintGuideStats } from './market.js?v=1';
+  paintEarn, paintPerf, paintGuideStats } from './market.js?v=2';
 import { paintCryptoBox } from './crypto.js?v=1';
 import { paintConversionTab } from './conversion.js?v=1';
 import { paintTradingTab } from './portefeuille.js?v=2';

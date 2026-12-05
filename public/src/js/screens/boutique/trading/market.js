@@ -5,6 +5,7 @@
 import { icon, esc, on, qs } from '../../../core/dom.js?v=3';
 import { toast, sheet } from '../../../ui/kit.js';
 import { snapshotAgeLabel } from '../../../core/rates.js';
+import { lastSeenLabel } from '../../../core/watchdog.js?v=1';
 import { borbPriceUsd, cryptoAssets, loadWallet } from '../../wallet.js?v=12';
 import {
   tradingMarkets, tradingOrderbook, tradingTrades, tradingOrders,
@@ -13,17 +14,40 @@ import {
   earnContext, earnRewards, earnSubscribe, earnWithdraw
 } from '../../../core/api.js?v=7';
 
+/* Cache des captures fiat : liste des marchés + carnet par paire —
+ * le carnet reste affiché (daté) quand le serveur dort. */
+const FX_KEY = 'uq_fx_markets';
+function fxRead() {
+  try { const c = JSON.parse(localStorage.getItem(FX_KEY) || 'null');
+    return c && c.markets ? c : null; } catch { return null; }
+}
+function fxWrite(markets, pair, book) {
+  try {
+    const c = fxRead() || { ts: 0, markets: [], books: {} };
+    c.ts = Math.floor(Date.now() / 1000);
+    if (markets) c.markets = markets;
+    if (pair && book) { c.books = c.books || {}; c.books[pair] = book; }
+    localStorage.setItem(FX_KEY, JSON.stringify(c));
+  } catch {}
+}
+function fxAge(ts) {
+  const a = Math.max(0, Math.floor(Date.now() / 1000 - (ts || 0)));
+  return a < 60 ? 'à l’instant' : a < 3600 ? 'il y a ' + Math.floor(a / 60) + ' min'
+    : a < 86400 ? 'il y a ' + Math.floor(a / 3600) + ' h' : 'il y a ' + Math.floor(a / 86400) + ' j';
+}
+
 export function paintFxBook(root) {
   const box = qs('#fxbook', root), chips = qs('#fxpairs', root);
   if (!box || !chips) return;
   let pair = null;
   const fmt = (n, d = 6) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
-  const load = (p) => {
-    pair = p;
-    tradingOrderbook(p).then((book) => {
-      if (!qs('#fxbook', root)) return;
-      const b = book || {};
-      const quote = b.quote || String(p).split('/')[1] || '';
+  const staleNote = () =>
+    '<div class="tiny" style="padding:6px 14px 0">Carnet en cache — capturé ' +
+    fxAge((fxRead() || {}).ts) + (lastSeenLabel() ? ' · serveur ' + lastSeenLabel() : '') + '.</div>';
+  const renderBook = (b, p, stale) => {
+    if (!qs('#fxbook', root)) return;
+    const book = b || {};
+    const quote = book.quote || String(p).split('/')[1] || '';
       const row = (l, side) => {
         const bg = side === 'ask' ? 'rgba(255,138,164,.10)' : 'rgba(159,232,189,.10)';
         const col = side === 'ask' ? '#ff8aa4' : '#9fe8bd';
@@ -34,18 +58,18 @@ export function paintFxBook(root) {
       };
       /* asks : meilleur (plus bas) collé au spread → tri décroissant ;
        * bids : meilleur (plus haut) en premier. */
-      const asks = (b.asks || []).slice().sort((x, y) => y.price - x.price).slice(0, 10);
-      const bids = (b.bids || []).slice().sort((x, y) => y.price - x.price).slice(0, 10);
+      const asks = (book.asks || []).slice().sort((x, y) => y.price - x.price).slice(0, 10);
+      const bids = (book.bids || []).slice().sort((x, y) => y.price - x.price).slice(0, 10);
       const bestAsk = asks.length ? Math.min(...asks.map((l) => l.price)) : null;
       const bestBid = bids.length ? Math.max(...bids.map((l) => l.price)) : null;
-      const mid = b.oracle_price || b.last_price;
+      const mid = book.oracle_price || book.last_price;
       const spread = bestAsk != null && bestBid != null ? bestAsk - bestBid : null;
       /* Colonnes style Binance : Ventes (asks, rouge) en haut,
        * Achats (bids, vert) en bas, spread + prix oracle au milieu. */
       const sideLabel = (t, col) =>
         '<div style="display:flex;padding:6px 14px 2px;font-size:9.5px;font-weight:800;' +
         'letter-spacing:.08em;text-transform:uppercase;color:' + col + '">' + t + '</div>';
-      box.innerHTML =
+      box.innerHTML = (stale ? staleNote() : '') +
         '<div style="display:flex;padding:4px 14px 2px;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">' +
           '<span style="flex:1">Prix (' + esc(quote) + ')</span><span style="flex:1">Qté USD</span><span style="flex:1;text-align:right">Total</span></div>' +
         sideLabel('Ventes', '#ff8aa4') +
@@ -56,11 +80,28 @@ export function paintFxBook(root) {
           '<button class="btn sm ghost" data-fxtrade>Trader</button></div>' +
         sideLabel('Achats', '#9fe8bd') +
         bids.map((l) => row(l, 'bid')).join('') +
-        (!(asks.length + bids.length) ? '<div class="empty" style="padding:10px">Carnet vide pour ' + esc(pair) + '.</div>' : '');
-      qs('[data-fxtrade]', box)?.addEventListener('click', () => openMarket(pair));
+        (!(asks.length + bids.length) ? '<div class="empty" style="padding:10px">Carnet vide pour ' + esc(p) + '.</div>' : '');
+      qs('[data-fxtrade]', box)?.addEventListener('click', () => openMarket(p));
+  };
+  const load = (p) => {
+    pair = p;
+    tradingOrderbook(p).then((book) => {
+      fxWrite(null, p, book);
+      renderBook(book, p, false);
     }).catch(() => {
+      const c = fxRead();
+      const cached = c && c.books && c.books[p];
+      if (cached) { renderBook(cached, p, true); return; }
       if (!qs('#fxbook', root)) return;
       box.innerHTML = '<div class="empty" style="padding:14px">Carnet indisponible — serveur injoignable.</div>';
+    });
+  };
+  const paintChips = (markets) => {
+    chips.innerHTML = markets.map((m) =>
+      '<button class="chip' + (m.pair === pair ? ' on' : '') + '" data-fxpair="' + esc(m.pair) + '">USD/' + esc(m.quote) + '</button>').join('');
+    on(root, '[data-fxpair]', 'click', (el) => {
+      chips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.fxpair === el.dataset.fxpair));
+      load(el.dataset.fxpair);
     });
   };
   tradingMarkets().then((d) => {
@@ -74,15 +115,21 @@ export function paintFxBook(root) {
       box.innerHTML = '<div class="empty" style="padding:14px">Aucun marché fiat actif.</div>';
       return;
     }
-    chips.innerHTML = markets.map((m) =>
-      '<button class="chip' + (m.pair === pair ? ' on' : '') + '" data-fxpair="' + esc(m.pair) + '">USD/' + esc(m.quote) + '</button>').join('');
-    on(root, '[data-fxpair]', 'click', (el) => {
-      chips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.fxpair === el.dataset.fxpair));
-      load(el.dataset.fxpair);
-    });
+    fxWrite(markets.map((m) => ({ pair: m.pair, quote: m.quote })), null, null);
+    paintChips(markets);
     load(markets[0].pair);
   }).catch(() => {
-    if (!qs('#fxbook', root)) return;
+    /* Serveur mort : on ressert la liste des marchés capturée. */
+    const c = fxRead();
+    if (!qs('#fxpairs', root)) return;
+    if (c && c.markets && c.markets.length) {
+      paintChips(c.markets);
+      const first = c.markets[0].pair;
+      const cached = c.books && c.books[first];
+      if (cached) { pair = first; renderBook(cached, first, true); }
+      else box.innerHTML = staleNote() + '<div class="empty" style="padding:14px">Carnet en cache indisponible.</div>';
+      return;
+    }
     box.innerHTML = '<div class="empty" style="padding:14px">Marché indisponible — serveur injoignable.</div>';
   });
 }
