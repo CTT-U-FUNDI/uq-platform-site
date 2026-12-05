@@ -1,30 +1,58 @@
 import { SHOPS } from '../data/seed.js';
 import { state, save, toggleFollow } from '../core/store.js?v=2';
-import { icon, filled, esc, stars, on, qs } from '../core/dom.js?v=2';
+import { icon, filled, esc, stars, on, qs } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
 import { p2pOffers, p2pOfferCreate, p2pOfferTake, p2pOfferCancel, p2pOrders, p2pOrderConfirm,
   p2pOrderComplete, p2pOrderCancel, serverHealth,
   tradingMarkets, tradingOrderbook, tradingTrades, tradingOrders,
-  tradingOrderCreate, tradingOrderCancel, tradingOverview } from '../core/api.js?v=5';
+  tradingOrderCreate, tradingOrderCancel, tradingOverview, tradingPerformance,
+  publicationsList, publicationCreate, publicationLike, publicationUnlike, publicationView,
+  earnContext, earnRewards, earnSubscribe, earnWithdraw } from '../core/api.js?v=6';
 import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets, CATALOG_FIAT, fiatRate, borbPriceUsd } from './wallet.js?v=11';
 import { snapshotAgeLabel } from '../core/rates.js';
 
 /* Menu SVG de la boutique trading : chaque entrée ouvre son écran
  * dédié (données réelles uniquement). */
-/* Chaque menu = un onglet pleine page (icône SVG + label), comme une
- * app exchange — aucune popup : le contenu remplit #shopbody. */
-const TAB_META = {
-  boutique: { ic: 'bag', t: 'Boutique' },
-  marche: { ic: 'chart', t: 'Marché' },
-  p2p: { ic: 'p2p', t: 'P2P' },
-  conversion: { ic: 'arrows', t: 'Conversion' },
-  trading: { ic: 'wallet', t: 'Mon trading' },
-  codes: { ic: 'lock', t: 'Code remise' },
-  escrow: { ic: 'shield', t: 'Séquestre' },
-  guide: { ic: 'gradcap', t: 'Guide' }
+/* Navigation à 2 niveaux — comme l'app v2 : 2 menus principaux
+ * (Boutique / Marché), chacun avec ses sous-icônes. Chaque sous-menu
+ * est une page entière dans #shopbody, aucune popup.
+ *   Boutique : vitrine + conversion + P2P + compte + protection.
+ *   Marché   : cours + carnets (bourses) + publications + earn + perf. */
+const GROUPS = {
+  boutique: {
+    ic: 'bag', t: 'Boutique', home: 'accueil',
+    subs: [
+      { id: 'accueil', ic: 'bag', t: 'Accueil' },
+      { id: 'conversion', ic: 'arrows', t: 'Conversion' },
+      { id: 'p2p', ic: 'p2p', t: 'P2P' },
+      { id: 'trading', ic: 'wallet', t: 'Mon trading' },
+      { id: 'escrow', ic: 'shield', t: 'Séquestre' },
+      { id: 'guide', ic: 'gradcap', t: 'Guide' }
+    ]
+  },
+  marche: {
+    ic: 'chart', t: 'Marché', home: 'cours',
+    subs: [
+      { id: 'cours', ic: 'chart', t: 'Cours' },
+      { id: 'carnets', ic: 'file', t: 'Carnets' },
+      { id: 'publications', ic: 'bell', t: 'Publications' },
+      { id: 'earn', ic: 'gift', t: 'Earn' },
+      { id: 'perf', ic: 'trendup', t: 'Perf.' }
+    ]
+  }
 };
-const TRADING_TABS = ['boutique', 'marche', 'p2p', 'conversion', 'trading', 'codes', 'escrow', 'guide'];
+const SUB_GROUP = {};
+Object.keys(GROUPS).forEach((g) => GROUPS[g].subs.forEach((s) => { SUB_GROUP[s.id] = g; }));
+
+/* Rangée de sous-icônes du groupe donné — reconstruite au switch. */
+function subBarHTML(main, tab) {
+  return '<div class="mi-bar" id="subbar" style="padding-top:0">' +
+    GROUPS[main].subs.map((s) =>
+      '<button class="mi' + (tab === s.id ? ' on' : '') + '" data-sub="' + s.id + '">' +
+        '<span class="mi-ico">' + icon(s.ic) + '</span>' +
+        '<span class="mi-txt">' + s.t + '</span></button>').join('') + '</div>';
+}
 
 /* ---------------- rendu ---------------- */
 export function render(ctx) {
@@ -35,9 +63,12 @@ export function render(ctx) {
   }
   const following = !!state.follows['shop:' + shop.slug];
   const trading = shop.kind === 'trading';
-  const tab = ctx.params.get('tab') || (trading ? 'boutique' : 'boutique');
-
-  const tabs = trading ? TRADING_TABS : ['boutique', 'guide'];
+  /* Sous-menu actif : les ids sont uniques entre les 2 groupes.
+   * Défaut trading = Marché/Cours (l'accueil est le marché). */
+  let tab = ctx.params.get('tab') || '';
+  if (trading && !SUB_GROUP[tab]) tab = GROUPS.marche.home;
+  if (!trading && tab !== 'guide') tab = 'boutique';
+  const main = trading ? SUB_GROUP[tab] : null;
 
   return (
     '<div class="screen" style="padding-bottom:110px">' +
@@ -50,13 +81,18 @@ export function render(ctx) {
         '<button class="tbtn" data-share-shop aria-label="Partager">' + icon('share') + '</button>' +
         '<button class="tbtn" data-follow-shop2 aria-label="Suivre">' + icon(following ? 'check' : 'plus') + '</button>' +
       '</div>' +
-      /* Tous les menus en onglets pleine page — icône + label,
-       * défilables horizontalement sur petit écran. */
-      '<div class="segs">' + tabs.map((t) => {
-        const meta = TAB_META[t] || { ic: 'bag', t };
-        return '<button class="seg ' + (tab === t ? 'on' : '') + '" data-tab="' + t + '">' +
-          '<span class="seg-ic">' + icon(meta.ic) + '</span><span>' + meta.t + '</span></button>';
-      }).join('') + '</div>' +
+      /* Niveau 1 : les 2 menus principaux — Boutique / Marché. */
+      '<div class="segs">' + (trading
+        ? Object.keys(GROUPS).map((g) => {
+            const grp = GROUPS[g];
+            return '<button class="seg ' + (main === g ? 'on' : '') + '" data-main="' + g + '">' +
+              '<span class="seg-ic">' + icon(grp.ic) + '</span><span>' + grp.t + '</span></button>';
+          }).join('')
+        : '<button class="seg on" data-tab="boutique"><span>Boutique</span></button>' +
+          '<button class="seg' + (tab === 'guide' ? ' on' : '') + '" data-tab="guide"><span>Guide</span></button>') +
+      '</div>' +
+      /* Niveau 2 : sous-icônes du menu actif — pages entières. */
+      (trading ? subBarHTML(main, tab) : '') +
       /* Trading : pas de bandeau hero vide — le menu colle au contenu. */
       (trading ? '' :
       '<div class="shop-hero" style="--g1:' + shop.gradient[0] + ';--g2:' + shop.gradient[1] + '">' +
@@ -107,11 +143,14 @@ function bodyFor(shop, tab) {
         (shop.kind === 'plays' ? 'Monétiser mon contenu' : shop.kind === 'wifi' ? 'Vendre ma 4G' : 'Commencer') + '</button></div>';
   }
   if (tab === 'p2p') return p2pBody();
-  if (tab === 'marche') return marketBody();
+  if (tab === 'cours') return coursBody();
+  if (tab === 'carnets') return carnetsBody();
+  if (tab === 'publications') return publicationsBody();
+  if (tab === 'earn') return earnBody();
+  if (tab === 'perf') return perfBody();
   if (tab === 'conversion') return conversionBody();
   if (tab === 'trading') return tradingBody();
-  if (tab === 'codes') return infoBody('codes');
-  if (tab === 'escrow') return infoBody('escrow');
+  if (tab === 'escrow') return infoBody();
 
   /* Boutique trading = vitrine : achat crypto en BORB + chemins
    * d'acquisition. Le marché des changes vit dans l'onglet Marché. */
@@ -224,8 +263,8 @@ function p2pBody() {
   );
 }
 
-/* Onglet Marché : cours réels — BORB + crypto + paires fiat. */
-function marketBody() {
+/* Marché › Cours : tous les prix — BORB, crypto, paires fiat. */
+function coursBody() {
   return (
     '<div class="card tight" style="margin-bottom:12px">' +
       '<div class="exch-sec-t"><b style="font-size:12px">Crypto & BORB — cours</b>' +
@@ -233,10 +272,73 @@ function marketBody() {
       '<div id="mktcrypto"><div class="empty" style="padding:14px">Chargement des cours…</div></div>' +
     '</div>' +
     '<div class="card tight">' +
-      '<div class="exch-sec-t"><b style="font-size:12px">Marché fiat USD/{devise}</b>' +
-      '<span class="tiny">exchange · asks/bids · réel</span></div>' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Paires fiat USD/{devise} — cours</b>' +
+      '<span class="tiny">oracle · toucher = carnet + ordres</span></div>' +
+      '<div id="mktfiat"><div class="empty" style="padding:14px">Chargement des marchés…</div></div>' +
+    '</div>'
+  );
+}
+
+/* Marché › Carnets : les bourses fiat USD/{devise} — asks/bids
+ * style exchange, sélection par chips, Trader → fiche ordre. */
+function carnetsBody() {
+  return (
+    '<div class="card tight">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Bourses USD/{devise} — carnets d’ordres</b>' +
+      '<span class="tiny">exchange · réel</span></div>' +
       '<div class="chips" id="fxpairs" style="padding:0 14px 8px"></div>' +
       '<div id="fxbook"><div class="empty" style="padding:14px">Chargement du carnet…</div></div>' +
+    '</div>'
+  );
+}
+
+/* Marché › Publications : fil éphémère /api/publications
+ * (annonces, conférences, posts — disparaissent après 7 jours). */
+function publicationsBody() {
+  return (
+    '<div class="card tight">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Publications</b>' +
+      '<span class="tiny">annonces · conférences · 7 jours</span>' +
+      '<button class="btn sm ghost" id="pubnew" style="margin-left:auto">Publier</button></div>' +
+      '<div id="pubfeed"><div class="empty" style="padding:14px">Chargement du fil…</div></div>' +
+    '</div>'
+  );
+}
+
+/* Marché › Earn : produits de rendement + positions + récompenses
+ * (/api/trading/earn/* — contexte, series, souscription, retrait). */
+function earnBody() {
+  return (
+    '<div class="card tight" style="margin-bottom:12px">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Earn — rendement</b>' +
+      '<span class="tiny">staking · réel</span></div>' +
+      '<div id="earnbox"><div class="empty" style="padding:14px">Chargement…</div></div>' +
+    '</div>' +
+    '<div class="card tight">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Mes positions Earn</b>' +
+      '<span class="tiny">verrouillées</span></div>' +
+      '<div id="earnpos"><div class="empty" style="padding:12px 14px">Chargement…</div></div>' +
+    '</div>'
+  );
+}
+
+/* Marché › Perf. : performance trading /api/trading/performance
+ * — exécutions, positions ouvertes, totaux par devise. */
+function perfBody() {
+  const uq = (localStorage.getItem('uq_number') || '').trim();
+  if (!uq) {
+    return '<div class="card tight"><div class="empty" style="padding:22px">' +
+      'Connecte-toi pour voir ta performance.</div></div>';
+  }
+  return (
+    '<div class="card tight">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Performance trading</b>' +
+      '<span class="tiny">30 jours · réel</span></div>' +
+      '<div class="chips" id="perfper" style="padding:0 14px 8px">' +
+        ['7j', '30j', '1an'].map((p) =>
+          '<button class="chip' + (p === '30j' ? ' on' : '') + '" data-per="' + p + '">' + p + '</button>').join('') +
+      '</div>' +
+      '<div id="perfbox"><div class="empty" style="padding:14px">Chargement…</div></div>' +
     '</div>'
   );
 }
@@ -286,35 +388,34 @@ function tradingBody() {
   );
 }
 
-/* Onglets Code remise / Séquestre : pages explicatives pleine largeur. */
-function infoBody(kind) {
-  const codes = kind === 'codes';
-  const rows = codes
-    ? [['Génération', 'Un code unique par ordre, renouvelable en cas de litige'],
-       ['Vérification', 'Le backend compare les codes déclarés par les deux parties'],
-       ['Litige', 'Codes divergents → arbitrage UQ sous 24 h']]
-    : [['Séquestre à la prise', 'Les BORB sont gelés dès qu’un ordre est créé'],
-       ['Libération', 'Vendeur payé → « Libérer les BORB » → fonds versés'],
-       ['Non-réception', 'Acheteur signale → litige → arbitrage UQ'],
-       ['Annulation', 'Possible tant que le paiement n’est pas déclaré']];
-  return (
+/* Onglet Séquestre : page protection des fonds — séquestre + codes
+ * de remise fusionnés (une seule entrée pour libérer l'espace). */
+function infoBody() {
+  const block = (title, sub, rows) =>
     '<div class="card tight" style="margin-bottom:12px">' +
-      '<div class="exch-sec-t"><b style="font-size:12px">' + (codes ? 'Code de remise' : 'Séquestre UQ') + '</b>' +
-      '<span class="tiny">protection des fonds</span></div>' +
+      '<div class="exch-sec-t"><b style="font-size:12px">' + title + '</b>' +
+      '<span class="tiny">' + sub + '</span></div>' +
       '<div class="list" style="margin:0 -16px">' +
         rows.map((r) =>
           '<div class="li"><span class="txt"><b>' + esc(r[0]) + '</b><span>' + esc(r[1]) + '</span></span></div>').join('') +
-      '</div>' +
-      '<p class="tiny" style="padding:10px 14px 4px;margin:0">Statuts réels visibles dans l’onglet P2P → Mes ordres.</p>' +
-    '</div>' +
-    '<div style="padding:0 14px"><button class="btn" style="width:100%" data-gop2p>Voir mes ordres</button></div>'
-  );
+      '</div></div>';
+  return block('Séquestre UQ', 'protection des fonds',
+      [['Séquestre à la prise', 'Les BORB sont gelés dès qu’un ordre est créé'],
+       ['Libération', 'Vendeur payé → « Libérer les BORB » → fonds versés'],
+       ['Non-réception', 'Acheteur signale → litige → arbitrage UQ'],
+       ['Annulation', 'Possible tant que le paiement n’est pas déclaré']]) +
+    block('Code de remise', 'validation des transactions',
+      [['Génération', 'Un code unique par ordre, renouvelable en cas de litige'],
+       ['Vérification', 'Le backend compare les codes déclarés par les deux parties'],
+       ['Litige', 'Codes divergents → arbitrage UQ sous 24 h']]) +
+    '<p class="tiny" style="padding:0 18px 10px;margin:0">Statuts réels visibles dans l’onglet P2P → Mes ordres.</p>' +
+    '<div style="padding:0 14px"><button class="btn" style="width:100%" data-gop2p>Voir mes ordres</button></div>';
 }
 
 /* ---------------- montage ---------------- */
 export function mount(root, ctx) {
   const shop = SHOPS.find((s) => s.slug === ctx.params.get('slug'));
-  let tab = ctx.params.get('tab') || 'boutique';
+  let tab = ctx.params.get('tab') || (shop.kind === 'trading' ? 'cours' : 'boutique');
 
   qs('[data-back]', root)?.addEventListener('click', () => back());
 
@@ -355,12 +456,26 @@ export function mount(root, ctx) {
     loadWallet().then(paintTopQuote);
   }
 
-  on(root, '[data-tab]', 'click', (el) => {
-    tab = el.dataset.tab;
+  /* Changement de page : niveau 1 (groupe) → son accueil, niveau 2
+   * (sous-menu) → la page directement. La rangée de sous-icônes est
+   * reconstruite quand on change de groupe. */
+  const applyTab = (id) => {
+    tab = id;
     qs('#shopbody', root).innerHTML = bodyFor(shop, tab);
-    root.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    if (SUB_GROUP[id]) {
+      const g = SUB_GROUP[id];
+      root.querySelectorAll('[data-main]').forEach((b) => b.classList.toggle('on', b.dataset.main === g));
+      const bar = qs('#subbar', root);
+      if (bar) bar.outerHTML = subBarHTML(g, id);
+      root.querySelectorAll('[data-sub]').forEach((b) => b.classList.toggle('on', b.dataset.sub === id));
+    } else {
+      root.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === id));
+    }
     mountBody(root, shop, tab);
-  });
+  };
+  on(root, '[data-main]', 'click', (el) => applyTab(GROUPS[el.dataset.main].home));
+  on(root, '[data-sub]', 'click', (el) => applyTab(el.dataset.sub));
+  on(root, '[data-tab]', 'click', (el) => applyTab(el.dataset.tab));
 
   mountBody(root, shop, tab);
 
@@ -368,15 +483,15 @@ export function mount(root, ctx) {
   on(root, '[data-path]', 'click', (el) => {
     const p = el.dataset.path;
     if (p === 'convert') {
-      root.querySelector('[data-tab="conversion"]')?.click() || openAllocate();
+      root.querySelector('[data-sub="conversion"]')?.click() || openAllocate();
       return;
     }
     if (p === 'p2p') {
-      root.querySelector('[data-tab="p2p"]')?.click();
+      root.querySelector('[data-sub="p2p"]')?.click();
       return;
     }
     if (p === 'market') {
-      root.querySelector('[data-tab="marche"]')?.click();
+      root.querySelector('[data-sub="carnets"]')?.click();
     }
   });
 
@@ -473,6 +588,275 @@ function paintMarketTab(root) {
       const eq = borbUsd > 0 ? fmtP(a.usd / borbUsd, 6) : '—';
       return quote(a.code, a.name, '≈ ' + fmtP(a.usd, 2) + ' USD · ' + eq + ' BORB');
     }).join('');
+}
+
+/* Marché › Cours : liste simple des paires fiat USD/{devise}
+ * (prix oracle + trades 24 h) → toucher = fiche ordre openMarket. */
+function paintCoursFiat(root) {
+  const box = qs('#mktfiat', root);
+  if (!box) return;
+  const fmt = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 4 });
+  tradingMarkets().then((d) => {
+    if (!qs('#mktfiat', root)) return;
+    const markets = (d && d.markets) || [];
+    box.innerHTML = markets.length ? markets.slice(0, 15).map((mk) =>
+      '<button class="li" data-mkpair="' + esc(mk.pair) + '" style="width:100%;text-align:left">' +
+        '<span class="ico" style="background:rgba(47,124,246,.14);color:#9cc9ff"><b style="font-size:9px">' + esc(mk.quote) + '</b></span>' +
+        '<span class="txt"><b>USD/' + esc(mk.quote) + '</b><span>1 USD = ' + fmt(mk.price) + ' ' + esc(mk.quote) +
+        ' · ' + (mk.trades_24h || 0) + ' trades/24h</span></span>' +
+        '<span class="go">' + icon('chev') + '</span></button>').join('')
+      : '<div class="empty" style="padding:14px">Aucun marché actif.</div>';
+    if (!root._mkpairBound) {
+      root._mkpairBound = true;
+      on(root, '[data-mkpair]', 'click', (el) => openMarket(el.dataset.mkpair));
+    }
+  }).catch(() => {
+    if (qs('#mktfiat', root)) box.innerHTML =
+      '<div class="empty" style="padding:14px">Marché indisponible — serveur injoignable.</div>';
+  });
+}
+
+/* Marché › Publications : fil /api/publications — lecture, like,
+ * publication (kind annonce/conférence/post, titre, prix). */
+function paintPublications(root) {
+  const feed = qs('#pubfeed', root);
+  if (!feed) return;
+  const kindBadge = { annonce: 'Annonce', conference: 'Conférence', publication: 'Post', status: 'Statut' };
+  const paint = (list) => {
+    if (!qs('#pubfeed', root)) return;
+    root._pubList = list;
+    feed.innerHTML = list.length ? list.map((p) => {
+      const age = p.created_at ? Math.max(0, Math.floor(Date.now() / 1000 - p.created_at)) : 0;
+      const ageTxt = age < 3600 ? Math.max(1, Math.floor(age / 60)) + ' min'
+        : age < 86400 ? Math.floor(age / 3600) + ' h' : Math.floor(age / 86400) + ' j';
+      return '<div class="li" style="padding:10px 14px;align-items:flex-start">' +
+        '<span class="ico" style="background:rgba(251,191,36,.13);color:#fcd34d"><b style="font-size:8px">' +
+          esc((kindBadge[p.kind] || 'Post').slice(0, 4).toUpperCase()) + '</b></span>' +
+        '<span class="txt"><b>' + esc(p.title || '—') + '</b>' +
+        (p.body ? '<span>' + esc(String(p.body).slice(0, 140)) + '</span>' : '') +
+        '<span>' + esc(p.author_pseudo || 'membre') + ' · ' + ageTxt +
+        (p.price ? ' · ' + Number(p.price).toLocaleString('fr-FR') + ' $' : '') + '</span></span>' +
+        '<span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:0 0 auto">' +
+        '<button class="btn sm ghost" data-plike="' + esc(p.id) + '">' + icon('heart') + ' ' + (p.likes || 0) + '</button>' +
+        '</span></div>';
+    }).join('') : '<div class="empty" style="padding:16px">Aucune publication — sois le premier à publier.</div>';
+  };
+  /* Handler délégué unique (flag) — sinon chaque paint ajouterait un
+   * listener et un like se déclencherait plusieurs fois. */
+  if (!root._pubLikeBound) {
+    root._pubLikeBound = true;
+    on(root, '[data-plike]', 'click', async (el) => {
+      const id = el.dataset.plike;
+      const list = root._pubList || [];
+      const p = list.find((x) => String(x.id) === String(id));
+      if (!p) return;
+      el.disabled = true;
+      try {
+        if (p.liked) { await publicationUnlike(id); p.liked = false; p.likes = Math.max(0, (p.likes || 1) - 1); }
+        else { await publicationLike(id); p.liked = true; p.likes = (p.likes || 0) + 1; }
+        paint(list);
+      } catch (e) { toast(e && e.message ? e.message : 'Action impossible'); el.disabled = false; }
+    });
+  }
+  publicationsList().then((d) => {
+    const list = ((d && (d.publications || d.items)) || []);
+    paint(list);
+    list.slice(0, 10).forEach((p) => { publicationView(p.id).catch(() => {}); });
+  }).catch(() => {
+    if (qs('#pubfeed', root)) feed.innerHTML =
+      '<div class="empty" style="padding:16px">Publications indisponibles — serveur injoignable.</div>';
+  });
+  /* Composer : feuille titre + texte + prix optionnel. */
+  qs('#pubnew', root)?.addEventListener('click', () => {
+    const m = sheet({
+      title: 'Nouvelle publication',
+      lead: 'Visible 7 jours — annonce, conférence ou post.',
+      body:
+        '<div class="fld"><label>Type</label><select class="inp" id="pkind">' +
+          '<option value="annonce">Annonce</option><option value="conference">Conférence</option>' +
+          '<option value="publication">Post</option></select></div>' +
+        '<div class="fld"><label>Titre</label><input class="inp" id="ptitle" maxlength="80" placeholder="Titre"/></div>' +
+        '<div class="fld"><label>Texte</label><textarea class="inp" id="pbody" rows="3" placeholder="Détails…"></textarea></div>' +
+        '<div class="fld"><label>Prix (optionnel, $)</label><input class="inp" id="pprice" inputmode="decimal" placeholder="ex. 25"/></div>'
+    });
+    m.card.querySelector('#player, .sfoot, [data-close]') && null;
+    const btn = document.createElement('button');
+    btn.className = 'btn'; btn.style.width = '100%'; btn.textContent = 'Publier';
+    btn.addEventListener('click', async () => {
+      const kind = m.card.querySelector('#pkind').value;
+      const title = (m.card.querySelector('#ptitle').value || '').trim();
+      const body = (m.card.querySelector('#pbody').value || '').trim();
+      const price = Number(m.card.querySelector('#pprice').value || 0) || undefined;
+      if (!title) { toast('Titre requis'); return; }
+      btn.disabled = true;
+      try {
+        const uq = (localStorage.getItem('uq_number') || '').trim();
+        await publicationCreate({ kind, title, body: body || undefined, price, uq });
+        m.close();
+        toast('Publication en ligne');
+        paintPublications(root);
+      } catch (e) { toast(e && e.message ? e.message : 'Publication impossible'); btn.disabled = false; }
+    });
+    m.card.querySelector('.sbody')?.appendChild(btn);
+  });
+}
+
+/* Marché › Earn : produits (APY), positions verrouillées, totaux
+ * de récompenses — /api/trading/earn/*. */
+function paintEarn(root) {
+  const box = qs('#earnbox', root), posBox = qs('#earnpos', root);
+  const uq = (localStorage.getItem('uq_number') || '').trim();
+  if (!box || !posBox) return;
+  if (!uq) {
+    box.innerHTML = '<div class="empty" style="padding:16px">Connecte-toi pour voir Earn.</div>';
+    posBox.innerHTML = '';
+    return;
+  }
+  const fmt = (n, d = 2) => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: d });
+  earnContext(uq).then((ctx) => {
+    if (!qs('#earnbox', root)) return;
+    if (!ctx || ctx.status === 'error') {
+      box.innerHTML = '<div class="empty" style="padding:16px">' + esc((ctx && ctx.message) || 'Earn indisponible.') + '</div>';
+      return;
+    }
+    const prods = ctx.products || [];
+    const pol = ctx.policy || {};
+    box.innerHTML =
+      '<p class="wz-h" style="margin:0 0 4px">Produits — rendement</p>' +
+      (prods.length ? prods.map((p) =>
+        '<div class="li" style="padding:9px 14px"><span class="txt"><b>' + esc(p.currency) + '</b>' +
+        '<span>APY ' + fmt(p.apy_pct, 1) + '% · ' + fmt(p.daily_pct, 2) + '%/jour · staké ' + fmt(p.staked) + '</span></span>' +
+        '<button class="btn sm ghost" data-earnbuy="' + esc(p.currency) + '">Staker</button></div>').join('')
+        : '<div class="empty" style="padding:10px">Aucun produit actif.</div>') +
+      '<p class="tiny" style="padding:8px 14px 0;margin:0">Verrou ' + (pol.lock_days || '—') + ' j · ' +
+      'pénalité anticipée ' + fmt(pol.early_penalty_pct, 0) + '% · partage ' + fmt(pol.fee_share_pct, 0) + '%</p>';
+    if (!root._earnBuyBound) {
+      root._earnBuyBound = true;
+      on(root, '[data-earnbuy]', 'click', (el) => earnSubscribeSheet(el.dataset.earnbuy));
+    }
+    const positions = ctx.positions || [];
+    posBox.innerHTML = positions.length ? positions.map((p) =>
+      '<div class="li" style="padding:9px 14px"><span class="txt"><b>' + esc(p.currency) + '</b>' +
+      '<span>' + fmt(p.principal) + ' + ' + fmt(p.rewards) + ' récompenses · ' +
+      (p.can_withdraw ? 'retirable' : 'encore ' + (p.days_left || 0) + ' j') + '</span></span>' +
+      (p.can_withdraw
+        ? '<button class="btn sm ghost" data-earnwd="' + p.id + '">Retirer</button>'
+        : '<span class="tiny">🔒</span>') + '</div>').join('')
+      : '<div class="empty" style="padding:12px">Aucune position — stake via « Staker ».</div>';
+    if (!root._earnWdBound) {
+      root._earnWdBound = true;
+      on(root, '[data-earnwd]', 'click', (el) => earnWithdrawSheet(Number(el.dataset.earnwd)));
+    }
+  }).catch(() => {
+    if (qs('#earnbox', root)) box.innerHTML =
+      '<div class="empty" style="padding:16px">Earn indisponible — serveur injoignable.</div>';
+  });
+  /* Série de récompenses 30 j. */
+  earnRewards(uq, '30j').then((d) => {
+    if (!qs('#earnbox', root) || !d || d.status === 'error') return;
+    const totaux = (d.totaux || []).map((t) => fmt(t.total) + ' ' + t.currency).join(' · ');
+    const n = document.createElement('p');
+    n.className = 'tiny'; n.style.cssText = 'padding:8px 14px 0;margin:0';
+    n.textContent = '30 j : ' + (d.recompenses_comptees || 0) + ' récompenses' +
+      (totaux ? ' · ' + totaux : '') + ' · ' + (d.points || 0) + ' pts';
+    box.appendChild(n);
+  }).catch(() => {});
+}
+
+function earnSubscribeSheet(currency) {
+  const uq = (localStorage.getItem('uq_number') || '').trim();
+  const m = sheet({
+    title: 'Staker ' + currency,
+    lead: 'Fonds verrouillés ' + '— voir la politique ci-dessus. PIN requis.',
+    body:
+      '<div class="fld"><label>Montant ' + esc(currency) + '</label>' +
+      '<input class="inp" id="eamt" inputmode="decimal" placeholder="0,00"/></div>' +
+      '<div class="fld"><label>Code PIN</label><input class="inp" id="epin" type="password" inputmode="numeric" maxlength="6" placeholder="PIN"/></div>'
+  });
+  const btn = document.createElement('button');
+  btn.className = 'btn'; btn.style.width = '100%'; btn.textContent = 'Confirmer le staking';
+  btn.addEventListener('click', async () => {
+    const amount = Number(m.card.querySelector('#eamt').value || 0);
+    const pin = m.card.querySelector('#epin').value || '';
+    if (!(amount > 0)) { toast('Montant invalide'); return; }
+    btn.disabled = true;
+    try {
+      const r = await earnSubscribe({ uq, currency, amount, pin });
+      if (r && r.status === 'success') { m.close(); toast('Position ouverte'); }
+      else toast((r && r.message) || 'Staking refusé');
+    } catch (e) { toast(e && e.message ? e.message : 'Staking impossible'); }
+    btn.disabled = false;
+  });
+  m.card.querySelector('.sbody')?.appendChild(btn);
+}
+
+function earnWithdrawSheet(positionId) {
+  const uq = (localStorage.getItem('uq_number') || '').trim();
+  const m = sheet({
+    title: 'Retirer la position',
+    lead: 'Principal + récompenses reversés sur ton solde. PIN requis.',
+    body: '<div class="fld"><label>Code PIN</label>' +
+      '<input class="inp" id="ewpin" type="password" inputmode="numeric" maxlength="6" placeholder="PIN"/></div>'
+  });
+  const btn = document.createElement('button');
+  btn.className = 'btn'; btn.style.width = '100%'; btn.textContent = 'Retirer';
+  btn.addEventListener('click', async () => {
+    const pin = m.card.querySelector('#ewpin').value || '';
+    btn.disabled = true;
+    try {
+      const r = await earnWithdraw({ uq, position_id: positionId, pin });
+      if (r && r.status === 'success') { m.close(); toast('Retrait effectué'); }
+      else toast((r && r.message) || 'Retrait refusé');
+    } catch (e) { toast(e && e.message ? e.message : 'Retrait impossible'); }
+    btn.disabled = false;
+  });
+  m.card.querySelector('.sbody')?.appendChild(btn);
+}
+
+/* Marché › Perf. : /api/trading/performance/{uq}?periode= —
+ * exécutions, positions ouvertes, totaux par devise. */
+function paintPerf(root) {
+  const box = qs('#perfbox', root);
+  if (!box) return;
+  const uq = (localStorage.getItem('uq_number') || '').trim();
+  let periode = '30j';
+  const fmt = (n, d = 2) => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: d });
+  const load = (p) => {
+    periode = p;
+    tradingPerformance(uq, p).then((d) => {
+      if (!qs('#perfbox', root)) return;
+      if (!d || d.status === 'error') {
+        box.innerHTML = '<div class="empty" style="padding:16px">' + esc((d && d.message) || 'Performance indisponible.') + '</div>';
+        return;
+      }
+      const devises = d.devises || [];
+      const pos = d.positions_ouvertes || [];
+      box.innerHTML =
+        '<div class="kpis" style="padding:0 0 10px">' +
+          '<div class="kpi"><div class="k">Exécutions</div><div class="v">' + fmt(d.executions_comptees || 0, 0) + '</div></div>' +
+          '<div class="kpi"><div class="k">Positions</div><div class="v">' + pos.length + '</div></div>' +
+          '<div class="kpi"><div class="k">Non appariées</div><div class="v">' + fmt(d.lots_non_apparies || 0, 0) + '</div></div></div>' +
+        '<p class="wz-h" style="margin:0 0 4px">Totaux par devise (' + esc(periode) + ')</p>' +
+        (devises.length ? devises.map((v) =>
+          '<div class="li" style="padding:8px 14px"><span class="txt"><b>' + esc(v.currency || v.devise || '') + '</b></span>' +
+          '<span class="val">' + fmt(v.total ?? v.montant ?? v.amount) + '</span></div>').join('')
+          : '<div class="empty" style="padding:10px">Aucune exécution sur la période.</div>') +
+        (pos.length ? '<p class="wz-h" style="margin:12px 0 4px">Positions ouvertes</p>' + pos.map((x) =>
+          '<div class="li" style="padding:8px 14px"><span class="txt"><b>' + esc(x.pair || '') + '</b>' +
+          '<span>' + fmt(x.quantite, 6) + ' @ ' + fmt(x.prix_moyen, 4) + '</span></span></div>').join('') : '');
+    }).catch(() => {
+      if (qs('#perfbox', root)) box.innerHTML =
+        '<div class="empty" style="padding:16px">Performance indisponible — serveur injoignable.</div>';
+    });
+  };
+  if (!root._perfBound) {
+    root._perfBound = true;
+    on(root, '[data-per]', 'click', (el) => {
+      root.querySelectorAll('[data-per]').forEach((b) => b.classList.toggle('on', b === el));
+      load(el.dataset.per);
+    });
+  }
+  load(periode);
 }
 
 /* Onglet Conversion : page dédiée — soldes, sens, aperçu live, PIN. */
@@ -783,21 +1167,25 @@ function openBuyCrypto(code) {
 function mountBody(root, shop, tab) {
   qs('[data-start]', root)?.addEventListener('click', () => startFlow(shop));
 
-  if (tab === 'boutique') paintCryptoBox(root);
-  if (tab === 'marche') { paintMarketTab(root); paintFxBook(root); }
+  if (tab === 'boutique' || tab === 'accueil') paintCryptoBox(root);
+  if (tab === 'cours') { paintMarketTab(root); paintCoursFiat(root); }
+  if (tab === 'carnets') paintFxBook(root);
+  if (tab === 'publications') paintPublications(root);
+  if (tab === 'earn') paintEarn(root);
+  if (tab === 'perf') paintPerf(root);
   if (tab === 'conversion') paintConversionTab(root);
   if (tab === 'trading') paintTradingTab(root);
   if (tab === 'guide' && shop.kind === 'trading') paintGuideStats(root);
 
-  /* Pages Code remise / Séquestre : retour vers les ordres réels. */
+  /* Pages Séquestre : retour vers les ordres réels. */
   qs('[data-gop2p]', root)?.addEventListener('click', () => {
-    root.querySelector('[data-tab="p2p"]')?.click();
+    root.querySelector('[data-sub="p2p"]')?.click();
   });
   if (tab !== 'p2p') return;
 
-  /* Conversion BORB ⇄ fiat — onglet dédié (même moteur réel que le coffre). */
+  /* Conversion BORB ⇄ fiat — page dédiée (même moteur réel que le coffre). */
   qs('[data-convert]', root)?.addEventListener('click', () => {
-    root.querySelector('[data-tab="conversion"]')?.click();
+    root.querySelector('[data-sub="conversion"]')?.click();
   });
 
   /* ---- Soldes réels : même source que le coffre (loadWallet → W) ---- */
@@ -1190,7 +1578,7 @@ function startFlow(shop) {
   if (shop.kind === 'wifi') return wifiFlow();
   if (shop.kind === 'trading') {
     /* « Commencer » du guide → directement le carnet P2P réel. */
-    document.querySelector('.screen [data-tab="p2p"]')?.click();
+    document.querySelector('.screen [data-sub="p2p"]')?.click();
     return;
   }
   if (shop.kind === 'money') return toast('Dépôt / retrait : ouvre le chat UQ Mobile Money');

@@ -1,5 +1,5 @@
 import { state, save, findMyShop, myShops, upsertMyShop, removeMyShop, shopSlug, SHOP_TYPES, DEFAULT_MENU } from '../core/store.js?v=2';
-import { icon, esc, on, qs, qsa, usd } from '../core/dom.js?v=2';
+import { icon, esc, on, qs, qsa, usd } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
 import { toast, confirmDialog } from '../ui/kit.js';
 
@@ -333,7 +333,7 @@ async function publish() {
   /* La boutique rejoint aussi le backend (/api/shop/create) pour être
    * visible dans /api/shops et rattachée au compte connecté. */
   try {
-    const { shopCreate } = await import('../core/api.js?v=5');
+    const { shopCreate } = await import('../core/api.js?v=6');
     shopCreate({
       name: shop.name,
       description: shop.about || shop.tagline || '',

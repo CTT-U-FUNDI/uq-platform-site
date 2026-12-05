@@ -466,3 +466,22 @@ export const vaultCombine = (payload) => post('/api/vault/combine', payload);
 /* Positions — la « mini ville » UQ : derniere position + file hors-ligne. */
 export const positionsSync = (points) => post('/api/positions/sync', { points });
 export const positionMe = () => get('/api/positions/ma-position');
+
+/* Publications éphémères — /api/publications (annonces, conférences,
+ * posts, statuts ; disparition au bout de 7 jours côté backend). */
+export const publicationsList = () => get('/api/publications');
+export const publicationCreate = (payload) => post('/api/publications', payload);
+export const publicationLike = (id) => post('/api/publications/' + encodeURIComponent(id) + '/like', {});
+export const publicationUnlike = (id) => del('/api/publications/' + encodeURIComponent(id) + '/like');
+export const publicationView = (id) => post('/api/publications/' + encodeURIComponent(id) + '/view', {});
+
+/* Earn — staking de récompenses /api/trading/earn/* */
+export const earnContext = (uq) => get('/api/trading/earn/context/' + encodeURIComponent(uq));
+export const earnRewards = (uq, periode) =>
+  get('/api/trading/earn/rewards/' + encodeURIComponent(uq) + '?periode=' + encodeURIComponent(periode || '30j'));
+export const earnSubscribe = (payload) => post('/api/trading/earn/subscribe', payload);
+export const earnWithdraw = (payload) => post('/api/trading/earn/withdraw', payload);
+
+/* Performance trading — /api/trading/performance/{uq}?periode= */
+export const tradingPerformance = (uq, periode) =>
+  get('/api/trading/performance/' + encodeURIComponent(uq) + '?periode=' + encodeURIComponent(periode || '30j'));

@@ -1,5 +1,5 @@
 import { loadNetwork, networkData, statsData, loadStats } from '../core/remote.js';
-import { icon, esc, on, qs } from '../core/dom.js?v=2';
+import { icon, esc, on, qs } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
 

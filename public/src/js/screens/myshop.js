@@ -1,5 +1,5 @@
 import { state, findMyShop, SHOP_TYPES } from '../core/store.js?v=2';
-import { icon, filled, esc, usd, on, qs } from '../core/dom.js?v=2';
+import { icon, filled, esc, usd, on, qs } from '../core/dom.js?v=3';
 import { go } from '../core/router.js';
 import { toast } from '../ui/kit.js';
 

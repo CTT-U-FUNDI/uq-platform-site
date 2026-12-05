@@ -6,8 +6,8 @@ import {
   pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
   followAdd, followRemove, networkList, networkAccept, networkReject, networkRequest,
   chatReportReponse,
-} from '../core/api.js?v=5';
-import { icon, esc, on, qs, qsa } from '../core/dom.js?v=2';
+} from '../core/api.js?v=6';
+import { icon, esc, on, qs, qsa } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
 

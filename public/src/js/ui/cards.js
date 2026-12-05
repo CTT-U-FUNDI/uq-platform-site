@@ -1,4 +1,4 @@
-import { icon, filled, usd, stars, esc, compact } from '../core/dom.js?v=2';
+import { icon, filled, usd, stars, esc, compact } from '../core/dom.js?v=3';
 import { ADMINS } from '../data/seed.js';
 import { state } from '../core/store.js?v=2';
 

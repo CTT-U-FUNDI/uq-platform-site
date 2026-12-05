@@ -1,8 +1,8 @@
 import { PROFILE, COVERS } from '../data/seed.js';
 import { state, allListings, myShops, meCacheGet, meCacheSave } from '../core/store.js?v=2';
 import { meData, loadMe, remoteListings, refresh, loadStats, loadReputation, loadSeries, seriesData, statsData, repData } from '../core/remote.js';
-import { followAdd, followRemove, profileNote } from '../core/api.js?v=5';
-import { icon, filled, esc, stars, compact, on, qs, usd, slug } from '../core/dom.js?v=2';
+import { followAdd, followRemove, profileNote } from '../core/api.js?v=6';
+import { icon, filled, esc, stars, compact, on, qs, usd, slug } from '../core/dom.js?v=3';
 import { shareNatif, openSiteEditorV2 } from '../core/native.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
