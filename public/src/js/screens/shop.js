@@ -45,13 +45,13 @@ const GROUPS = {
 const SUB_GROUP = {};
 Object.keys(GROUPS).forEach((g) => GROUPS[g].subs.forEach((s) => { SUB_GROUP[s.id] = g; }));
 
-/* Rangée de sous-icônes du groupe donné — reconstruite au switch. */
+/* Rangée de sous-icônes du groupe donné — reconstruite au switch.
+ * Liste icône+label sans fond (style nav secondaire d'exchange). */
 function subBarHTML(main, tab) {
-  return '<div class="mi-bar" id="subbar" style="padding-top:0">' +
+  return '<div class="subbar" id="subbar">' +
     GROUPS[main].subs.map((s) =>
-      '<button class="mi' + (tab === s.id ? ' on' : '') + '" data-sub="' + s.id + '">' +
-        '<span class="mi-ico">' + icon(s.ic) + '</span>' +
-        '<span class="mi-txt">' + s.t + '</span></button>').join('') + '</div>';
+      '<button class="subi' + (tab === s.id ? ' on' : '') + '" data-sub="' + s.id + '">' +
+        icon(s.ic) + '<span>' + s.t + '</span></button>').join('') + '</div>';
 }
 
 /* ---------------- rendu ---------------- */

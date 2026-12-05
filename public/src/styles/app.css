@@ -981,3 +981,16 @@ html.still *{animation:none!important;transition:none!important}
 .mi-ico svg{width:15px;height:15px}
 .mi-txt{font-size:9.5px;font-weight:600;line-height:1.1;max-width:56px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Sous-navigation trading : liste icône+label SANS fond —
+ * style nav secondaire d'exchange, souligné sur l'actif. */
+.subbar{display:flex;gap:2px;overflow-x:auto;padding:0 8px;
+  border-bottom:1px solid var(--line2);scrollbar-width:none}
+.subbar::-webkit-scrollbar{display:none}
+.subi{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;
+  padding:9px 10px 8px;font-family:inherit;font-size:10.5px;font-weight:600;color:var(--muted);
+  border-bottom:2px solid transparent;white-space:nowrap;background:none;border-top:none;border-left:none;border-right:none;cursor:pointer}
+.subi svg{width:14px;height:14px}
+.subi.on{color:#d9bcff;border-bottom-color:#a855f7}
+.subi:active{opacity:.7}
+[data-theme="light"] .subi.on{color:#6d28d9;border-bottom-color:#7c3aed}
