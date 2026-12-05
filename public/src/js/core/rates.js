@@ -10,7 +10,7 @@
  * Les taux sont des données de marché publiques : pas besoin de JWT
  * pour les lire ou les conserver. */
 
-import { ratesLive, rateValue, borbNodeTaux } from './api.js?v=6';
+import { ratesLive, rateValue, borbNodeTaux, oracleFiat } from './api.js?v=7';
 import { setRate } from './store.js?v=2';
 
 const KEY = 'uq_rates_snap';
@@ -55,11 +55,16 @@ export function snapRateOf(code) {
   const s = load();
   return s ? rateValue(s.rates && s.rates[code]) : 0;
 }
-/* Prix BORB USD depuis le snapshot (0 = inconnu). */
+/* Prix BORB USD officiel depuis le snapshot (0 = inconnu) : le
+ * régulateur (borb_officiel) d'abord, borb_usd puis taux nœud en
+ * dernier recours. Plancher 1 USD : le régulateur garantit
+ * max(1, demande/40 Md) — une valeur < 1 USD ne peut venir que d'une
+ * source non régulée (nœud, or-dérivé) et n'est PAS la cotation
+ * officielle : elle est refusée plutôt qu'affichée. */
 export function snapBorbUsd() {
   const s = load();
-  const n = Number(s && (s.node_taux || s.borb_usd));
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  const n = Number(s && (s.borb_officiel || s.borb_usd || s.node_taux));
+  return Number.isFinite(n) && n >= 1 ? n : 0;
 }
 /* Source du taux pour l'UI : 'live' si frais (<2 min), 'cache' sinon. */
 export function rateFreshness() {
@@ -68,16 +73,22 @@ export function rateFreshness() {
   return a < 120 ? 'live' : 'cache';
 }
 
-/* Capture unique : rates/live + taux nœud BORB (si session). */
+/* Capture unique : rates/live + taux nœud BORB + oracle fiat
+ * (prix officiel du régulateur). Les trois en parallèle : une source
+ * lente ne doit pas retarder les autres. */
 export async function captureRates(uq) {
   try {
-    const d = await ratesLive();
-    const node = uq ? await borbNodeTaux(uq).catch(() => null) : null;
-    if (!d && !node) return _snap;
+    const [d, node, of] = await Promise.all([
+      ratesLive(),
+      uq ? borbNodeTaux(uq).catch(() => null) : Promise.resolve(null),
+      oracleFiat().catch(() => null)
+    ]);
+    if (!d && !node && !of) return _snap;
     _snap = {
       ts: Math.floor(Date.now() / 1000),
-      rates: (d && d.rates) || {},
-      borb_usd: Number(d && d.borb_usd) || 0,
+      rates: (d && d.rates) || (of && of.rates) || {},
+      borb_usd: Number(d && d.borb_usd) || Number(of && of.borb_usd) || 0,
+      borb_officiel: Number(of && of.borb_usd) || 0,
       node_taux: node && Number(node.taux_usd) > 0 ? Number(node.taux_usd) : 0
     };
     persist();

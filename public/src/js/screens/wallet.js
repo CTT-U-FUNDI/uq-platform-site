@@ -3,14 +3,14 @@ import { meData, loadMe } from '../core/remote.js';
 import {
   borbBalance, accountWallets, walletCurrencies, walletTransfers,
   borbTransactions, borbSend, pinVerify, pinStatus, ratesLiveCached, rateValue, cachedRate, hasSession,
-  borbNodeSolde, borbNodeTaux, borbNodeCompte, walletsConvert,
+  borbNodeSolde, borbNodeTaux, borbNodeCompte, walletsConvert, oracleFiat,
   vaultStatus, vaultSplit, vaultCombine, serverHealth
-} from '../core/api.js?v=6';
+} from '../core/api.js?v=7';
 import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
 import { copyNatif, biometryNatif } from '../core/native.js';
-import { snapRateOf, snapBorbUsd, rateSnapshot, rateFreshness, snapshotAgeLabel } from '../core/rates.js?v=1';
+import { snapRateOf, snapBorbUsd, rateSnapshot, rateFreshness, snapshotAgeLabel } from '../core/rates.js?v=2';
 
 /* ---------------- Coffre réel ----------------
  * Toutes les données viennent du backend :
@@ -32,7 +32,8 @@ const W = {
   rates: null,       // {rates:{USD,CDF,…}, borb_usd}
   vault: null,       // {configured,k,n,…} — coffre Shamir 3/5
   nodeSolde: null,   // {solde_borb, solde_femto, bande} — LE ledger réel
-  nodeTaux: null,    // {taux_usd} — prix BORB côté nœud
+  nodeTaux: null,    // {taux_usd} — prix BORB côté nœud (marché P2P, pas la cote officielle)
+  borbOfficiel: 0,   // borb_usd de /api/oracle/fiat = prix_actuel du régulateur (≥ 1 USD)
   loading: false,
   ready: false,      // vrai quand le 1er chargement wallet est terminé —
                      // le clavier PIN n'apparait JAMAIS avant.
@@ -64,6 +65,7 @@ export async function loadWallet(force = false) {
   if (pc) {
     if (!W.rates) W.rates = { rates: pc.rates || {}, borb_usd: pc.borb_usd || 0 };
     if (!W.nodeTaux && pc.node_taux > 0) W.nodeTaux = { taux_usd: pc.node_taux };
+    if (!W.borbOfficiel && pc.borb_officiel > 0) W.borbOfficiel = pc.borb_officiel;
   }
   /* Pas de session ou donnees deja en memoire : le wallet est « pret »
    * immediatement — le clavier peut s'afficher. */
@@ -71,10 +73,10 @@ export async function loadWallet(force = false) {
   if (W.loading) return W;
   W.loading = true;
   W.err = '';
-  const [b, w, c, t, tx, rt, ns, nt, vs, hp] = await Promise.allSettled([
+  const [b, w, c, t, tx, rt, ns, nt, vs, hp, of] = await Promise.allSettled([
     borbBalance(uq), accountWallets(uq), walletCurrencies(uq),
     walletTransfers(uq), borbTransactions(uq), ratesLiveCached(),
-    borbNodeSolde(uq), borbNodeTaux(), vaultStatus(uq), serverHealth()
+    borbNodeSolde(uq), borbNodeTaux(), vaultStatus(uq), serverHealth(), oracleFiat()
   ]);
   /* Sonde serveur : si elle echoue, le backend est injoignable —
    * on affichera l'ecran d'erreur au lieu du clavier PIN. */
@@ -90,6 +92,15 @@ export async function loadWallet(force = false) {
   }
   if (ns.status === 'fulfilled' && ns.value) W.nodeSolde = ns.value;
   if (nt.status === 'fulfilled' && nt.value) W.nodeTaux = nt.value;
+  if (of.status === 'fulfilled' && of.value) {
+    const p = Number(of.value.borb_usd);
+    if (Number.isFinite(p) && p > 0) W.borbOfficiel = p;
+    /* Les taux fiat de l'oracle complètent ceux de rates/live. */
+    if (of.value.rates) {
+      W.rates = W.rates || { rates: {} };
+      W.rates.rates = { ...(of.value.rates || {}), ...(W.rates.rates || {}) };
+    }
+  }
   if (vs.status === 'fulfilled' && vs.value) W.vault = vs.value;
   if (tx.status === 'fulfilled' && tx.value) {
     W.borbTx = Array.isArray(tx.value) ? tx.value : (tx.value.transactions || tx.value.items || []);
@@ -125,13 +136,19 @@ function borbDisplay() {
  * etre rejouee au retour du reseau. Le PIN local (store.pin) fait foi
  * hors-ligne — le PIN serveur n'est pas verifiable sans connexion. */
 export function borbPriceUsd() {
-  /* Live d'abord (nœud puis rates/live), ensuite le DERNIER taux réel
-   * capturé par le moteur local — jamais de valeur inventée : 0 =
-   * « Taux indisponible » → refus honnête des conversions. */
-  const live = Number(W.nodeTaux && W.nodeTaux.taux_usd) ||
-               Number(W.rates && W.rates.borb_usd);
-  if (Number.isFinite(live) && live > 0) return live;
-  return snapBorbUsd();
+  /* LE prix officiel = borb_usd de /api/oracle/fiat : c'est le
+   * prix_actuel du régulateur, ajusté par la demande backend
+   * (max(1 USD, demande/40 Md)) — le BORB ne cote jamais sous 1 USD.
+   * Le taux du nœud (/taux/live) est un moteur offre/demande distinct
+   * qui peut passer sous 1 USD : il ne cote plus le BORB officiel,
+   * il reste dispo pour le contexte marché P2P (nodeTaux). */
+  const officiel = Number(W.borbOfficiel) || 0;
+  if (officiel > 0) return officiel;
+  const snap = snapBorbUsd();
+  if (snap > 0) return snap;
+  const live = Number(W.rates && W.rates.borb_usd) ||
+               Number(W.nodeTaux && W.nodeTaux.taux_usd);
+  return Number.isFinite(live) && live >= 1 ? live : 0;
 }
 /* Unites de `code` par 1 USD — live, puis snapshot local, puis RATE
  * (derive live CDF), 0 = inconnu. */

@@ -7,7 +7,7 @@ import * as feed from './screens/feed.js?v=2';
 import * as shop from './screens/shop.js?v=26';
 import * as listing from './screens/listing.js';
 import * as explorer from './screens/explorer.js';
-import * as wallet from './screens/wallet.js?v=11';
+import * as wallet from './screens/wallet.js?v=12';
 import * as chat from './screens/chat2.js';
 import * as profile from './screens/profile.js';
 import * as studio from './screens/studio.js';
@@ -20,10 +20,10 @@ import * as uprofile from './screens/uprofile.js';
 import * as myshop from './screens/myshop.js';
 import * as shops from './screens/shops.js';
 import * as shopstudio from './screens/shopstudio.js';
-import { hasSession, clearSession } from './core/api.js?v=6';
+import { hasSession, clearSession } from './core/api.js?v=7';
 import { secureNatif } from './core/native.js';
 import { startOutboxWorker } from './core/remote.js';
-import { startRateEngine } from './core/rates.js?v=1';
+import { startRateEngine } from './core/rates.js?v=2';
 import { startNotifLoop } from './core/notif.js';
 
 const TABS = [

@@ -8,8 +8,8 @@ import { p2pOffers, p2pOfferCreate, p2pOfferTake, p2pOfferCancel, p2pOrders, p2p
   tradingMarkets, tradingOrderbook, tradingTrades, tradingOrders,
   tradingOrderCreate, tradingOrderCancel, tradingOverview, tradingPerformance,
   publicationsList, publicationCreate, publicationLike, publicationUnlike, publicationView,
-  earnContext, earnRewards, earnSubscribe, earnWithdraw } from '../core/api.js?v=6';
-import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets, CATALOG_FIAT, fiatRate, borbPriceUsd } from './wallet.js?v=11';
+  earnContext, earnRewards, earnSubscribe, earnWithdraw } from '../core/api.js?v=7';
+import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets, CATALOG_FIAT, fiatRate, borbPriceUsd } from './wallet.js?v=12';
 import { snapshotAgeLabel } from '../core/rates.js';
 
 /* Menu SVG de la boutique trading : chaque entrée ouvre son écran

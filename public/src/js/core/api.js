@@ -396,6 +396,12 @@ export const borbNodeCompte = (uq) =>
 /* Taux live : GET /api/rates/live → {rates:{USD,CDF,…}, borb_usd, …}
  * borb_usd = prix interne du BORB en USD (publié par le moteur). */
 export const ratesLive = () => get('/api/rates/live');
+/* Oracle public : GET /api/oracle/fiat → {rates, borb_usd, …} —
+ * borb_usd = prix_actuel du régulateur (plancher 1 USD : >1 USD seulement
+ * si la demande dépasse 40 Md). C'est LA cotation officielle du BORB,
+ * à ne pas confondre avec /taux/live du nœud (moteur offre/demande à part,
+ * plancher ~0 — jamais la référence d'affichage). */
+export const oracleFiat = () => get('/api/oracle/fiat');
 
 /* Taux live MUTUALISÉ — un seul fetch /api/rates/live partagé par toute
  * l'app (wallet, feed, réglages…). L'entrée rates[CODE] peut être un
