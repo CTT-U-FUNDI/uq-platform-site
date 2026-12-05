@@ -3,11 +3,11 @@ import { state, save, toggleFollow } from '../core/store.js?v=2';
 import { icon, filled, esc, stars, on, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
-import { p2pOffers, p2pOfferCreate, p2pOfferTake, p2pOrders, p2pOrderConfirm,
+import { p2pOffers, p2pOfferCreate, p2pOfferTake, p2pOfferCancel, p2pOrders, p2pOrderConfirm,
   p2pOrderComplete, p2pOrderCancel, serverHealth,
   tradingMarkets, tradingOrderbook, tradingTrades, tradingOrders,
-  tradingOrderCreate, tradingOrderCancel } from '../core/api.js?v=3';
-import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets } from './wallet.js?v=9';
+  tradingOrderCreate, tradingOrderCancel } from '../core/api.js?v=4';
+import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets, CATALOG_FIAT, fiatRate } from './wallet.js?v=10';
 
 /* ---------------- rendu ---------------- */
 export function render(ctx) {
@@ -62,7 +62,14 @@ function statsRow(shop) {
 
 function bodyFor(shop, tab) {
   if (tab === 'guide') {
-    return statsRow(shop) +
+    /* Trading : les KPIs sont les vraies stats du moteur (pas le seed). */
+    const stats = shop.kind === 'trading'
+      ? '<div class="kpis" id="guidestats" style="padding:0 14px 12px">' +
+        '<div class="kpi"><div class="k">marchés</div><div class="v">…</div></div>' +
+        '<div class="kpi"><div class="k">trades 24 h</div><div class="v">…</div></div>' +
+        '<div class="kpi"><div class="k">données</div><div class="v">oracle</div></div></div>'
+      : statsRow(shop);
+    return stats +
       '<div class="card tight" style="margin-bottom:12px">' + shop.guide.map((g, i) =>
         '<div class="steprow"><span class="n">' + (i + 1) + '</span><span class="t">' + g + '</span></div>').join('') +
       '</div>' +
@@ -86,6 +93,9 @@ function bodyFor(shop, tab) {
       '<span class="tiny" style="margin-left:auto">achat en BORB</span></div>' +
     '<div id="cryptobox"><div class="empty" style="padding:14px">Chargement des taux…</div></div>' +
   '</div>' +
+  /* Trading : pas de lots à prix fixe — le BORB s'obtient par les 3
+   * vrais canaux (taux officiel, carnet P2P, marché des changes). */
+  (shop.kind === 'trading' ? tradingPathsHTML() :
   '<div class="card tight" style="margin-bottom:12px">' +
     '<div style="padding:12px 14px 8px;display:flex;align-items:center;gap:8px">' +
       '<b style="font-size:12.5px">Offres de la boutique</b>' +
@@ -95,14 +105,40 @@ function bodyFor(shop, tab) {
       '<div class="li"><span class="ico" style="background:rgba(0,122,255,.14);color:#9cc9ff">' + o.e + '</span>' +
         '<span class="txt"><b>' + esc(o.t) + '</b><span>' + esc(o.p) + '</span></span>' +
         '<button class="btn sm ghost" data-offer="' + i + '">Voir</button></div>').join('') +
-    '</div>' +
-    '<div class="shieldrow"><span>' + icon('shield') + '</span><span><span class="b">Paiement protégé UQ</span><br/>' +
-      '<span class="s">Séquestre · litige tranché sous 24 h</span></span></div>' +
-    '<div class="grid" style="padding-bottom:8px">' +
-      shop.offers.slice(0, 2).map((o) =>
-        '<div class="tile"><div class="thumb">' + o.e + '</div><div class="body"><div class="tt">' + esc(o.t) + '</div>' +
-        '<div class="tp">' + esc(o.p) + '</div></div></div>').join('') +
-    '</div>';
+    '</div>') +
+  '<div class="shieldrow"><span>' + icon('shield') + '</span><span><span class="b">Paiement protégé UQ</span><br/>' +
+    '<span class="s">Séquestre · litige tranché sous 24 h</span></span></div>' +
+  (shop.kind === 'trading' ? '' :
+  '<div class="grid" style="padding-bottom:8px">' +
+    shop.offers.slice(0, 2).map((o) =>
+      '<div class="tile"><div class="thumb">' + o.e + '</div><div class="body"><div class="tt">' + esc(o.t) + '</div>' +
+      '<div class="tp">' + esc(o.p) + '</div></div></div>').join('') +
+  '</div>');
+}
+
+/* Les 3 chemins réels pour obtenir / céder du BORB. */
+function tradingPathsHTML() {
+  const row = (iconBg, iconColor, emoji, title, sub, attr) =>
+    '<div class="li" style="cursor:pointer" ' + attr + '>' +
+      '<span class="ico" style="background:' + iconBg + ';color:' + iconColor + '">' + emoji + '</span>' +
+      '<span class="txt"><b>' + title + '</b><span>' + sub + '</span></span>' +
+      '<span class="go">Ouvrir</span></div>';
+  return '<div class="card tight" style="margin-bottom:12px">' +
+    '<div style="padding:12px 14px 8px"><b style="font-size:12.5px">Obtenir du BORB</b>' +
+    '<span class="tiny" style="margin-left:8px">3 canaux réels · aucun prix fixe</span></div>' +
+    row('rgba(126,226,161,.14)', '#9fe8bd', '🔄',
+      'Taux officiel — conversion',
+      'BORB ⇄ 41 devises fiat · taux live capturé, PIN requis',
+      'data-path="convert"') +
+    row('rgba(168,85,247,.14)', '#e3cdff', '📈',
+      'Carnet P2P — meilleurs taux',
+      'Achète/vends au taux des membres · séquestre UQ',
+      'data-path="p2p"') +
+    row('rgba(0,122,255,.14)', '#9cc9ff', '💱',
+      'Marché des changes',
+      'Paires USD/{fiat} · carnet d’ordres · ordres market/limit',
+      'data-path="market"') +
+  '</div>';
 }
 
 /* Carnet d'ordres RÉEL : /api/p2p/market/offers (public).
@@ -136,6 +172,12 @@ function p2pBody() {
       '<div id="p2porders"><div class="empty" style="padding:14px">Chargement…</div></div>' +
     '</div>' +
     '<div class="card tight" style="margin-bottom:12px">' +
+      '<div style="padding:10px 14px 4px;display:flex;align-items:center;gap:8px">' +
+        '<b style="font-size:12px">Mes offres publiées</b>' +
+        '<span class="tiny" style="margin-left:auto">réel · annulation immédiate</span></div>' +
+      '<div id="myoffers"><div class="empty" style="padding:14px">Chargement…</div></div>' +
+    '</div>' +
+    '<div class="card tight" style="margin-bottom:12px">' +
       '<div style="padding:10px 14px;display:flex;align-items:center;gap:8px">' +
         '<b style="font-size:12px">Carnet d’ordres BORB</b>' +
         '<span class="tiny" style="margin-left:auto">séquestre UQ · données réelles</span></div>' +
@@ -148,8 +190,9 @@ function p2pBody() {
         '<div class="fld"><label>Quantité maximale en BORB</label><input class="inp" id="pqty" inputmode="decimal" placeholder="ex. 50"/></div>' +
         '<div class="row2">' +
           '<div class="fld"><label>Taux — 1 BORB = ? devise</label><input class="inp" id="prate" inputmode="decimal" placeholder="1"/></div>' +
-          '<div class="fld"><label>Devise</label><select class="inp" id="pcur2"><option>USD</option><option>CDF</option></select></div>' +
+          '<div class="fld"><label>Devise</label><select class="inp" id="pcur2"></select></div>' +
         '</div>' +
+        '<p class="tiny" id="pratehint" style="margin:-4px 0 8px"></p>' +
         '<div class="fld"><label>Minimum par transaction (BORB)</label><input class="inp" id="pmin" inputmode="decimal" placeholder="1"/></div>' +
         '<button class="btn" style="width:100%" id="psell">Mettre en vente</button>' +
         '<p class="tiny" style="text-align:center;margin:10px 0 0">Vente soumise à KYC et moyen de réception vérifié.</p>' +
@@ -196,6 +239,19 @@ export function mount(root, ctx) {
 
   mountBody(root, shop, tab);
 
+  /* Chemins d'acquisition réels du BORB (trading uniquement). */
+  on(root, '[data-path]', 'click', (el) => {
+    const p = el.dataset.path;
+    if (p === 'convert') { openAllocate(); return; }
+    if (p === 'p2p') {
+      root.querySelector('[data-tab="p2p"]')?.click();
+      return;
+    }
+    if (p === 'market') {
+      qs('#marketbox', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+
   on(root, '[data-offer]', 'click', (el) => {
     const o = shop.offers[Number(el.dataset.offer)];
     if (!o) return;
@@ -235,6 +291,28 @@ function paintMarketBox(root) {
       '<br/><br/><button class="btn sm ghost" id="mretry">Réessayer</button></div>';
     qs('#mretry', root)?.addEventListener('click', () => paintMarketBox(root));
   });
+}
+
+/* KPIs du guide trading : vraies stats du moteur, pas le seed. */
+function paintGuideStats(root) {
+  const box = qs('#guidestats', root);
+  if (!box) return;
+  const fail = () => {
+    if (!qs('#guidestats', root)) return;
+    box.innerHTML =
+      '<div class="kpi"><div class="k">marchés</div><div class="v">—</div></div>' +
+      '<div class="kpi"><div class="k">trades 24 h</div><div class="v">—</div></div>' +
+      '<div class="kpi"><div class="k">données</div><div class="v">indispo.</div></div>';
+  };
+  tradingMarkets().then((d) => {
+    if (!qs('#guidestats', root)) return;
+    const markets = (d && d.markets) || [];
+    const trades = markets.reduce((s, m) => s + (Number(m.trades_24h) || 0), 0);
+    box.innerHTML =
+      '<div class="kpi"><div class="k">marchés</div><div class="v">' + markets.length + '</div></div>' +
+      '<div class="kpi"><div class="k">trades 24 h</div><div class="v">' + trades.toLocaleString('fr-FR') + '</div></div>' +
+      '<div class="kpi"><div class="k">données</div><div class="v">oracle</div></div>';
+  }).catch(fail);
 }
 
 /* Détail d'une paire : carnet (bids/asks), derniers trades, passage
@@ -419,6 +497,7 @@ function mountBody(root, shop, tab) {
   qs('[data-start]', root)?.addEventListener('click', () => startFlow(shop));
 
   if (tab === 'boutique') { paintMarketBox(root); paintCryptoBox(root); }
+  if (tab === 'guide' && shop.kind === 'trading') paintGuideStats(root);
   if (tab !== 'p2p') return;
 
   /* Échange direct BORB ⇄ fiat — feuille partagée avec le coffre. */
@@ -447,6 +526,59 @@ function mountBody(root, shop, tab) {
     balBox.innerHTML = chips.join('');
   };
   loadWallet().then(paintP2pBal);
+
+  /* Devise de l'offre : tout le catalogue fiat (miroir backend) +
+   * indice live : le taux saisi est comparé au taux oracle du moment. */
+  const fmtRate = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 4 });
+  const curSel = qs('#pcur2', root);
+  const prateInp = qs('#prate', root);
+  const rateHint = qs('#pratehint', root);
+  if (curSel) {
+    curSel.innerHTML = CATALOG_FIAT
+      .map((c) => '<option' + (c === 'USD' ? ' selected' : '') + '>' + c + '</option>').join('');
+    const updHint = () => {
+      if (!rateHint) return;
+      const cur = curSel.value;
+      const ref = fiatRate(cur); // unités de `cur` par USD ≈ 1 BORB=1 USD
+      const v = Number(prateInp && prateInp.value || 0);
+      if (!(ref > 0)) { rateHint.textContent = 'Taux de référence indisponible pour ' + cur + ' — vérifie le carnet.'; return; }
+      if (!(v > 0)) { rateHint.textContent = 'Référence live : 1 BORB ≈ ' + fmtRate(ref) + ' ' + cur + '.'; return; }
+      const ecart = Math.abs(v - ref) / ref * 100;
+      rateHint.textContent = ecart > 15
+        ? '⚠ écart de ' + ecart.toFixed(0) + ' % vs taux live (' + fmtRate(ref) + ' ' + cur + ') — prime P2P possible, les prises seront rares'
+        : '≈ taux live (' + fmtRate(ref) + ' ' + cur + ') · écart ' + ecart.toFixed(1) + ' %';
+    };
+    curSel.addEventListener('change', updHint);
+    prateInp && prateInp.addEventListener('input', updHint);
+    updHint();
+  }
+
+  /* ---- Mes offres publiées : filtrées du carnet public par uq,
+   * annulation réelle POST /offers/{id}/cancel (backend). ---- */
+  const paintMyOffers = () => {
+    const box = qs('#myoffers', root);
+    if (!box) return;
+    const mine = bookOffers.filter((o) => uqNum && String(o.uq || '').toUpperCase() === uqNum.toUpperCase());
+    if (!mine.length) {
+      box.innerHTML = '<div class="empty" style="padding:14px">Aucune offre active — publie la tienne ci-dessous.</div>';
+      return;
+    }
+    box.innerHTML = mine.map((o) => {
+      const reste = Number(o.remaining_borb) > 0 ? o.remaining_borb : Number(o.remaining) || 0;
+      return '<div class="li"><span class="ico" style="background:rgba(126,226,161,.14);color:#9fe8bd">' + (o.side === 'sell' ? '📈' : '📉') + '</span>' +
+        '<span class="txt"><b>' + (o.side === 'sell' ? 'Vente' : 'Achat') + ' · ' + fmtRate(o.rate) + ' ' + esc(o.currency) + '/BORB</b>' +
+        '<span>reste ' + fmtRate(reste) + ' ' + (o.amount_unit === 'BORB' ? 'BORB' : esc(o.currency)) + '</span></span>' +
+        '<button class="btn sm ghost" data-mycancel="' + o.id + '">Retirer</button></div>';
+    }).join('');
+    on(root, '[data-mycancel]', 'click', async (el) => {
+      const id = el.dataset.mycancel;
+      try {
+        const r = await p2pOfferCancel(id, { uq: uqNum });
+        if (r && r.status === 'success') { toast('Offre retirée du carnet'); loadBook(); }
+        else toast((r && r.message) || 'Retrait refusé');
+      } catch (err) { toast(err && err.message ? err.message : 'Retrait impossible'); }
+    });
+  };
 
   /* ---- Mes ordres P2P réels : escrow /api/p2p/market/orders/{uq} ----
    * Statuts : pending_payment → paid → completed (litige = disputed).
@@ -564,6 +696,7 @@ function mountBody(root, shop, tab) {
       bookOffers = (d && d.offers) || [];
       paintP2pCur();
       paintBook();
+      paintMyOffers();
     }).catch(async () => {
       const box2 = qs('#p2pbook', root);
       if (!box2) return;
@@ -703,7 +836,11 @@ function mountBody(root, shop, tab) {
 function startFlow(shop) {
   if (shop.kind === 'plays') return monetiseFlow();
   if (shop.kind === 'wifi') return wifiFlow();
-  if (shop.kind === 'trading') return toast('Choisis un ordre dans l’onglet P2P');
+  if (shop.kind === 'trading') {
+    /* « Commencer » du guide → directement le carnet P2P réel. */
+    document.querySelector('.screen [data-tab="p2p"]')?.click();
+    return;
+  }
   if (shop.kind === 'money') return toast('Dépôt / retrait : ouvre le chat UQ Mobile Money');
   return toast('Boutique bientôt disponible dans ta zone');
 }

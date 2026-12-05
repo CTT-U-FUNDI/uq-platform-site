@@ -5,7 +5,7 @@ import {
   borbTransactions, borbSend, pinVerify, pinStatus, ratesLiveCached, rateValue, cachedRate, hasSession,
   borbNodeSolde, borbNodeTaux, borbNodeCompte, walletsConvert,
   vaultStatus, vaultSplit, vaultCombine, serverHealth
-} from '../core/api.js?v=3';
+} from '../core/api.js?v=4';
 import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
@@ -135,7 +135,7 @@ function borbPriceUsd() {
 }
 /* Unites de `code` par 1 USD — live, puis snapshot local, puis RATE
  * (derive live CDF), 0 = inconnu. */
-function fiatRate(code) {
+export function fiatRate(code) {
   if (code === 'USD') return 1;
   const live = rateValue(W.rates && W.rates.rates && W.rates.rates[code]);
   if (live > 0) return live;
@@ -171,7 +171,7 @@ function queuePendingConvert(uq, op) {
  * La conversion supporte TOUT : fiat international + monnaies africaines
  * + crypto/metaux (BTC, XAU) + BORB. */
 const CRYPTO_ACTIFS = new Set(['BTC', 'XAU']);
-const CATALOG_FIAT = [
+export const CATALOG_FIAT = [
   'USD', 'EUR', 'GBP', 'CHF', 'XAF', 'XOF', 'CDF', 'KES', 'TZS', 'UGX',
   'RWF', 'BIF', 'ZAR', 'BWP', 'NAD', 'SZL', 'LSL', 'MZN', 'ZMW', 'ZWL',
   'AOA', 'NGN', 'GHS', 'GNF', 'SLL', 'LRD', 'GMD', 'MRU', 'STN', 'CVE',

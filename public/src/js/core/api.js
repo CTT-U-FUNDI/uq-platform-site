@@ -240,6 +240,7 @@ export const p2pOffers = (q = {}) => {
 };
 export const p2pOfferCreate = (payload) => post('/api/p2p/market/offers', payload);
 export const p2pOfferTake = (id, payload) => post('/api/p2p/market/offers/' + encodeURIComponent(id) + '/take', payload);
+export const p2pOfferCancel = (id, payload) => post('/api/p2p/market/offers/' + encodeURIComponent(id) + '/cancel', payload || {});
 export const p2pOrders = (uq) => get('/api/p2p/market/orders/' + encodeURIComponent(uq));
 export const p2pOrderConfirm = (id, payload) => post('/api/p2p/market/orders/' + encodeURIComponent(id) + '/confirm', payload || {});
 export const p2pOrderComplete = (id, payload) => post('/api/p2p/market/orders/' + encodeURIComponent(id) + '/complete', payload || {});
