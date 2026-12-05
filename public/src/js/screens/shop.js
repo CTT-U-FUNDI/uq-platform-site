@@ -113,15 +113,9 @@ function bodyFor(shop, tab) {
   if (tab === 'codes') return infoBody('codes');
   if (tab === 'escrow') return infoBody('escrow');
 
-  /* Vrai marché : paires USD/{fiat} adossées à l'oracle taux — carnet
-   * d'ordres, ordres market/limit, soldes débités en transaction. */
+  /* Boutique trading = vitrine : achat crypto en BORB + chemins
+   * d'acquisition. Le marché des changes vit dans l'onglet Marché. */
   return '<div class="card tight" style="margin-bottom:12px">' +
-    '<div style="padding:10px 14px 4px;display:flex;align-items:center;gap:8px">' +
-      '<b style="font-size:12px">Marché des changes</b>' +
-      '<span class="tiny" style="margin-left:auto">USD · données réelles</span></div>' +
-    '<div id="marketbox"><div class="empty" style="padding:14px">Chargement du marché…</div></div>' +
-  '</div>' +
-  '<div class="card tight" style="margin-bottom:12px">' +
     '<div style="padding:10px 14px 4px;display:flex;align-items:center;gap:8px">' +
       '<b style="font-size:12px">Crypto — taux officiels</b>' +
       '<span class="tiny" style="margin-left:auto">achat en BORB</span></div>' +
@@ -217,13 +211,8 @@ function p2pBody() {
         '</div>' +
       '</div>' +
     '</div>' +
-    /* Carnet fiat USD/{devise} — moteur CEX, pleine largeur. */
-    '<div class="card tight" style="margin:12px 14px 0">' +
-      '<div class="exch-sec-t"><b style="font-size:12px">Marché fiat — carnet d’ordres</b>' +
-      '<span class="tiny">exchange · réel</span></div>' +
-      '<div class="chips" id="fxpairs" style="padding:0 14px 8px"></div>' +
-      '<div id="fxbook"><div class="empty" style="padding:14px">Chargement du carnet…</div></div>' +
-    '</div>' +
+    /* Le carnet fiat USD/{devise} (exchange CEX) vit dans l'onglet
+     * Marché — ici uniquement le P2P BORB membre-à-membre. */
     /* Publication : formulaire sensible → feuille dédiée (bouton). */
     '<div class="card tight" style="margin:12px 14px 0">' +
       '<button class="li" data-publish style="width:100%">' +
@@ -244,9 +233,10 @@ function marketBody() {
       '<div id="mktcrypto"><div class="empty" style="padding:14px">Chargement des cours…</div></div>' +
     '</div>' +
     '<div class="card tight">' +
-      '<div class="exch-sec-t"><b style="font-size:12px">Paires fiat USD/{devise}</b>' +
-      '<span class="tiny">exchange · toucher = carnet + ordres</span></div>' +
-      '<div id="mktfiat"><div class="empty" style="padding:14px">Chargement des marchés…</div></div>' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Marché fiat USD/{devise}</b>' +
+      '<span class="tiny">exchange · asks/bids · réel</span></div>' +
+      '<div class="chips" id="fxpairs" style="padding:0 14px 8px"></div>' +
+      '<div id="fxbook"><div class="empty" style="padding:14px">Chargement du carnet…</div></div>' +
     '</div>'
   );
 }
@@ -386,8 +376,7 @@ export function mount(root, ctx) {
       return;
     }
     if (p === 'market') {
-      root.querySelector('[data-tab="marche"]')?.click() ||
-        qs('#marketbox', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      root.querySelector('[data-tab="marche"]')?.click();
     }
   });
 
@@ -395,40 +384,6 @@ export function mount(root, ctx) {
     const o = shop.offers[Number(el.dataset.offer)];
     if (!o) return;
     toast(o.t + ' · ' + o.p);
-  });
-}
-
-/* ---- Marché des changes RÉEL : /api/trading/* ----
- * Paires USD/{fiat} : prix oracle public, carnet d'ordres, trades.
- * Ordre market = exécution immédiate à l'oracle (frais) ; limit =
- * fonds immobilisés. Soldes débités/crédités côté backend en tx. */
-function paintMarketBox(root) {
-  const box = qs('#marketbox', root);
-  if (!box) return;
-  tradingMarkets().then((d) => {
-    if (!qs('#marketbox', root)) return;
-    const markets = (d && d.markets) || [];
-    if (!markets.length) {
-      box.innerHTML = '<div class="empty" style="padding:14px">Aucun marché actif.</div>';
-      return;
-    }
-    const fmt = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 4 });
-    box.innerHTML = markets.slice(0, 12).map((mk) =>
-      '<button class="li" data-market="' + esc(mk.pair) + '" style="width:100%;text-align:left">' +
-        '<span class="ico" style="background:rgba(47,124,246,.14);color:#9cc9ff"><b style="font-size:10px">' + esc(mk.quote) + '</b></span>' +
-        '<span class="txt"><b>USD/' + esc(mk.quote) + '</b><span>' +
-        '1 USD = ' + fmt(mk.price) + ' ' + esc(mk.quote) +
-        ' · ' + (mk.trades_24h || 0) + ' trades/24h</span></span>' +
-        '<span class="go">' + icon('chev') + '</span></button>').join('');
-    on(root, '[data-market]', 'click', (el) => openMarket(el.dataset.market));
-  }).catch(async () => {
-    const box2 = qs('#marketbox', root);
-    if (!box2) return;
-    let msg = 'Marché indisponible — réessaie plus tard.';
-    try { await serverHealth(); } catch { msg = 'Serveur injoignable — vérifie ta connexion.'; }
-    box2.innerHTML = '<div class="empty" style="padding:14px">' + esc(msg) +
-      '<br/><br/><button class="btn sm ghost" id="mretry">Réessayer</button></div>';
-    qs('#mretry', root)?.addEventListener('click', () => paintMarketBox(root));
   });
 }
 
@@ -500,40 +455,24 @@ function paintFxBook(root) {
   });
 }
 
-/* Onglet Marché : cours réels inline (BORB + crypto + paires fiat). */
+/* Onglet Marché : cours réels inline — BORB + crypto, sans action
+ * (l'achat crypto se fait dans la Boutique, le fiat dans le carnet). */
 function paintMarketTab(root) {
-  const cbox = qs('#mktcrypto', root), fbox = qs('#mktfiat', root);
-  if (!cbox || !fbox) return;
+  const cbox = qs('#mktcrypto', root);
+  if (!cbox) return;
   const fmtP = (n, d = 4) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
   const borbUsd = borbPriceUsd();
   const age = snapshotAgeLabel();
-  const quote = (name, sub, price, buy) =>
+  const quote = (name, sub, price) =>
     '<div class="li" style="padding:10px 14px">' +
       '<span class="ico" style="background:rgba(168,85,247,.14);color:#d9bcff"><b style="font-size:10px">' + esc(name) + '</b></span>' +
-      '<span class="txt"><b>' + esc(sub) + '</b><span>' + price + '</span></span>' +
-      (buy ? '<button class="btn sm ghost" data-mkbuy="' + buy + '">Acheter</button>' : '') + '</div>';
+      '<span class="txt"><b>' + esc(sub) + '</b><span>' + price + '</span></span></div>';
   cbox.innerHTML =
     quote('B', 'BORB — prix nœud', borbUsd > 0 ? '≈ ' + fmtP(borbUsd, 4) + ' USD' + (age ? ' · ' + age : '') : 'taux indisponible') +
     cryptoAssets().map((a) => {
       const eq = borbUsd > 0 ? fmtP(a.usd / borbUsd, 6) : '—';
-      return quote(a.code, a.name, '≈ ' + fmtP(a.usd, 2) + ' USD · ' + eq + ' BORB', a.code);
+      return quote(a.code, a.name, '≈ ' + fmtP(a.usd, 2) + ' USD · ' + eq + ' BORB');
     }).join('');
-  on(root, '[data-mkbuy]', 'click', (el) => openBuyCrypto(el.dataset.mkbuy));
-  tradingMarkets().then((d) => {
-    if (!qs('#mktfiat', root)) return;
-    const markets = (d && d.markets) || [];
-    fbox.innerHTML = markets.length ? markets.slice(0, 15).map((mk) =>
-      '<button class="li" data-mkpair="' + esc(mk.pair) + '" style="width:100%;text-align:left">' +
-        '<span class="ico" style="background:rgba(47,124,246,.14);color:#9cc9ff"><b style="font-size:9px">' + esc(mk.quote) + '</b></span>' +
-        '<span class="txt"><b>USD/' + esc(mk.quote) + '</b><span>1 USD = ' + fmtP(mk.price, 4) + ' ' + esc(mk.quote) +
-        ' · ' + (mk.trades_24h || 0) + ' trades/24h</span></span>' +
-        '<span class="go">' + icon('chev') + '</span></button>').join('')
-      : '<div class="empty" style="padding:14px">Aucun marché actif.</div>';
-    on(root, '[data-mkpair]', 'click', (el) => openMarket(el.dataset.mkpair));
-  }).catch(() => {
-    if (qs('#mktfiat', root)) fbox.innerHTML =
-      '<div class="empty" style="padding:14px">Marché indisponible — serveur injoignable.</div>';
-  });
 }
 
 /* Onglet Conversion : page dédiée — soldes, sens, aperçu live, PIN. */
@@ -844,8 +783,8 @@ function openBuyCrypto(code) {
 function mountBody(root, shop, tab) {
   qs('[data-start]', root)?.addEventListener('click', () => startFlow(shop));
 
-  if (tab === 'boutique') { paintMarketBox(root); paintCryptoBox(root); }
-  if (tab === 'marche') paintMarketTab(root);
+  if (tab === 'boutique') paintCryptoBox(root);
+  if (tab === 'marche') { paintMarketTab(root); paintFxBook(root); }
   if (tab === 'conversion') paintConversionTab(root);
   if (tab === 'trading') paintTradingTab(root);
   if (tab === 'guide' && shop.kind === 'trading') paintGuideStats(root);
@@ -1170,7 +1109,6 @@ function mountBody(root, shop, tab) {
   /* Publier sa propre offre : formulaire sensible → feuille dédiée. */
   qs('[data-publish]', root)?.addEventListener('click', () => openPublishSheet(loadBook));
 
-  paintFxBook(root);
   loadBook();
 }
 
