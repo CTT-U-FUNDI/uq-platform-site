@@ -216,12 +216,11 @@ function tradingPathsHTML() {
  * le backend gèle les BORB en séquestre et gère vendeur/acheteur. */
 function p2pBody() {
   return (
-    /* En-tête terminal : paire BORB/{devise} + prix live + conversion.
-     * Comme le bandeau de cotation d'un exchange. */
+    /* En-tête terminal : paire BORB/{devise} + prix live.
+     * La conversion vit uniquement dans le menu Conversion. */
     '<div class="mkt-head">' +
       '<div class="mkt-pair">BORB<span class="sep">/</span><span id="mktcur">USD</span></div>' +
       '<div class="mkt-price"><b id="mktprice">—</b><span id="mktfresh"></span></div>' +
-      '<button class="btn sm" data-convert>' + icon('refresh') + ' Convertir</button>' +
     '</div>' +
     '<div class="chips" id="p2pcur" style="padding:0 14px 8px">' +
       '<button class="chip on" data-pcur="USD">USD</button>' +
@@ -360,7 +359,8 @@ function conversionBody() {
           '<div class="conv-row"><span class="conv-cur borb">' + icon('shield') + ' BORB</span>' +
             '<input class="conv-amt" id="camt" inputmode="decimal" placeholder="0,00"/></div>' +
           '<div class="conv-mid"><span class="conv-swap">' + icon('refresh') + '</span></div>' +
-          '<div class="conv-row"><select class="inp" id="ccur" style="flex:1"></select>' +
+          '<div class="conv-row"><button class="conv-cur fiat" id="ccurpick" style="flex:1;justify-content:space-between">' +
+            '<span id="ccur-label">USD</span>' + icon('chev') + '</button>' +
             '<span class="conv-get" id="cget">≈ —</span></div>' +
         '</div>' +
         '<div class="conv-pin"><input class="inp" id="cpin" type="password" inputmode="numeric" maxlength="6" placeholder="Code PIN"/>' +
@@ -863,13 +863,12 @@ function paintPerf(root) {
 /* Onglet Conversion : page dédiée — soldes, sens, aperçu live, PIN. */
 function paintConversionTab(root) {
   const balBox = qs('#convbal', root), dirBox = qs('#convdir', root),
-    curSel = qs('#ccur', root), amtInp = qs('#camt', root),
-    getEl = qs('#cget', root), infoEl = qs('#cinfo', root);
-  if (!balBox || !dirBox || !curSel) return;
-  let dir = 'sell'; // sell = BORB→devise · buy = devise→BORB
+    curPick = qs('#ccurpick', root), curLabel = qs('#ccur-label', root),
+    amtInp = qs('#camt', root), getEl = qs('#cget', root), infoEl = qs('#cinfo', root);
+  if (!balBox || !dirBox || !curPick || !curLabel) return;
+  let dir = 'sell', cur = 'USD'; // sell = BORB→devise · buy = devise→BORB
   const fmtN = (n, d = 2) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
   const fmtR = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 6 });
-  curSel.innerHTML = CATALOG_FIAT.map((c) => '<option' + (c === 'USD' ? ' selected' : '') + '>' + c + '</option>').join('');
   const paintBal = () => {
     const b = walletBalances();
     const chips = ['<span class="cb-chip borb">' + icon('shield') + '<b>' + fmtN(b.borb, 4) + '</b> BORB</span>'];
@@ -882,7 +881,6 @@ function paintConversionTab(root) {
   };
   const preview = () => {
     const amt = Number(amtInp.value || 0);
-    const cur = curSel.value;
     const borbUsd = borbPriceUsd(), fx = fiatRate(cur);
     if (!(amt > 0) || !(borbUsd > 0) || !(fx > 0)) { getEl.textContent = '≈ —'; return; }
     /* sell : BORB→devise = amt × prixUSD × taux fiat · buy : devise→BORB */
@@ -898,12 +896,41 @@ function paintConversionTab(root) {
     dirBox.querySelectorAll('[data-cd]').forEach((x) => x.classList.toggle('on', x === b));
     preview();
   }));
-  curSel.addEventListener('change', preview);
+  /* Sélecteur de devise : petit bouton → feuille listant les 41
+   * devises du catalogue avec solde détenu + taux de référence. */
+  curPick.addEventListener('click', () => {
+    const b = walletBalances();
+    const held = {};
+    b.currencies.forEach((c) => { held[c.code] = Number(c.balance) || 0; });
+    const m = sheet({
+      title: 'Choisir la devise',
+      lead: CATALOG_FIAT.length + ' devises · solde affiché si détenu',
+      wide: true,
+      body: '<div class="list" style="margin:0 -16px">' + CATALOG_FIAT.map((c) => {
+        const h = held[c];
+        const ref = fiatRate(c);
+        return '<button class="li" data-curpick="' + c + '" style="width:100%;text-align:left;' +
+          (c === cur ? 'background:rgba(168,85,247,.1)' : '') + '">' +
+          '<span class="ico" style="background:rgba(168,85,247,.14);color:#d9bcff"><b style="font-size:9px">' + c + '</b></span>' +
+          '<span class="txt"><b>' + esc(c) + '</b><span>' +
+          (h > 0 ? 'solde ' + fmtN(h) + ' ' + c : 'rien détenu') +
+          (ref > 0 ? ' · 1 USD ≈ ' + fmtR(ref) + ' ' + c : '') + '</span></span>' +
+          (c === cur ? '<span class="go">' + icon('check') + '</span>' : '') + '</button>';
+      }).join('') + '</div>'
+    });
+    m.card.querySelectorAll('[data-curpick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        cur = btn.dataset.curpick;
+        curLabel.textContent = cur;
+        m.close();
+        preview();
+      });
+    });
+  });
   amtInp.addEventListener('input', preview);
   loadWallet().then(() => { paintBal(); preview(); });
   qs('#cdogo', root)?.addEventListener('click', async () => {
     const amt = Number(amtInp.value || 0);
-    const cur = curSel.value;
     const pin = qs('#cpin', root)?.value || '';
     if (!(amt > 0)) { toast('Montant invalide'); return; }
     const from = dir === 'sell' ? 'BORB' : cur;
@@ -1183,11 +1210,6 @@ function mountBody(root, shop, tab) {
     root.querySelector('[data-sub="p2p"]')?.click();
   });
   if (tab !== 'p2p') return;
-
-  /* Conversion BORB ⇄ fiat — page dédiée (même moteur réel que le coffre). */
-  qs('[data-convert]', root)?.addEventListener('click', () => {
-    root.querySelector('[data-sub="conversion"]')?.click();
-  });
 
   /* ---- Soldes réels : même source que le coffre (loadWallet → W) ---- */
   const balBox = qs('#p2pbal', root);
