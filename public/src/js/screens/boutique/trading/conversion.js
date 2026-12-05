@@ -1,0 +1,119 @@
+/* Conversion BORB ⇄ devise : soldes de la paire, sens, aperçu
+ * live au taux officiel, PIN demandé à la confirmation (feuille). */
+
+import { icon, esc, qs } from '../../../core/dom.js?v=3';
+import { toast, sheet } from '../../../ui/kit.js';
+import { snapshotAgeLabel } from '../../../core/rates.js';
+import { loadWallet, walletBalances, borbPriceUsd, fiatRate, convertAssets, CATALOG_FIAT } from '../../wallet.js?v=12';
+
+export function paintConversionTab(root) {
+  const balBox = qs('#convbal', root), dirBox = qs('#convdir', root),
+    curPick = qs('#ccurpick', root), curLabel = qs('#ccur-label', root),
+    amtInp = qs('#camt', root), getEl = qs('#cget', root), infoEl = qs('#cinfo', root);
+  if (!balBox || !dirBox || !curPick || !curLabel) return;
+  let dir = 'sell', cur = 'USD'; // sell = BORB→devise · buy = devise→BORB
+  const fmtN = (n, d = 2) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
+  const fmtR = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 6 });
+  /* Soldes : uniquement la paire concernée (BORB + devise choisie) —
+   * le portefeuille complet vit dans l'onglet Portefeuille. */
+  const paintBal = () => {
+    const b = walletBalances();
+    const c = b.currencies.find((x) => x.code === cur);
+    balBox.innerHTML =
+      '<span class="cb-chip borb">' + icon('shield') + '<b>' + fmtN(b.borb, 4) + '</b> BORB</span>' +
+      '<span class="cb-chip fiat"><b>' + fmtN(c ? c.balance : 0) + '</b> ' + esc(cur) + '</span>';
+  };
+  const preview = () => {
+    const amt = Number(amtInp.value || 0);
+    const borbUsd = borbPriceUsd(), fx = fiatRate(cur);
+    if (!(amt > 0) || !(borbUsd > 0) || !(fx > 0)) { getEl.textContent = '≈ —'; return; }
+    /* sell : BORB→devise = amt × prixUSD × taux fiat · buy : devise→BORB */
+    const got = dir === 'sell' ? amt * borbUsd * fx : amt / (fx * borbUsd);
+    getEl.textContent = '≈ ' + fmtR(got) + (dir === 'sell' ? ' ' + cur : ' BORB');
+    if (infoEl) {
+      const age = snapshotAgeLabel();
+      infoEl.textContent = 'Taux ' + (age || 'live') + ' · 1 BORB ≈ ' + fmtR(borbUsd * fx) + ' ' + cur;
+    }
+  };
+  dirBox.querySelectorAll('[data-cd]').forEach((b) => b.addEventListener('click', () => {
+    dir = b.dataset.cd;
+    dirBox.querySelectorAll('[data-cd]').forEach((x) => x.classList.toggle('on', x === b));
+    preview();
+  }));
+  /* Sélecteur de devise : petit bouton → feuille listant les 41
+   * devises du catalogue avec solde détenu + taux de référence. */
+  curPick.addEventListener('click', () => {
+    const b = walletBalances();
+    const held = {};
+    b.currencies.forEach((c) => { held[c.code] = Number(c.balance) || 0; });
+    const m = sheet({
+      title: 'Choisir la devise',
+      lead: CATALOG_FIAT.length + ' devises · solde affiché si détenu',
+      wide: true,
+      body: '<div class="list" style="margin:0 -16px">' + CATALOG_FIAT.map((c) => {
+        const h = held[c];
+        const ref = fiatRate(c);
+        return '<button class="li" data-curpick="' + c + '" style="width:100%;text-align:left;' +
+          (c === cur ? 'background:rgba(168,85,247,.1)' : '') + '">' +
+          '<span class="ico" style="background:rgba(168,85,247,.14);color:#d9bcff"><b style="font-size:9px">' + c + '</b></span>' +
+          '<span class="txt"><b>' + esc(c) + '</b><span>' +
+          (h > 0 ? 'solde ' + fmtN(h) + ' ' + c : 'rien détenu') +
+          (ref > 0 ? ' · 1 USD ≈ ' + fmtR(ref) + ' ' + c : '') + '</span></span>' +
+          (c === cur ? '<span class="go">' + icon('check') + '</span>' : '') + '</button>';
+      }).join('') + '</div>'
+    });
+    m.card.querySelectorAll('[data-curpick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        cur = btn.dataset.curpick;
+        curLabel.textContent = cur;
+        m.close();
+        paintBal();
+        preview();
+      });
+    });
+  });
+  amtInp.addEventListener('input', preview);
+  loadWallet().then(() => { paintBal(); preview(); });
+  /* Confirmation = événement : la feuille récapitule l'opération et
+   * demande le PIN à ce moment-là (plus de champ PIN dans la page). */
+  qs('#cdogo', root)?.addEventListener('click', () => {
+    const amt = Number(amtInp.value || 0);
+    if (!(amt > 0)) { toast('Montant invalide'); return; }
+    const from = dir === 'sell' ? 'BORB' : cur;
+    const to = dir === 'sell' ? cur : 'BORB';
+    const gotTxt = getEl.textContent.replace(/^≈\s*/, '');
+    const m = sheet({
+      title: 'Confirmer la conversion',
+      lead: 'Vérifie le récapitulatif puis entre ton PIN.',
+      body:
+        '<div class="conv-recap" style="margin-bottom:10px">' +
+          '<div class="li" style="cursor:default"><span class="txt"><b>' + fmtN(amt) + ' ' + from + '</b>' +
+            '<span>devise source</span></span></div>' +
+          '<div class="li" style="cursor:default"><span class="txt"><b>' + gotTxt + '</b>' +
+            '<span>tu recevras (≈)</span></span></div>' +
+        '</div>' +
+        '<div class="fld"><label>Code PIN</label>' +
+          '<input class="inp" id="cpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/></div>'
+    });
+    const btn = document.createElement('button');
+    btn.className = 'btn'; btn.style.width = '100%'; btn.textContent = 'Confirmer ' + fmtN(amt) + ' ' + from;
+    btn.addEventListener('click', async () => {
+      const pin = m.card.querySelector('#cpin').value || '';
+      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); return; }
+      btn.disabled = true;
+      try {
+        const uq = localStorage.getItem('uq_number') || '';
+        const r = await convertAssets(uq, from, to, amt, pin);
+        if (r.ok) {
+          m.close();
+          toast('≈ ' + (r.got != null ? fmtR(r.got) : '—') + ' ' + to + ' crédités' + (r.local ? ' (synchro en attente)' : ''));
+          amtInp.value = '';
+          loadWallet(true).then(() => { paintBal(); preview(); });
+        } else toast(r.error || 'Conversion refusée');
+      } catch (e) { toast(e && e.message ? e.message : 'Conversion impossible'); }
+      btn.disabled = false;
+    });
+    m.card.querySelector('.sbody')?.appendChild(btn);
+  });
+  preview();
+}
