@@ -48,7 +48,7 @@ Object.keys(GROUPS).forEach((g) => GROUPS[g].subs.forEach((s) => { SUB_GROUP[s.i
 /* Rangée de sous-icônes du groupe donné — reconstruite au switch.
  * Pastilles SVG + label (rail d'icônes, pas une liste). */
 function subBarHTML(main, tab) {
-  return '<div class="mi-bar" id="subbar">' +
+  return '<div class="mi-bar acc-' + main + '" id="subbar">' +
     GROUPS[main].subs.map((s) =>
       '<button class="mi' + (tab === s.id ? ' on' : '') + '" data-sub="' + s.id + '">' +
         '<span class="mi-ico">' + icon(s.ic) + '</span>' +
@@ -82,8 +82,9 @@ export function render(ctx) {
         '<button class="tbtn" data-share-shop aria-label="Partager">' + icon('share') + '</button>' +
         '<button class="tbtn" data-follow-shop2 aria-label="Suivre">' + icon(following ? 'check' : 'plus') + '</button>' +
       '</div>' +
-      /* Niveau 1 : les 2 menus principaux — Boutique / Marché. */
-      '<div class="segs">' + (trading
+      /* Niveau 1 : les 2 menus principaux — Boutique / Marché.
+       * acc-* = couleur d'accent du groupe actif (bordures nav). */
+      '<div class="segs' + (trading ? ' acc-' + main : '') + '">' + (trading
         ? Object.keys(GROUPS).map((g) => {
             const grp = GROUPS[g];
             return '<button class="seg ' + (main === g ? 'on' : '') + '" data-main="' + g + '">' +
@@ -463,6 +464,8 @@ export function mount(root, ctx) {
     qs('#shopbody', root).innerHTML = bodyFor(shop, tab);
     if (SUB_GROUP[id]) {
       const g = SUB_GROUP[id];
+      const segsEl = root.querySelector('.segs');
+      if (segsEl) segsEl.className = 'segs acc-' + g;
       root.querySelectorAll('[data-main]').forEach((b) => b.classList.toggle('on', b.dataset.main === g));
       const bar = qs('#subbar', root);
       if (bar) bar.outerHTML = subBarHTML(g, id);
@@ -525,20 +528,27 @@ function paintFxBook(root) {
       };
       /* asks : meilleur (plus bas) collé au spread → tri décroissant ;
        * bids : meilleur (plus haut) en premier. */
-      const asks = (b.asks || []).slice().sort((x, y) => y.price - x.price).slice(0, 8);
-      const bids = (b.bids || []).slice().sort((x, y) => y.price - x.price).slice(0, 8);
+      const asks = (b.asks || []).slice().sort((x, y) => y.price - x.price).slice(0, 10);
+      const bids = (b.bids || []).slice().sort((x, y) => y.price - x.price).slice(0, 10);
       const bestAsk = asks.length ? Math.min(...asks.map((l) => l.price)) : null;
       const bestBid = bids.length ? Math.max(...bids.map((l) => l.price)) : null;
       const mid = b.oracle_price || b.last_price;
       const spread = bestAsk != null && bestBid != null ? bestAsk - bestBid : null;
+      /* Colonnes style Binance : Ventes (asks, rouge) en haut,
+       * Achats (bids, vert) en bas, spread + prix oracle au milieu. */
+      const sideLabel = (t, col) =>
+        '<div style="display:flex;padding:6px 14px 2px;font-size:9.5px;font-weight:800;' +
+        'letter-spacing:.08em;text-transform:uppercase;color:' + col + '">' + t + '</div>';
       box.innerHTML =
         '<div style="display:flex;padding:4px 14px 2px;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">' +
           '<span style="flex:1">Prix (' + esc(quote) + ')</span><span style="flex:1">Qté USD</span><span style="flex:1;text-align:right">Total</span></div>' +
+        sideLabel('Ventes', '#ff8aa4') +
         asks.map((l) => row(l, 'ask')).join('') +
         '<div style="display:flex;align-items:center;gap:8px;padding:8px 14px;background:rgba(255,255,255,.045);border-top:1px solid var(--line);border-bottom:1px solid var(--line)">' +
           '<b style="flex:1;font-size:13px">' + fmt(mid != null ? mid : '—') + ' ' + esc(quote) + '</b>' +
           '<span class="tiny">' + (spread != null ? 'spread ' + fmt(spread) : 'oracle') + '</span>' +
           '<button class="btn sm ghost" data-fxtrade>Trader</button></div>' +
+        sideLabel('Achats', '#9fe8bd') +
         bids.map((l) => row(l, 'bid')).join('') +
         (!(asks.length + bids.length) ? '<div class="empty" style="padding:10px">Carnet vide pour ' + esc(pair) + '.</div>' : '');
       qs('[data-fxtrade]', box)?.addEventListener('click', () => openMarket(pair));
@@ -549,8 +559,10 @@ function paintFxBook(root) {
   };
   tradingMarkets().then((d) => {
     if (!qs('#fxpairs', root)) return;
+    /* Toutes les devises fiat cotées — comme le sélecteur de paires
+     * Binance : chaque devise locale a son chip, la rangée défile. */
     const markets = ((d && d.markets) || [])
-      .slice().sort((a, b2) => (Number(b2.trades_24h) || 0) - (Number(a.trades_24h) || 0)).slice(0, 8);
+      .slice().sort((a, b2) => (Number(b2.trades_24h) || 0) - (Number(a.trades_24h) || 0));
     if (!markets.length) {
       chips.innerHTML = '';
       box.innerHTML = '<div class="empty" style="padding:14px">Aucun marché fiat actif.</div>';
