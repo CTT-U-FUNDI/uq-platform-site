@@ -217,6 +217,13 @@ function tradingPathsHTML() {
  * le backend gèle les BORB en séquestre et gère vendeur/acheteur. */
 function p2pBody() {
   return (
+    /* ACHETER/VENDRE EN TOUT PREMIER — comme le panneau de trading
+     * Binance : c'est l'action principale de la page. */
+    '<div class="card tight" style="margin:0 14px 12px">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Trader — prix marché</b>' +
+      '<span class="tiny">meilleure offre · escrow</span></div>' +
+      '<div id="p2ptradebox"><div class="empty" style="padding:12px 14px">Chargement…</div></div>' +
+    '</div>' +
     /* En-tête terminal : paire BORB/{devise} + prix live.
      * La conversion vit uniquement dans le menu Conversion. */
     '<div class="mkt-head">' +
@@ -228,13 +235,6 @@ function p2pBody() {
       '<button class="chip" data-pcur="CDF">CDF</button></div>' +
     /* Soldes compacts — mêmes données que le coffre, pas de carte. */
     '<div class="conv-bal" id="p2pbal" style="padding:0 14px 10px"></div>' +
-    /* Panneau Trader EN PREMIER (style Binance) : ACHETER/VENDRE au
-     * meilleur prix du carnet — market order sur la meilleure offre. */
-    '<div class="card tight" style="margin:0 14px 12px">' +
-      '<div class="exch-sec-t"><b style="font-size:12px">Trader — prix marché</b>' +
-      '<span class="tiny">meilleure offre · escrow</span></div>' +
-      '<div id="p2ptradebox"><div class="empty" style="padding:12px 14px">Chargement…</div></div>' +
-    '</div>' +
     /* Grille exchange : carnet BORB à gauche, ordres/offres à droite.
      * Sur mobile (<820px) tout s'empile. */
     '<div class="exch-grid">' +
