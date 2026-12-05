@@ -515,32 +515,55 @@ function mountBody(root, shop, tab) {
   };
   paintP2pOrders();
 
-  /* ---- Carnet d'ordres réel : /api/p2p/market/offers ---- */
+  /* ---- Carnet d'ordres réel : /api/p2p/market/offers ----
+   * On charge TOUTES les devises d'un coup (pas de filtre serveur) :
+   * les chips sont construites depuis les devises réellement
+   * disponibles — une offre owner en XAF/KES/… apparaît toujours. */
   let pcur = 'USD';
   let bookOffers = [];
+  const paintP2pCur = () => {
+    const box = qs('#p2pcur', root);
+    if (!box) return;
+    const curs = [...new Set(bookOffers.map((o) => o.currency).filter(Boolean))];
+    const all = ['USD', 'CDF', ...curs.filter((c) => c !== 'USD' && c !== 'CDF')];
+    box.innerHTML = all.map((c) =>
+      '<button class="chip ' + (pcur === c ? 'on' : '') + '" data-pcur="' + esc(c) + '">' + esc(c) + '</button>').join('');
+    on(root, '[data-pcur]', 'click', (el) => {
+      pcur = el.dataset.pcur;
+      paintP2pCur();
+      qs('#pcur2', root) && (qs('#pcur2', root).value = pcur === 'CDF' ? 'CDF' : 'USD');
+      paintBook();
+    });
+  };
+  const paintBook = () => {
+    const box = qs('#p2pbook', root);
+    if (!box) return;
+    const offers = bookOffers.filter((o) => !pcur || o.currency === pcur);
+    const sells = offers.filter((o) => o.side === 'sell')
+      .sort((a, b) => Number(a.rate) - Number(b.rate));
+    const buys = offers.filter((o) => o.side === 'buy')
+      .sort((a, b) => Number(b.rate) - Number(a.rate));
+    box.innerHTML =
+      '<div class="tiny" style="padding:8px 14px 2px">À vendre — tu peux acheter</div>' +
+      (sells.length ? sells.map(offerRow).join('')
+        : '<div class="empty" style="padding:10px">Aucune offre de vente en ' + pcur + '.</div>') +
+      '<div class="tiny" style="padding:8px 14px 2px">À acheter — tu peux vendre</div>' +
+      (buys.length ? buys.map(offerRow).join('')
+        : '<div class="empty" style="padding:10px">Aucune offre d’achat en ' + pcur + '.</div>');
+    on(root, '[data-take]', 'click', (el) => {
+      const offer = bookOffers.find((o) => String(o.id) === String(el.dataset.take));
+      if (offer) takeOffer(el, offer); else toast('Offre introuvable — recharge le carnet');
+    });
+  };
   const loadBook = () => {
     const box = qs('#p2pbook', root);
     if (!box) return;
     box.innerHTML = '<div class="empty" style="padding:16px">Chargement du carnet…</div>';
-    p2pOffers({ currency: pcur }).then((d) => {
+    p2pOffers({}).then((d) => {
       if (!qs('#p2pbook', root)) return;
-      const offers = (d && d.offers) || [];
-      bookOffers = offers;
-      const sells = offers.filter((o) => o.side === 'sell')
-        .sort((a, b) => Number(a.rate) - Number(b.rate));
-      const buys = offers.filter((o) => o.side === 'buy')
-        .sort((a, b) => Number(b.rate) - Number(a.rate));
-      qs('#p2pbook', root).innerHTML =
-        '<div class="tiny" style="padding:8px 14px 2px">À vendre — tu peux acheter</div>' +
-        (sells.length ? sells.map(offerRow).join('')
-          : '<div class="empty" style="padding:10px">Aucune offre de vente en ' + pcur + '.</div>') +
-        '<div class="tiny" style="padding:8px 14px 2px">À acheter — tu peux vendre</div>' +
-        (buys.length ? buys.map(offerRow).join('')
-          : '<div class="empty" style="padding:10px">Aucune offre d’achat en ' + pcur + '.</div>');
-      on(root, '[data-take]', 'click', (el) => {
-        const offer = bookOffers.find((o) => String(o.id) === String(el.dataset.take));
-        if (offer) takeOffer(el, offer); else toast('Offre introuvable — recharge le carnet');
-      });
+      bookOffers = (d && d.offers) || [];
+      paintP2pCur();
+      paintBook();
     }).catch(async () => {
       const box2 = qs('#p2pbook', root);
       if (!box2) return;
@@ -552,13 +575,6 @@ function mountBody(root, shop, tab) {
       qs('#pretry', root)?.addEventListener('click', loadBook);
     });
   };
-
-  on(root, '[data-pcur]', 'click', (el) => {
-    pcur = el.dataset.pcur;
-    root.querySelectorAll('[data-pcur]').forEach((b) => b.classList.toggle('on', b.dataset.pcur === pcur));
-    qs('#pcur2', root) && (qs('#pcur2', root).value = pcur);
-    loadBook();
-  });
 
   /* Prendre une offre : vraie feuille d'offre — récap, estimation live
    * du montant fiat, garde soldes (BORB pour vendre, devise pour
