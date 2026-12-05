@@ -1,7 +1,7 @@
 import { CATEGORIES } from '../data/seed.js';
 import { allListings } from '../core/store.js';
 import { remoteListings, refresh } from '../core/remote.js';
-import { demandesList } from '../core/api.js?v=2';
+import { demandesList } from '../core/api.js?v=3';
 import { icon, usd, esc, on, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 

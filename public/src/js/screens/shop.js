@@ -3,9 +3,10 @@ import { state, save, toggleFollow } from '../core/store.js';
 import { icon, filled, esc, stars, on, qs } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
-import { p2pOffers, p2pOfferCreate, p2pOfferTake, serverHealth,
+import { p2pOffers, p2pOfferCreate, p2pOfferTake, p2pOrders, p2pOrderConfirm,
+  p2pOrderComplete, p2pOrderCancel, serverHealth,
   tradingMarkets, tradingOrderbook, tradingTrades, tradingOrders,
-  tradingOrderCreate, tradingOrderCancel } from '../core/api.js?v=2';
+  tradingOrderCreate, tradingOrderCancel } from '../core/api.js?v=3';
 import { openAllocate, loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets } from './wallet.js?v=6';
 
 /* ---------------- rendu ---------------- */
@@ -127,6 +128,12 @@ function p2pBody() {
         '<b style="font-size:12px">Mes soldes</b>' +
         '<span class="tiny" style="margin-left:auto">réels · même source que le coffre</span></div>' +
       '<div class="conv-bal" id="p2pbal" style="padding:4px 14px 12px"></div>' +
+    '</div>' +
+    '<div class="card tight" style="margin-bottom:12px">' +
+      '<div style="padding:10px 14px 4px;display:flex;align-items:center;gap:8px">' +
+        '<b style="font-size:12px">Mes ordres P2P</b>' +
+        '<span class="tiny" style="margin-left:auto">escrow UQ · réel</span></div>' +
+      '<div id="p2porders"><div class="empty" style="padding:14px">Chargement…</div></div>' +
     '</div>' +
     '<div class="card tight" style="margin-bottom:12px">' +
       '<div style="padding:10px 14px;display:flex;align-items:center;gap:8px">' +
@@ -440,6 +447,73 @@ function mountBody(root, shop, tab) {
     balBox.innerHTML = chips.join('');
   };
   loadWallet().then(paintP2pBal);
+
+  /* ---- Mes ordres P2P réels : escrow /api/p2p/market/orders/{uq} ----
+   * Statuts : pending_payment → paid → completed (litige = disputed).
+   * Actions réelles : annulation (pending_payment), libération vendeur
+   * (paid → complete, idempotence), non-réception acheteur (litige). */
+  const uqNum = (localStorage.getItem('uq_number') || '').trim();
+  const ST = { pending_payment: 'En attente de paiement', paid: 'Payé — vérification',
+    completed: 'Terminé', cancelled: 'Annulé', disputed: 'Litige' };
+  const paintP2pOrders = () => {
+    const box = qs('#p2porders', root);
+    if (!box) return;
+    if (!uqNum) { box.innerHTML = '<div class="empty" style="padding:14px">Connecte-toi pour voir tes ordres.</div>'; return; }
+    p2pOrders(uqNum).then((d) => {
+      if (!qs('#p2porders', root)) return;
+      const orders = (d && (d.orders || d.commandes)) || [];
+      if (!orders.length) {
+        box.innerHTML = '<div class="empty" style="padding:14px">Aucun ordre — prends une offre du carnet pour commencer.</div>';
+        return;
+      }
+      const fmtN = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+      box.innerHTML = orders.map((o) => {
+        const st = String(o.status || '');
+        const role = o.role === 'buyer' ? 'Achat' : 'Vente';
+        const peer = o.peer || o.seller_display || '';
+        const acts = [];
+        if (st === 'pending_payment') {
+          acts.push('<button class="btn sm ghost" data-ocan="' + o.id + '">Annuler</button>');
+          if (o.role === 'buyer') acts.push('<span class="tiny">paie puis confirme avec ta preuve</span>');
+        } else if (st === 'paid') {
+          if (o.role === 'seller') acts.push('<button class="btn sm" data-ocomp="' + o.id + '">Libérer les BORB</button>');
+          if (o.role === 'buyer') acts.push('<button class="btn sm ghost" data-olit="' + o.id + '">Non-réception</button>');
+        }
+        return '<div class="li"><span class="ico" style="background:rgba(168,85,247,.12);color:#d9bcff"><b style="font-size:9px">' + role + '</b></span>' +
+          '<span class="txt"><b>' + fmtN(o.borb_amount || 0) + ' BORB ⇄ ' + fmtN(o.amount || 0) + ' ' + esc(o.currency || '') + '</b>' +
+          '<span>' + esc(peer) + ' · ' + esc(ST[st] || st) + '</span></span>' +
+          '<span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">' + acts.join('') + '</span></div>';
+      }).join('');
+      box.querySelectorAll('[data-ocan]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const r = await p2pOrderCancel(Number(b.dataset.ocan), { uq: uqNum });
+          if (r && r.status === 'success') { toast('Ordre annulé'); paintP2pOrders(); }
+          else { b.disabled = false; toast((r && r.message) || 'Annulation refusée'); }
+        } catch (err) { b.disabled = false; toast(err.message || 'Annulation impossible'); }
+      }));
+      box.querySelectorAll('[data-ocomp]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const r = await p2pOrderComplete(Number(b.dataset.ocomp), { uq: uqNum, idempotency_key: crypto.randomUUID() });
+          if (r && r.status === 'success') { toast('BORB libérés au vendeur'); paintP2pOrders(); loadWallet(true); }
+          else { b.disabled = false; toast((r && r.message) || 'Libération refusée'); }
+        } catch (err) { b.disabled = false; toast(err.message || 'Libération impossible'); }
+      }));
+      box.querySelectorAll('[data-olit]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const r = await p2pOrderCancel(Number(b.dataset.olit), { uq: uqNum, litige: true, reason: 'non_reception' });
+          if (r && r.status === 'success') { toast('Litige ouvert — arbitrage UQ'); paintP2pOrders(); }
+          else { b.disabled = false; toast((r && r.message) || 'Signalement refusé'); }
+        } catch (err) { b.disabled = false; toast(err.message || 'Signalement impossible'); }
+      }));
+    }).catch(() => {
+      const box2 = qs('#p2porders', root);
+      if (box2) box2.innerHTML = '<div class="empty" style="padding:14px">Ordres indisponibles — serveur injoignable.</div>';
+    });
+  };
+  paintP2pOrders();
 
   /* ---- Carnet d'ordres réel : /api/p2p/market/offers ---- */
   let pcur = 'USD';

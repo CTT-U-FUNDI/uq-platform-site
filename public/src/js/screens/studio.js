@@ -5,7 +5,7 @@ import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
 import {
   zonesList, zonesNear, pinVerify, positionsSync, presenceUpdate, borbNodeTaux, ratesLiveCached
-} from '../core/api.js?v=2';
+} from '../core/api.js?v=3';
 import { remoteListings, refresh as refreshRemote } from '../core/remote.js';
 
 const EMOJIS = ['📱', '🧵', '🍲', '🎸', '🌿', '⚽', '🚲', '🛵', '📺', '💻', '🎧', '🍰'];
@@ -1432,7 +1432,7 @@ async function publish() {
   let synced = false;
   if (online) {
     try {
-      const { zandoItemCreate, zandoItemPublish } = await import('../core/api.js?v=2');
+      const { zandoItemCreate, zandoItemPublish } = await import('../core/api.js?v=3');
       const created = await zandoItemCreate(payload);
       const itemId = created && (created.item_id || created.id);
       if (itemId) { try { await zandoItemPublish(itemId); } catch {} }

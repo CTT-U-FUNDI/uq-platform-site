@@ -1,5 +1,5 @@
 import { LISTINGS, THREADS, NOTIFS } from '../data/seed.js';
-import { hasSession } from './api.js?v=2';
+import { hasSession } from './api.js?v=3';
 
 const KEY = 'uq.frontend.v1';
 

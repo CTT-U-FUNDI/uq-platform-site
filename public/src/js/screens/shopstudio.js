@@ -333,7 +333,7 @@ async function publish() {
   /* La boutique rejoint aussi le backend (/api/shop/create) pour être
    * visible dans /api/shops et rattachée au compte connecté. */
   try {
-    const { shopCreate } = await import('../core/api.js?v=2');
+    const { shopCreate } = await import('../core/api.js?v=3');
     shopCreate({
       name: shop.name,
       description: shop.about || shop.tagline || '',

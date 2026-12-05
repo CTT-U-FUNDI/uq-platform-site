@@ -1,7 +1,7 @@
 import { state, toggleLike, save } from '../core/store.js';
 import { LISTINGS } from '../data/seed.js';
 import { findListing, refresh } from '../core/remote.js';
-import { zandoItemInteract, zandoItemInteractions } from '../core/api.js?v=2';
+import { zandoItemInteract, zandoItemInteractions } from '../core/api.js?v=3';
 import { icon, filled, esc, stars, on, qs, compact, usd, slug } from '../core/dom.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
