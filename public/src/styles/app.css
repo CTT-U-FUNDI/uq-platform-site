@@ -969,16 +969,18 @@ html.still *{animation:none!important;transition:none!important}
 .shop-topid{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2}
 .shop-topid b{font-size:14px;font-weight:800}
 .shop-topid .tiny{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mi-bar{display:flex;gap:6px;overflow-x:auto;padding:4px 10px 8px;scrollbar-width:none}
+.mi-bar{display:flex;gap:2px;padding:4px 0 8px;scrollbar-width:none}
 .mi-bar::-webkit-scrollbar{display:none}
-.mi{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;
-  min-width:52px;padding:6px 4px 5px;border-radius:11px;border:1px solid transparent;
+/* Chaque icône prend une part égale de la largeur : la rangée touche
+ * les deux bords de l'écran et s'ajuste à toutes les tailles. */
+.mi{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:6px 2px 5px;border-radius:11px;border:1px solid transparent;
   background:transparent;color:var(--muted);text-align:center}
 .mi:active{transform:scale(.93);background:rgba(255,255,255,.06)}
 .mi.on,.mi:focus-visible{border-color:rgba(168,85,247,.35);background:rgba(168,85,247,.1);color:var(--txt)}
 .mi-ico{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;
   background:rgba(168,85,247,.13);color:#d9bcff}
 .mi-ico svg{width:15px;height:15px}
-.mi-txt{font-size:9.5px;font-weight:600;line-height:1.1;max-width:56px;
+.mi-txt{font-size:9px;font-weight:600;line-height:1.1;max-width:100%;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
