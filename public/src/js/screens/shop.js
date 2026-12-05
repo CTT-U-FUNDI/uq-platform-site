@@ -65,7 +65,7 @@ export function render(ctx) {
           '<span class="big" style="font-size:58px;opacity:.5;z-index:2">' + shop.emoji + '</span>' +
         '</div>' +
       '</div>') +
-      '<div class="shop-head">' +
+      '<div class="shop-head' + (trading ? ' flat' : '') + '">' +
         (trading ? '<div class="shop-slogan">' + esc(shop.slogan) + '</div>'
           : '<div class="shop-line">' +
             '<span class="shop-ava">' + shop.emoji + '</span>' +
