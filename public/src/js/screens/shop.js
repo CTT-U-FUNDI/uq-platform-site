@@ -349,7 +349,7 @@ function conversionBody() {
   return (
     '<div class="card tight" style="margin-bottom:12px">' +
       '<div class="exch-sec-t"><b style="font-size:12px">Conversion BORB ⇄ devise</b>' +
-      '<span class="tiny">taux live · PIN requis</span></div>' +
+      '<span class="tiny">taux live · PIN à la confirmation</span></div>' +
       '<div class="conv-bal" id="convbal" style="padding:10px 14px 0"></div>' +
       '<div style="padding:0 14px">' +
         '<div class="conv-dir" id="convdir">' +
@@ -363,8 +363,6 @@ function conversionBody() {
             '<span id="ccur-label">USD</span>' + icon('chev') + '</button>' +
             '<span class="conv-get" id="cget">≈ —</span></div>' +
         '</div>' +
-        '<div class="conv-pin"><input class="inp" id="cpin" type="password" inputmode="numeric" maxlength="6" placeholder="Code PIN"/>' +
-          '<span class="lock">' + icon('lock') + '</span></div>' +
         '<p class="tiny" id="cinfo" style="margin:0 0 8px"></p>' +
         '<button class="btn" style="width:100%" id="cdogo">Convertir</button>' +
       '</div>' +
@@ -929,23 +927,46 @@ function paintConversionTab(root) {
   });
   amtInp.addEventListener('input', preview);
   loadWallet().then(() => { paintBal(); preview(); });
-  qs('#cdogo', root)?.addEventListener('click', async () => {
+  /* Confirmation = événement : la feuille récapitule l'opération et
+   * demande le PIN à ce moment-là (plus de champ PIN dans la page). */
+  qs('#cdogo', root)?.addEventListener('click', () => {
     const amt = Number(amtInp.value || 0);
-    const pin = qs('#cpin', root)?.value || '';
     if (!(amt > 0)) { toast('Montant invalide'); return; }
     const from = dir === 'sell' ? 'BORB' : cur;
     const to = dir === 'sell' ? cur : 'BORB';
-    const btn = qs('#cdogo', root);
-    btn.disabled = true;
-    try {
-      const uq = localStorage.getItem('uq_number') || '';
-      const r = await convertAssets(uq, from, to, amt, pin);
-      if (r.ok) {
-        toast('≈ ' + (r.got != null ? fmtR(r.got) : '—') + ' ' + to + ' crédités' + (r.local ? ' (synchro en attente)' : ''));
-        amtInp.value = ''; qs('#cpin', root).value = '';
-        loadWallet(true).then(() => { paintBal(); preview(); });
-      } else toast(r.error || 'Conversion refusée');
-    } finally { btn.disabled = false; }
+    const gotTxt = getEl.textContent.replace(/^≈\s*/, '');
+    const m = sheet({
+      title: 'Confirmer la conversion',
+      lead: 'Vérifie le récapitulatif puis entre ton PIN.',
+      body:
+        '<div class="conv-recap" style="margin-bottom:10px">' +
+          '<div class="li" style="cursor:default"><span class="txt"><b>' + fmtN(amt) + ' ' + from + '</b>' +
+            '<span>devise source</span></span></div>' +
+          '<div class="li" style="cursor:default"><span class="txt"><b>' + gotTxt + '</b>' +
+            '<span>tu recevras (≈)</span></span></div>' +
+        '</div>' +
+        '<div class="fld"><label>Code PIN</label>' +
+          '<input class="inp" id="cpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/></div>'
+    });
+    const btn = document.createElement('button');
+    btn.className = 'btn'; btn.style.width = '100%'; btn.textContent = 'Confirmer ' + fmtN(amt) + ' ' + from;
+    btn.addEventListener('click', async () => {
+      const pin = m.card.querySelector('#cpin').value || '';
+      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); return; }
+      btn.disabled = true;
+      try {
+        const uq = localStorage.getItem('uq_number') || '';
+        const r = await convertAssets(uq, from, to, amt, pin);
+        if (r.ok) {
+          m.close();
+          toast('≈ ' + (r.got != null ? fmtR(r.got) : '—') + ' ' + to + ' crédités' + (r.local ? ' (synchro en attente)' : ''));
+          amtInp.value = '';
+          loadWallet(true).then(() => { paintBal(); preview(); });
+        } else toast(r.error || 'Conversion refusée');
+      } catch (e) { toast(e && e.message ? e.message : 'Conversion impossible'); }
+      btn.disabled = false;
+    });
+    m.card.querySelector('.sbody')?.appendChild(btn);
   });
   preview();
 }
