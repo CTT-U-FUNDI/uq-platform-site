@@ -453,6 +453,8 @@ export const tradingTrades = (pair) => get('/api/trading/trades/' + encodeURICom
 export const tradingOrders = (uq) => get('/api/trading/orders/' + encodeURIComponent(uq));
 export const tradingOrderCreate = (payload) => post('/api/trading/orders', payload);
 export const tradingOrderCancel = (id, uq) => post('/api/trading/orders/' + id + '/cancel', { uq });
+export const tradingOverview = (uq) => get('/api/trading/overview/' + encodeURIComponent(uq));
+export const tradingContext = (uq) => get('/api/trading/context/' + encodeURIComponent(uq));
 
 /* Vault Shamir 3/5 — la clé de récupération du coffre est découpée et
  * distribuée : GitHub + Firestore + base Render (3 parts cloud) et
