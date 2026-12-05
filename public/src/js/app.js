@@ -4,7 +4,7 @@ import { icon, filled, qs } from './core/dom.js';
 import { closeAll } from './ui/kit.js';
 import { applyTheme, watchTheme } from './core/theme.js';
 import * as feed from './screens/feed.js';
-import * as shop from './screens/shop.js?v=7';
+import * as shop from './screens/shop.js?v=8';
 import * as listing from './screens/listing.js';
 import * as explorer from './screens/explorer.js';
 import * as wallet from './screens/wallet.js?v=6';

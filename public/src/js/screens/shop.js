@@ -517,6 +517,7 @@ function mountBody(root, shop, tab) {
 
   /* ---- Carnet d'ordres réel : /api/p2p/market/offers ---- */
   let pcur = 'USD';
+  let bookOffers = [];
   const loadBook = () => {
     const box = qs('#p2pbook', root);
     if (!box) return;
@@ -524,6 +525,7 @@ function mountBody(root, shop, tab) {
     p2pOffers({ currency: pcur }).then((d) => {
       if (!qs('#p2pbook', root)) return;
       const offers = (d && d.offers) || [];
+      bookOffers = offers;
       const sells = offers.filter((o) => o.side === 'sell')
         .sort((a, b) => Number(a.rate) - Number(b.rate));
       const buys = offers.filter((o) => o.side === 'buy')
@@ -535,7 +537,10 @@ function mountBody(root, shop, tab) {
         '<div class="tiny" style="padding:8px 14px 2px">À acheter — tu peux vendre</div>' +
         (buys.length ? buys.map(offerRow).join('')
           : '<div class="empty" style="padding:10px">Aucune offre d’achat en ' + pcur + '.</div>');
-      on(root, '[data-take]', 'click', (el) => takeOffer(el));
+      on(root, '[data-take]', 'click', (el) => {
+        const offer = bookOffers.find((o) => String(o.id) === String(el.dataset.take));
+        if (offer) takeOffer(el, offer); else toast('Offre introuvable — recharge le carnet');
+      });
     }).catch(async () => {
       const box2 = qs('#p2pbook', root);
       if (!box2) return;
@@ -555,22 +560,76 @@ function mountBody(root, shop, tab) {
     loadBook();
   });
 
-  /* Prendre une offre : quantité BORB + PIN → escrow réel. */
-  const takeOffer = (el) => {
-    const id = el.dataset.take;
+  /* Prendre une offre : vraie feuille d'offre — récap, estimation live
+   * du montant fiat, garde soldes (BORB pour vendre, devise pour
+   * acheter), puis PIN → escrow réel /offers/{id}/take. */
+  const takeOffer = (el, offer) => {
+    const id = offer.id;
+    const achat = offer.side === 'sell'; // l'offre vend du BORB → j'achète
+    const cur = offer.currency || 'USD';
+    const rate = Number(offer.rate) || 0;
+    const minB = Number(offer.min_borb) || 0;
+    const maxB = Number(offer.remaining_borb) || Number(offer.max_borb) || 0;
+    const peer = offer.pseudo || offer.operator || 'membre';
+    const bal = walletBalances();
+    const borbDispo = bal.borb;
+    const fiatDispo = (bal.currencies.find((c) => c.code === cur) || {}).balance || 0;
+    const fmtN = (n, d = 2) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
     const m = sheet({
-      title: el.dataset.side === 'sell' ? 'Acheter du BORB' : 'Vendre du BORB',
-      lead: 'Les BORB passent par le séquestre UQ — libérés après confirmation.',
+      title: achat ? 'Acheter du BORB' : 'Vendre du BORB',
+      lead: peer + (offer.city ? ' · ' + offer.city : '') +
+        ' — 1 BORB = ' + fmtN(rate, 4) + ' ' + cur +
+        (offer.rate_signal && offer.rate_signal !== 'ok' ? ' · ⚠ taux ' + offer.rate_signal : ''),
       body:
-        '<div class="fld"><label>Quantité en BORB</label><input class="inp" id="tqty" inputmode="decimal" placeholder="ex. 10"/></div>' +
-        '<div class="fld"><label>Code PIN du compte</label><input class="inp" id="tpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/></div>',
-      actions: '<button class="btn" style="width:100%" data-go>Confirmer</button>'
+        '<div class="conv-res" style="margin-bottom:12px"><span>' +
+          (achat ? 'Tu paies en ' + cur : 'Tu reçois en ' + cur) + '</span><b id="t_est">—</b></div>' +
+        '<div class="fld"><label>Quantité en BORB' +
+          (minB > 0 ? ' (min ' + fmtN(minB) + ')' : '') +
+          (maxB > 0 ? ' · reste ' + fmtN(maxB) : '') + '</label>' +
+          '<input class="inp" id="tqty" inputmode="decimal" placeholder="ex. 10"/></div>' +
+        '<div class="tiny" style="margin:-4px 0 10px">' +
+          'Solde : <b>' + fmtN(borbDispo) + ' BORB</b>' +
+          ' · <b>' + fmtN(fiatDispo) + ' ' + cur + '</b></div>' +
+        '<div class="conv-pin"><input class="inp" id="tpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/>' +
+        '<span class="lock">' + icon('lock') + '</span></div>' +
+        '<p class="tiny" style="margin:8px 0 0">Les BORB passent par le séquestre UQ — ' +
+        (achat ? 'libérés au vendeur après ta confirmation de paiement.' : 'libérés à l’acheteur après sa confirmation.') + '</p>',
+      actions: '<button class="btn" style="width:100%" data-go>Confirmer l’ordre</button>'
     });
+    const qtyEl = m.card.querySelector('#tqty');
+    const estEl = m.card.querySelector('#t_est');
+    const pinEl = m.card.querySelector('#tpin');
+    const paint = () => {
+      const q = Number(String(qtyEl.value).replace(',', '.')) || 0;
+      const fiat = q * rate;
+      const worst = achat ? fiatDispo : borbDispo;
+      const need = achat ? fiat : q;
+      const ok = q > 0 && (maxB <= 0 || q <= maxB + 1e-9) && need <= worst + 1e-9 &&
+        (minB <= 0 || q >= minB - 1e-9);
+      estEl.textContent = q > 0
+        ? (achat ? '≈ ' + fmtN(fiat) + ' ' + cur + ' à payer' : '≈ ' + fmtN(fiat) + ' ' + cur + ' à recevoir')
+        : '—';
+      estEl.style.color = ok ? '#9fe8bd' : '#ff8aa4';
+    };
+    qtyEl.addEventListener('input', paint);
+    /* Max intelligent : plafonné par le restant de l'offre ET le solde. */
+    const maxQ = achat ? maxB : Math.min(maxB || Infinity, borbDispo);
+    if (maxQ > 0 && isFinite(maxQ)) {
+      const hint = document.createElement('button');
+      hint.className = 'wz-max'; hint.textContent = 'Max · ' + fmtN(maxQ);
+      hint.addEventListener('click', () => { qtyEl.value = String(maxQ); qtyEl.dispatchEvent(new Event('input')); });
+      qtyEl.parentElement.after(hint);
+    }
+    paint();
     m.card.querySelector('[data-go]').addEventListener('click', async () => {
-      const qty = Number(m.card.querySelector('#tqty').value);
-      const pin = m.card.querySelector('#tpin').value.trim();
+      const qty = Number(String(qtyEl.value).replace(',', '.')) || 0;
+      const pin = pinEl.value.trim();
       if (!(qty > 0)) { toast('Quantité invalide'); return; }
-      if (!pin) { toast('Code PIN requis'); return; }
+      if (minB > 0 && qty < minB - 1e-9) { toast('Minimum : ' + fmtN(minB) + ' BORB'); return; }
+      if (maxB > 0 && qty > maxB + 1e-9) { toast('Reste disponible : ' + fmtN(maxB) + ' BORB'); return; }
+      if (achat && qty * rate > fiatDispo + 1e-9) { toast('Solde ' + cur + ' insuffisant'); return; }
+      if (!achat && qty > borbDispo + 1e-9) { toast('Solde BORB insuffisant'); return; }
+      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); return; }
       const btn = m.card.querySelector('[data-go]');
       btn.disabled = true;
       try {
@@ -579,7 +638,7 @@ function mountBody(root, shop, tab) {
         if (r && r.status === 'success') {
           m.close();
           toast('Ordre créé · BORB en séquestre');
-          loadBook();
+          loadBook(); paintP2pOrders(); loadWallet(true).then(() => window.__uqRender?.());
         } else {
           btn.disabled = false;
           toast((r && r.message) || 'Ordre refusé');
