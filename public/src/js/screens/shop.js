@@ -183,6 +183,13 @@ function p2pBody() {
         '<span class="tiny" style="margin-left:auto">séquestre UQ · données réelles</span></div>' +
       '<div id="p2pbook"><div class="empty" style="padding:16px">Chargement du carnet…</div></div>' +
     '</div>' +
+    '<div class="card tight" style="margin-bottom:12px">' +
+      '<div style="padding:10px 14px 4px;display:flex;align-items:center;gap:8px">' +
+        '<b style="font-size:12px">Marché fiat — carnet d’ordres</b>' +
+        '<span class="tiny" style="margin-left:auto">exchange · réel</span></div>' +
+      '<div class="chips" id="fxpairs" style="padding:0 14px 8px"></div>' +
+      '<div id="fxbook"><div class="empty" style="padding:14px">Chargement du carnet…</div></div>' +
+    '</div>' +
     '<div class="card tight">' +
       '<div style="padding:12px 14px 6px"><b style="font-size:12.5px">Publier une offre de vente</b>' +
       '<span class="tiny" style="margin-left:auto">tes BORB sont gelés en séquestre</span></div>' +
@@ -290,6 +297,74 @@ function paintMarketBox(root) {
     box2.innerHTML = '<div class="empty" style="padding:14px">' + esc(msg) +
       '<br/><br/><button class="btn sm ghost" id="mretry">Réessayer</button></div>';
     qs('#mretry', root)?.addEventListener('click', () => paintMarketBox(root));
+  });
+}
+
+/* Carnet fiat style exchange (Binance) : asks en haut (rouge),
+ * spread + prix oracle au milieu, bids en bas (vert). Paires
+ * USD/{fiat} triées par activité, chips de sélection. */
+function paintFxBook(root) {
+  const box = qs('#fxbook', root), chips = qs('#fxpairs', root);
+  if (!box || !chips) return;
+  let pair = null;
+  const fmt = (n, d = 6) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: d });
+  const load = (p) => {
+    pair = p;
+    tradingOrderbook(p).then((book) => {
+      if (!qs('#fxbook', root)) return;
+      const b = book || {};
+      const quote = b.quote || String(p).split('/')[1] || '';
+      const row = (l, side) => {
+        const bg = side === 'ask' ? 'rgba(255,138,164,.10)' : 'rgba(159,232,189,.10)';
+        const col = side === 'ask' ? '#ff8aa4' : '#9fe8bd';
+        return '<div style="display:flex;padding:4px 14px;font-size:11px;background:' + bg + '">' +
+          '<span style="flex:1;color:' + col + '">' + fmt(l.price) + '</span>' +
+          '<span style="flex:1;color:var(--muted)">' + fmt(l.amount, 4) + '</span>' +
+          '<span style="flex:1;color:var(--muted);text-align:right">' + fmt(l.price * l.amount, 2) + '</span></div>';
+      };
+      /* asks : meilleur (plus bas) collé au spread → tri décroissant ;
+       * bids : meilleur (plus haut) en premier. */
+      const asks = (b.asks || []).slice().sort((x, y) => y.price - x.price).slice(0, 8);
+      const bids = (b.bids || []).slice().sort((x, y) => y.price - x.price).slice(0, 8);
+      const bestAsk = asks.length ? Math.min(...asks.map((l) => l.price)) : null;
+      const bestBid = bids.length ? Math.max(...bids.map((l) => l.price)) : null;
+      const mid = b.oracle_price || b.last_price;
+      const spread = bestAsk != null && bestBid != null ? bestAsk - bestBid : null;
+      box.innerHTML =
+        '<div style="display:flex;padding:4px 14px 2px;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">' +
+          '<span style="flex:1">Prix (' + esc(quote) + ')</span><span style="flex:1">Qté USD</span><span style="flex:1;text-align:right">Total</span></div>' +
+        asks.map((l) => row(l, 'ask')).join('') +
+        '<div style="display:flex;align-items:center;gap:8px;padding:8px 14px;background:rgba(255,255,255,.045);border-top:1px solid var(--line);border-bottom:1px solid var(--line)">' +
+          '<b style="flex:1;font-size:13px">' + fmt(mid != null ? mid : '—') + ' ' + esc(quote) + '</b>' +
+          '<span class="tiny">' + (spread != null ? 'spread ' + fmt(spread) : 'oracle') + '</span>' +
+          '<button class="btn sm ghost" data-fxtrade>Trader</button></div>' +
+        bids.map((l) => row(l, 'bid')).join('') +
+        (!(asks.length + bids.length) ? '<div class="empty" style="padding:10px">Carnet vide pour ' + esc(pair) + '.</div>' : '');
+      qs('[data-fxtrade]', box)?.addEventListener('click', () => openMarket(pair));
+    }).catch(() => {
+      if (!qs('#fxbook', root)) return;
+      box.innerHTML = '<div class="empty" style="padding:14px">Carnet indisponible — serveur injoignable.</div>';
+    });
+  };
+  tradingMarkets().then((d) => {
+    if (!qs('#fxpairs', root)) return;
+    const markets = ((d && d.markets) || [])
+      .slice().sort((a, b2) => (Number(b2.trades_24h) || 0) - (Number(a.trades_24h) || 0)).slice(0, 8);
+    if (!markets.length) {
+      chips.innerHTML = '';
+      box.innerHTML = '<div class="empty" style="padding:14px">Aucun marché fiat actif.</div>';
+      return;
+    }
+    chips.innerHTML = markets.map((m) =>
+      '<button class="chip' + (m.pair === pair ? ' on' : '') + '" data-fxpair="' + esc(m.pair) + '">USD/' + esc(m.quote) + '</button>').join('');
+    on(root, '[data-fxpair]', 'click', (el) => {
+      chips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.fxpair === el.dataset.fxpair));
+      load(el.dataset.fxpair);
+    });
+    load(markets[0].pair);
+  }).catch(() => {
+    if (!qs('#fxbook', root)) return;
+    box.innerHTML = '<div class="empty" style="padding:14px">Marché indisponible — serveur injoignable.</div>';
   });
 }
 
@@ -829,6 +904,7 @@ function mountBody(root, shop, tab) {
     } finally { btn.disabled = false; }
   });
 
+  paintFxBook(root);
   loadBook();
 }
 
