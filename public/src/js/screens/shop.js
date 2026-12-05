@@ -57,13 +57,14 @@ export function render(ctx) {
         return '<button class="seg ' + (tab === t ? 'on' : '') + '" data-tab="' + t + '">' +
           '<span class="seg-ic">' + icon(meta.ic) + '</span><span>' + meta.t + '</span></button>';
       }).join('') + '</div>' +
+      /* Trading : pas de bandeau hero vide — le menu colle au contenu. */
+      (trading ? '' :
       '<div class="shop-hero" style="--g1:' + shop.gradient[0] + ';--g2:' + shop.gradient[1] + '">' +
         '<div class="media"><span class="orb" style="--g1:' + shop.gradient[0] + '"></span>' +
           (shop.media === 'video' ? '<span class="sweep"></span>' : '') +
-          /* Trading : pas d'emoji en dur — le bandeau reste abstrait. */
-          (trading ? '' : '<span class="big" style="font-size:58px;opacity:.5;z-index:2">' + shop.emoji + '</span>') +
+          '<span class="big" style="font-size:58px;opacity:.5;z-index:2">' + shop.emoji + '</span>' +
         '</div>' +
-      '</div>' +
+      '</div>') +
       '<div class="shop-head">' +
         (trading ? '<div class="shop-slogan">' + esc(shop.slogan) + '</div>'
           : '<div class="shop-line">' +
