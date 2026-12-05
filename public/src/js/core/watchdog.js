@@ -7,7 +7,7 @@
  * utilisateur. L'état et la dernière vue en ligne sont persistés :
  * l'UI peut afficher « serveur de retour » / « hors-ligne depuis… ». */
 
-import { serverHealth } from './api.js?v=8';
+import { serverHealth } from './api.js?v=9';
 import { captureRates } from './rates.js?v=2';
 import { loadWallet } from '../screens/wallet.js?v=12';
 import { toast } from '../ui/kit.js';

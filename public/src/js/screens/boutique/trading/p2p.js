@@ -10,7 +10,7 @@ import { loadWallet, walletBalances, borbPriceUsd, fiatRate, CATALOG_FIAT } from
 import {
   p2pOffers, p2pOfferCreate, p2pOfferTake, p2pOfferCancel, p2pOrders,
   p2pOrderComplete, p2pOrderCancel, serverHealth
-} from '../../../core/api.js?v=8';
+} from '../../../core/api.js?v=9';
 import { lastSeenLabel } from '../../../core/watchdog.js?v=1';
 
 /* Dernier carnet capturé — sert le visuel quand le serveur dort. */

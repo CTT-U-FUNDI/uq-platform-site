@@ -1,12 +1,12 @@
 import { state, save, resetAll, setPin, fmtUsd, RATE } from '../core/store.js?v=2';
-import { cachedRate, ratesLiveCached, rateValue } from '../core/api.js?v=8';
-import { clearSession } from '../core/api.js?v=8';
+import { cachedRate, ratesLiveCached, rateValue } from '../core/api.js?v=9';
+import { clearSession } from '../core/api.js?v=9';
 import { meData, loadMe } from '../core/remote.js';
 import { icon, esc, on, qs } from '../core/dom.js?v=3';
 import { back } from '../core/router.js';
 import { toast, sheet, confirmDialog } from '../ui/kit.js';
 import { THEMES, setTheme } from '../core/theme.js';
-import { preferencesGet, preferencesSet, pinSet, chatV2Contacts } from '../core/api.js?v=8';
+import { preferencesGet, preferencesSet, pinSet, chatV2Contacts } from '../core/api.js?v=9';
 import { VISIBILITE, NIVEAUX } from './profileEdit.js';
 
 function accountLine() {

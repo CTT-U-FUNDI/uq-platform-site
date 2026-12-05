@@ -12,7 +12,7 @@ import {
   tradingOrderCreate, tradingOrderCancel, tradingPerformance,
   publicationsList, publicationCreate, publicationLike, publicationUnlike, publicationView,
   earnContext, earnRewards, earnSubscribe, earnWithdraw
-} from '../../../core/api.js?v=8';
+} from '../../../core/api.js?v=9';
 
 /* Cache des captures fiat : liste des marchés + carnet par paire —
  * le carnet reste affiché (daté) quand le serveur dort. */

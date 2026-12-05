@@ -11,7 +11,7 @@
  * - Le plugin Capacitor reprogramme tout au BOOT_COMPLETED → les
  *   notifications programmées survivent au redémarrage du téléphone. */
 
-import { notificationsList, hasSession } from './api.js?v=8';
+import { notificationsList, hasSession } from './api.js?v=9';
 
 const CACHE_KEY = 'uq_notif_cache_v1';
 const KEY_KEY = 'uq_notif_key_v1';

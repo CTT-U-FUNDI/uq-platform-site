@@ -3,7 +3,7 @@ import { icon, esc, on, qs, compact, usd } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
 import { remoteListings as remote, refresh, loadStats, statsData } from '../core/remote.js';
-import { playerStats } from '../core/api.js?v=8';
+import { playerStats } from '../core/api.js?v=9';
 
 /* « Mes contenus » — 100 % réel :
  *  - annonces du membre : items locaux (outbox) + items ZANDO distants

@@ -10,7 +10,7 @@
  * Les taux sont des données de marché publiques : pas besoin de JWT
  * pour les lire ou les conserver. */
 
-import { ratesLive, rateValue, borbNodeTaux, oracleFiat } from './api.js?v=8';
+import { ratesLive, rateValue, borbNodeTaux, oracleFiat } from './api.js?v=9';
 import { setRate } from './store.js?v=2';
 
 const KEY = 'uq_rates_snap';

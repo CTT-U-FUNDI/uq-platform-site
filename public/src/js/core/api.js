@@ -385,7 +385,9 @@ export const playerStats = () => get('/api/player/stats');
  * C'est LE solde officiel : le wallet en ligne et les ordres P2P vivent
  * ici. La plateforme (/api/borb/balance) lit une base SQLite séparée —
  * les deux ne sont PAS synchronisés. /solde et /taux/live sont publics. */
-const BORB_NODE = 'https://uq-borb-node.onrender.com';
+/* Nœud BORB redéployé via blueprint (srv-dca546uk1f9s738qc7lg) —
+ * uq-borb-node.onrender.com reste l'ancien service suspendu. */
+const BORB_NODE = 'https://uq-borb-node-r5q8.onrender.com';
 async function nodeGet(path) {
   const res = await fetch(BORB_NODE + path);
   const data = await res.json().catch(() => null);
