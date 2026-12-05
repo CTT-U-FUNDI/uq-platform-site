@@ -22,32 +22,35 @@ type AuthSession = {
 const unwrap = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data);
 
 /** Traduit les erreurs brutes (réseau, backend, axios) en messages simples. */
-const messageErreur = (e: any, fallback: string): string => {
+const messageErreur = (e: any, fallback: string, context: 'account' | 'password' | 'pin'): string => {
   const brut = String(e?.response?.data?.message || e?.message || '');
   const bas = brut.toLowerCase();
-  if (!e?.response || brut === 'Network Error') {
-    return 'Souci côté serveur — on l’améliore. Vérifie tes données mobiles ou le Wi-Fi, puis réessaie.';
-  }
   if (e?.code === 'ECONNABORTED' || bas.includes('timeout')) {
     return 'Serveur en amélioration — réessaie dans un instant.';
   }
-  if (bas.includes('introuvable') || bas.includes('inexistant') || bas.includes('not found') || bas.includes('no such')) {
+  if (!e?.response || brut === 'Network Error') {
+    return 'Souci côté serveur — on l’améliore. Vérifie tes données mobiles ou le Wi-Fi, puis réessaie.';
+  }
+  if (context === 'account' && (bas.includes('introuvable') || bas.includes('inexistant') || bas.includes('not found') || bas.includes('no such'))) {
     return 'Aucun compte trouvé avec ce numéro UQ. Vérifie les chiffres et réessaie.';
   }
-  if (bas.includes('invalide') || bas.includes('invalid') || bas.includes('malform')) {
+  if (context === 'account' && (bas.includes('invalide') || bas.includes('invalid') || bas.includes('malform'))) {
     return 'Numéro UQ invalide — il doit commencer par UQ- suivi de chiffres.';
   }
-  if (bas.includes('mauvaise') || bas.includes('incorrect') || bas.includes('wrong') || bas.includes('identifiant') || bas.includes('credential')) {
+  if (context === 'password' && (bas.includes('invalide') || bas.includes('invalid') || bas.includes('malform'))) {
     return 'Identifiants incorrects — vérifie et réessaie.';
-  }
-  if (bas.includes('pin')) {
-    return 'Code PIN incorrect — vérifie et réessaie.';
   }
   if (bas.includes('expir') || bas.includes('session')) {
     return 'Session expirée — recommence depuis le numéro UQ.';
   }
   if (bas.includes('bloqu') || bas.includes('lock') || bas.includes('tentative') || bas.includes('attempt')) {
     return 'Trop de tentatives — attends quelques minutes avant de réessayer.';
+  }
+  if (context === 'pin') {
+    return 'Code PIN incorrect — vérifie et réessaie.';
+  }
+  if (bas.includes('mauvaise') || bas.includes('incorrect') || bas.includes('wrong') || bas.includes('identifiant') || bas.includes('credential')) {
+    return 'Identifiants incorrects — vérifie et réessaie.';
   }
   return brut || fallback;
 };
@@ -78,7 +81,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
 
   const sendStep1 = async () => {
     const num = uq.trim().toUpperCase();
-    if (!/^UQ-\d{1,15}$/.test(num)) { setError('Numéro incomplet — il faut entre 8 et 15 chiffres après UQ-.'); return; }
+    if (!/^UQ-\d{8,15}$/.test(num)) { setError('Numéro incomplet — il faut entre 8 et 15 chiffres après UQ-.'); return; }
     setBusy(true); setError('');
     try {
       // Le serveur Render peut être en veille (cold start ~50 s) : une
@@ -102,7 +105,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       setUq(num);
       setStep('password');
     } catch (e: any) {
-      setError(messageErreur(e, 'Aucun compte trouvé avec ce numéro UQ. Vérifie les chiffres et réessaie.'));
+      setError(messageErreur(e, 'Aucun compte trouvé avec ce numéro UQ. Vérifie les chiffres et réessaie.', 'account'));
     } finally { setBusy(false); }
   };
 
@@ -169,7 +172,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       }
       await finalize(owner, current);
     } catch (e: any) {
-      setError(messageErreur(e, 'Connexion impossible pour le moment. Vérifie ta connexion et réessaie.'));
+      setError(messageErreur(e, 'Connexion impossible pour le moment. Vérifie ta connexion et réessaie.', 'password'));
     } finally { setBusy(false); }
   };
 
@@ -185,7 +188,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       if (data.status !== 'step_required' && data.status !== 'success') throw new Error(data.message || 'Code PIN incorrect — vérifie et réessaie.');
       await finalize(true, { ...session, tfaToken: data.tfa_token || session.tfaToken });
     } catch (e: any) {
-      setError(messageErreur(e, 'Code PIN incorrect — vérifie et réessaie.'));
+      setError(messageErreur(e, 'Code PIN incorrect — vérifie et réessaie.', 'pin'));
     } finally { setBusy(false); }
   };
 
@@ -232,7 +235,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       if (fin.account) localStorage.setItem('uq_account', JSON.stringify(fin.account));
       onLogin();
     } catch (e: any) {
-      setError(messageErreur(e, 'Mode démo indisponible pour le moment.'));
+      setError(messageErreur(e, 'Mode démo indisponible pour le moment.', 'password'));
     } finally { setBusy(false); }
   };
 
@@ -243,6 +246,8 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
     setSession(null);
     setStep(step === 'pin' ? 'password' : 'account');
   };
+
+  const hasPinStep = Boolean(session?.isOwner);
 
   return (
     <div className="zs-root uq-auth uq-auth-shell" style={{ paddingBottom: 'calc(clamp(20px,6vh,48px) + env(safe-area-inset-bottom, 0px))' }}>
@@ -256,10 +261,10 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
           </button>
           <div className="au-segs" aria-hidden="true">
             <span className={"au-seg " + (step === 'password' ? 'cur' : 'done')} />
-            <span className={"au-seg " + (step === 'pin' ? 'cur' : '')} />
-            <span className="au-seg" />
+            <span className={"au-seg " + (step === 'pin' ? 'done' : step === 'password' && !hasPinStep ? 'cur' : '')} />
+            {hasPinStep && <span className={"au-seg " + (step === 'pin' ? 'cur' : '')} />}
           </div>
-          <span className="au-count">{step === 'password' ? '2/3' : '3/3'}</span>
+          <span className="au-count">{step === 'password' ? (hasPinStep ? '2/3' : '2/2') : '3/3'}</span>
         </div>
       )}
       <div className="uq-auth-stage">
@@ -295,9 +300,13 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
               onChange={(e) => {
                 const digits = e.target.value.replace(/\D/g, '').slice(0, 15);
                 setUq(digits ? 'UQ-' + digits : '');
+                setError('');
               }}
               onKeyDown={(e) => e.key === 'Enter' && uq.replace(/^UQ-/i, '').length >= 8 && sendStep1()}
               placeholder="00000000"
+              aria-label="Numéro de compte UQ"
+              aria-invalid={Boolean(error && step === 'account')}
+              aria-describedby={error && step === 'account' ? 'auth-account-error' : undefined}
               inputMode="numeric"
               autoComplete="username"
               autoFocus
@@ -320,7 +329,13 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
             );
           })()}
           {error && step === 'account' && (
-            <p className="au-err" style={{ textAlign: 'center', marginTop: 12 }}>{error}</p>
+            <p id="auth-account-error" className="au-err" role="alert" style={{ textAlign: 'center', marginTop: 12 }}>{error}</p>
+          )}
+          {onCreate && (
+            <p className="au-sub" style={{ textAlign: 'center', marginTop: 14, fontSize: 13 }}>
+              Pas encore de compte ?{' '}
+              <button type="button" className="au-link" onClick={onCreate}>Créer un compte</button>
+            </p>
           )}
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: 18 }}>
             <button
@@ -350,11 +365,14 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         <div className="uq-auth-form">
           <input
             className="zs-field-box" type="password" autoComplete="current-password" placeholder="Mot de passe"
-            value={password} onChange={(e) => setPassword(e.target.value)}
+            aria-label="Mot de passe UQ"
+            aria-invalid={Boolean(error && step === 'password')}
+            aria-describedby={error && step === 'password' ? 'auth-password-error' : undefined}
+            value={password} onChange={(e) => { setPassword(e.target.value); setError(''); }}
             onKeyDown={(e) => e.key === 'Enter' && sendPassword()}
             autoFocus maxLength={128}
           />
-          {error && step === 'password' && <p className="au-err" style={{ textAlign: 'center', marginTop: 10 }}>{error}</p>}
+          {error && step === 'password' && <p id="auth-password-error" className="au-err" role="alert" style={{ textAlign: 'center', marginTop: 10 }}>{error}</p>}
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="zs-btn-secondary" style={{ flex: 1 }} onClick={goBack}>Retour</button>
             <button className="zs-btn-primary" style={{ flex: 2 }} disabled={busy} onClick={sendPassword}>{busy ? 'Vérification…' : 'Connexion'}</button>
@@ -366,11 +384,14 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         <div className="uq-auth-form">
           <input
             className="zs-field-box" type="password" inputMode="numeric" autoComplete="one-time-code" placeholder="Code PIN de connexion"
-            value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} autoFocus maxLength={6}
+            aria-label="Code PIN de connexion"
+            aria-invalid={Boolean(error && step === 'pin')}
+            aria-describedby={error && step === 'pin' ? 'auth-pin-error' : undefined}
+            value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }} autoFocus maxLength={6}
             onKeyDown={(e) => e.key === 'Enter' && sendPin()}
             style={{ textAlign: 'center', letterSpacing: 8, fontSize: 20 }}
           />
-          {error && step === 'pin' && <p className="au-err" style={{ textAlign: 'center', marginTop: 10 }}>{error}</p>}
+          {error && step === 'pin' && <p id="auth-pin-error" className="au-err" role="alert" style={{ textAlign: 'center', marginTop: 10 }}>{error}</p>}
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="zs-btn-secondary" style={{ flex: 1 }} onClick={goBack}>Retour</button>
             <button className="zs-btn-primary" style={{ flex: 2 }} disabled={busy} onClick={sendPin}>{busy ? 'Vérification…' : 'Finaliser'}</button>

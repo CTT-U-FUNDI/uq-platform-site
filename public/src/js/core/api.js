@@ -381,7 +381,7 @@ export const playerStart = (payload) => post('/api/player/start', payload);
 export const playerTick = () => post('/api/player/tick', {});
 export const playerStop = (contentUrl) => post('/api/player/stop', { content_url: contentUrl });
 export const playerStats = () => get('/api/player/stats');
-/* ---- Nœud BORB (ledger réel) — uq-borb-node.onrender.com ----
+/* ---- Nœud BORB (ledger réel) — uq-borb-node-r5q8.onrender.com ----
  * C'est LE solde officiel : le wallet en ligne et les ordres P2P vivent
  * ici. La plateforme (/api/borb/balance) lit une base SQLite séparée —
  * les deux ne sont PAS synchronisés. /solde et /taux/live sont publics. */

@@ -653,7 +653,7 @@ function loadQrLib() {
   if (window.qrcode) return Promise.resolve(true);
   if (!qrLibPromise) qrLibPromise = new Promise((res) => {
     const s = document.createElement('script');
-    s.src = 'https://uq-borb-node.onrender.com/vendor/qrcode.min.js';
+    s.src = 'https://uq-borb-node-r5q8.onrender.com/vendor/qrcode.min.js';
     s.onload = () => res(!!window.qrcode);
     s.onerror = () => res(false);
     document.head.appendChild(s);

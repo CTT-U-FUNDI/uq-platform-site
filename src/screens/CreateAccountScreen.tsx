@@ -1,7 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { apiFetch } from '../api/client';
-import { HumanScenePuzzle } from '../app/_hors_v3/components/HumanScenePuzzle';
-import { Sheet } from '../app/_hors_v3/components/Ui';
 import { ZandoMark } from '../app/_hors_v3/components/ZandoMark';
 import { Icon } from '../components/ui/Icon';
 import {
@@ -41,6 +39,11 @@ type Step =
 const WIZARD_ORDER: Step[] = [
   'welcome', 'prenom', 'naissance', 'contact',
   'localisation', 'profil', 'securite', 'final',
+];
+
+const PROGRESS_ORDER: Step[] = [
+  'prenom', 'naissance', 'contact', 'localisation',
+  'profil', 'securite', 'final',
 ];
 
 /** Pays ouverts a l'inscription — charges depuis /api/geo/countries (ISO3).
@@ -185,16 +188,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   const [telephoneE164, setTelephoneE164] = useState('');
   const [otpFirebase, setOtpFirebase] = useState(false);
 
-  // ===== Preuve humaine — exigee par /api/account/create (usage unique) =====
-  const [passHumain, setPassHumain] = useState('');
-  const [defiOuvert, setDefiOuvert] = useState(false);
-  const [defi, setDefi] = useState<{ jeton: string; objets: number[]; cibleIdx: number } | null>(null);
-  const [defiBusy, setDefiBusy] = useState(false);
-  const [defiErreur, setDefiErreur] = useState('');
-  const defiResolve = useRef<((pass: string) => void) | null>(null);
-
   // UI
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   // Erreurs inline par champ — affichees sous chaque input des que
   // l'utilisateur a touche le champ ou tente de continuer.
@@ -211,9 +205,11 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   const [showUQAI, setShowUQAI] = useState(false);
   const [uqaiTopic, setUqaiTopic] = useState<string | undefined>(undefined);
   const [showPassword, setShowPassword] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<any>(null);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState('');
+  const [geoError, setGeoError] = useState('');
+  const [geoRetry, setGeoRetry] = useState(0);
 
   useEffect(() => {
     setScreen('creation');
@@ -234,29 +230,85 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
 
   // Charge les provinces/villes quand on atteint une etape geo.
   useEffect(() => {
-    if (step === 'naissance' && naissGeoOk) {
-      geoRegions(paysNaissance).then(setNaissRegions).catch(() => setNaissRegions([]));
-    } else if (step === 'naissance') {
-      setNaissRegions([]);
-    }
-    if (step === 'localisation') {
-      geoRegions(pays).then(setAdrRegions).catch(() => setAdrRegions([]));
-      geoRegions(pays).then(setProvRegions).catch(() => setProvRegions([]));
-    }
-  }, [step, pays, paysNaissance, naissGeoOk]);
+    let cancelled = false;
+    const chargerRegions = async () => {
+      setGeoError('');
+      if (step === 'naissance') {
+        if (!naissGeoOk) {
+          setNaissRegions([]);
+          return;
+        }
+        try {
+          const regions = await geoRegions(paysNaissance);
+          if (!cancelled) setNaissRegions(regions);
+        } catch {
+          if (!cancelled) {
+            setNaissRegions([]);
+            setGeoError('Impossible de charger les provinces de naissance.');
+          }
+        }
+      } else if (step === 'localisation') {
+        try {
+          const regions = await geoRegions(pays);
+          if (!cancelled) {
+            setAdrRegions(regions);
+            setProvRegions(regions);
+          }
+        } catch {
+          if (!cancelled) {
+            setAdrRegions([]);
+            setProvRegions([]);
+            setGeoError('Impossible de charger les provinces. Vérifie ta connexion puis réessaie.');
+          }
+        }
+      }
+    };
+    void chargerRegions();
+    return () => { cancelled = true; };
+  }, [step, pays, paysNaissance, naissGeoOk, geoRetry]);
 
   useEffect(() => {
-    if (naissProvId > 0) geoVilles(naissProvId).then(setNaissVilles).catch(() => setNaissVilles([]));
-    else setNaissVilles([]);
-  }, [naissProvId]);
+    let cancelled = false;
+    if (naissProvId > 0) {
+      geoVilles(naissProvId)
+        .then((villes) => { if (!cancelled) setNaissVilles(villes); })
+        .catch(() => {
+          if (!cancelled) {
+            setNaissVilles([]);
+            setGeoError('Impossible de charger les villes de naissance.');
+          }
+        });
+    } else setNaissVilles([]);
+    return () => { cancelled = true; };
+  }, [naissProvId, geoRetry]);
   useEffect(() => {
-    if (adrProvId > 0) geoVilles(adrProvId).then(setAdrVilles).catch(() => setAdrVilles([]));
-    else setAdrVilles([]);
-  }, [adrProvId]);
+    let cancelled = false;
+    if (adrProvId > 0) {
+      geoVilles(adrProvId)
+        .then((villes) => { if (!cancelled) setAdrVilles(villes); })
+        .catch(() => {
+          if (!cancelled) {
+            setAdrVilles([]);
+            setGeoError('Impossible de charger les villes de résidence.');
+          }
+        });
+    } else setAdrVilles([]);
+    return () => { cancelled = true; };
+  }, [adrProvId, geoRetry]);
   useEffect(() => {
-    if (provProvId > 0) geoVilles(provProvId).then(setProvVilles).catch(() => setProvVilles([]));
-    else setProvVilles([]);
-  }, [provProvId]);
+    let cancelled = false;
+    if (provProvId > 0) {
+      geoVilles(provProvId)
+        .then((villes) => { if (!cancelled) setProvVilles(villes); })
+        .catch(() => {
+          if (!cancelled) {
+            setProvVilles([]);
+            setGeoError('Impossible de charger les villes de provenance.');
+          }
+        });
+    } else setProvVilles([]);
+    return () => { cancelled = true; };
+  }, [provProvId, geoRetry]);
   // Ville actuelle = adresse actuelle (pas de doublon) — provLib/adrLib suffisent.
 
   /** Libelle "Ville, Province" pour les champs texte legacy. */
@@ -355,6 +407,12 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
       setFieldError('telephone', 'Numéro trop long — 12 chiffres maximum.');
       return;
     }
+    if (!e164) {
+      setFieldError('telephone', pays === 'COD'
+        ? 'Numéro RDC invalide — saisis 9 chiffres, avec ou sans le 0 initial.'
+        : 'Numéro invalide — vérifie les chiffres et réessaie.');
+      return;
+    }
     setTelephoneE164(e164);
     next('localisation');
   };
@@ -387,6 +445,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   /** E.164 du numero saisi + indicatif du pays choisi. */
   const e164DuTelephone = (): string => {
     const chiffres = telephone.replace(/\D/g, '');
+    if (paysCourant?.code === 'COD') return rdcE164(chiffres);
     const prefixe = indicatifDe(paysCourant).replace(/\D/g, '');
     return '+' + (chiffres.startsWith(prefixe) && chiffres.length > prefixe.length + 3
       ? chiffres
@@ -489,81 +548,8 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     }
   };
 
-  // ====================
-  // PREUVE HUMAINE (scène) — exigée par /api/account/create
-  // ====================
-  const ouvrirDefi = async () => {
-    setDefiErreur('');
-    setDefiBusy(true);
-    try {
-      const resp = await apiFetch('/api/human/begin?type=scene', { method: 'POST' });
-      const debut = await resp.json().catch(() => ({} as any));
-      if (
-        !resp.ok || debut.status !== 'success' || !debut.jeton ||
-        !debut.objets || debut.objets.length < 3 || debut.cible_idx === undefined
-      ) {
-        setDefiErreur(debut.message || 'Défi indisponible — réessaie.');
-        return;
-      }
-      setDefi({ jeton: debut.jeton, objets: debut.objets, cibleIdx: debut.cible_idx });
-    } catch {
-      setDefiErreur('Connexion au serveur impossible.');
-    } finally {
-      setDefiBusy(false);
-    }
-  };
-
-  const reponseDefi = async (nombre: number) => {
-    if (!defi || defiBusy) return;
-    setDefiBusy(true);
-    setDefiErreur('');
-    try {
-      const { ok, data } = await postJson('/api/human/verify', {
-        jeton: defi.jeton,
-        choix: nombre,
-        interaction: {
-          input_type: 'touch',
-          pointer_samples: 1,
-          path_length: 0,
-          direction_changes: 0,
-          motion_samples: 0,
-          motion_variance: 0,
-        },
-      });
-      if (ok && data.status === 'success' && data.verification_reussie && data.pass) {
-        setPassHumain(data.pass);
-        setDefiOuvert(false);
-        setDefi(null);
-        defiResolve.current?.(data.pass);
-        defiResolve.current = null;
-        return;
-      }
-      setDefiErreur(data.message || 'Mauvais numéro — réessaie.');
-    } catch {
-      setDefiErreur('Connexion au serveur impossible.');
-    } finally {
-      setDefiBusy(false);
-    }
-  };
-
-  const fermerDefi = () => {
-    setDefiOuvert(false);
-    setDefi(null);
-    defiResolve.current?.('');
-    defiResolve.current = null;
-  };
-
-  /** Garantit un pass frais : le serveur l'exige à usage unique. */
-  const assurerPassHumain = async (): Promise<string> => {
-    if (passHumain) return passHumain;
-    return await new Promise<string>((resolve) => {
-      defiResolve.current = resolve;
-      setDefiOuvert(true);
-      void ouvrirDefi();
-    });
-  };
-
   const submitPromo = async () => {
+    setError('');
     if (!consentOk) { setError("Accepte les conditions pour créer ton compte."); return; }
     if (!paysNaissance) { setError('Choisis ton pays de naissance.'); return; }
     if (naissGeoOk && (!naissProvId || !naissVilleId)) { setError('Lieu de naissance incomplet.'); return; }
@@ -598,25 +584,6 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
     }
 
     setStep('creating');
-    setLoading(true);
-
-    // Preuve humaine : le serveur l'exige a usage unique sur cette route.
-    // On ouvre la scene AVANT l'appel pour ne pas gaspiller une tentative.
-    const pass = await assurerPassHumain();
-    if (!pass) {
-      setLoading(false);
-      setError('Vérification humaine requise pour créer le compte.');
-      setStep('final');
-      return;
-    }
-
-    // Animer la progress bar
-    let p = 0;
-    const interval = setInterval(() => {
-      p += 10;
-      setProgress(p);
-      if (p >= 100) clearInterval(interval);
-    }, 200);
 
     try {
       const resp = await apiFetch('/api/account/create', {
@@ -651,35 +618,33 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           ...(recoveryE164 ? { recovery_phone: recoveryE164 } : {}),
           // Preuve OTP : jeton à usage unique de /api/verify/confirm.
           ...(preuveTel ? { verification_telephone: preuveTel } : {}),
-          preuve_humaine: pass,
         }),
       });
 
-      const data = await resp.json();
-
-      setTimeout(() => {
-        setLoading(false);
-        if (data.status === 'success') {
-          setResult({ ...data });  // code_promo vient du backend
-          setStep('recap');
-        } else {
-          setError(data.message || 'Erreur lors de la creation');
-          setStep('final');
-        }
-      }, 2500);
+      const data = await resp.json().catch(() => ({} as any));
+      if (!resp.ok || data.status !== 'success') {
+        throw new Error(data.message || 'Erreur lors de la création du compte.');
+      }
+      setResult({ ...data });  // code_promo vient du backend
+      setStep('recap');
     } catch (err: any) {
-      setLoading(false);
-      setError(err.message || 'Erreur reseau');
+      setError(err.message || 'Erreur réseau');
       setStep('final');
     }
   };
 
-  const copyAll = () => {
+  const copyAll = async () => {
     if (!result) return;
     const text = `Numero UQ : ${result.uq_number}\nEmail UQ : ${result.email}\nPseudo : ${result.pseudo}\nMot de passe : ${password}`;
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setCopyError('');
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+      setCopyError('Impossible de copier les informations sur cet appareil.');
+    }
   };
 
   const goToLogin = () => {
@@ -697,7 +662,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
   // ====================
 
   const stepNumber = (() => {
-    const idx = WIZARD_ORDER.indexOf(step);
+    const idx = PROGRESS_ORDER.indexOf(step);
     return idx >= 0 ? idx + 1 : 0;
   })();
 
@@ -710,7 +675,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
       <style>{`
         .ca-wizard .zs-btn-primary,.ca-wizard .zs-btn-secondary{width:100%}
         .ca-wizard .zs-title-xl{font-size:21px;font-weight:700;letter-spacing:-.3px}
-        .ca-wizard input.zs-field-box,.ca-wizard select.zs-field-box{min-height:52px;text-align:center}
+        .ca-wizard input.zs-field-box,.ca-wizard select.zs-field-box{min-height:52px;text-align:left}
       `}</style>
 
       {/* ═══════════════════════════════════════════════════════════ */}
@@ -724,7 +689,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
             <span className="au-eyebrow">Créer un compte</span>
             {stepNumber > 0 && (
-              <span className="au-count">Étape {stepNumber}/{WIZARD_ORDER.length}</span>
+              <span className="au-count">Étape {stepNumber}/{PROGRESS_ORDER.length}</span>
             )}
           </div>
           <button type="button" onClick={() => setMenuOpen(!menuOpen)} className="au-iconbtn" aria-label="Options">
@@ -739,7 +704,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           <div className="w-full h-1 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,.14)' }}>
             <div
               className="h-full rounded-full"
-              style={{ width: `${(stepNumber / WIZARD_ORDER.length) * 100}%`, background: 'linear-gradient(90deg,#7c3aed,#db2777)', transition: 'width .4s' }}
+              style={{ width: `${(stepNumber / PROGRESS_ORDER.length) * 100}%`, background: 'linear-gradient(90deg,#7c3aed,#db2777)', transition: 'width .4s' }}
             />
           </div>
         </div>
@@ -792,8 +757,9 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Comment doit-on t'appeler ?</h1>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
-                <label className="au-eyebrow" style={{display:'block',marginBottom:6}}>Prénom</label>
+                <label htmlFor="create-first-name" className="au-eyebrow" style={{display:'block',marginBottom:6}}>Prénom</label>
                 <input
+                  id="create-first-name"
                   type="text"
                   value={prenom}
                   onChange={(e) => { setPrenom(cleanNomInput(e.target.value).slice(0, 50)); clearFieldError('prenom'); }}
@@ -808,8 +774,9 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 {fieldErr.prenom && <p className="au-err" style={{marginTop:5}}>{fieldErr.prenom}</p>}
               </div>
               <div>
-                <label className="au-eyebrow" style={{display:'block',marginBottom:6}}>Nom de famille</label>
+                <label htmlFor="create-last-name" className="au-eyebrow" style={{display:'block',marginBottom:6}}>Nom de famille</label>
                 <input
+                  id="create-last-name"
                   type="text"
                   value={nom}
                   onChange={(e) => { setNom(cleanNomInput(e.target.value).slice(0, 50)); clearFieldError('nom'); }}
@@ -824,10 +791,11 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               </div>
             </div>
             <p className="au-eyebrow" style={{margin:'16px 0 8px'}}>Sexe</p>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-3 gap-3" role="group" aria-label="Sexe">
               {[{v:'M',l:'♂️ Homme'},{v:'F',l:'♀️ Femme'},{v:'A',l:'⚧ Autre'}].map(({v,l}) => (
                 <button key={v} type="button"
                   onClick={() => { setSexe(v); clearFieldError('sexe'); }}
+                  aria-pressed={sexe === v}
                   className={`zs-cat-tile ${sexe === v ? 'zs-selected' : ''}`}
                 >{l}</button>
               ))}
@@ -847,17 +815,21 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
         {step === 'naissance' && (
           <div className="w-full max-w-sm">
             <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Ton jour de fête et ton lieu de naissance ?</h1>
+            <label htmlFor="create-birth-date" className="au-eyebrow" style={{display:'block',marginBottom:6}}>Date de naissance</label>
             <input
+              id="create-birth-date"
               type="date"
               value={dateNaissance}
               onChange={(e) => setDateNaissance(e.target.value)}
+              aria-describedby="birth-date-hint"
               className="zs-field-box"
               autoFocus
             />
-            <p className="text-[#8E8E9A] text-xs mt-2 text-center">Tu dois avoir au moins 13 ans.</p>
+            <p id="birth-date-hint" className="text-[#8E8E9A] text-xs mt-2 text-center">Tu dois avoir au moins 13 ans.</p>
             <div className="mt-3">
               <select
                 value={paysNaissance}
+                aria-label="Pays de naissance"
                 onChange={(e) => {
                   const v = e.target.value;
                   setPaysNaissance(v);
@@ -879,11 +851,18 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                   </>
                 )}
               </select>
+              {geoError && (
+                <p className="au-err" role="alert">
+                  {geoError}{' '}
+                  <button type="button" className="au-link" onClick={() => setGeoRetry((n) => n + 1)}>Réessayer</button>
+                </p>
+              )}
               {naissGeoOk && (
                 <>
                   <select
                     value={naissProvId || ''}
-                    onChange={(e) => { setNaissProvId(Number(e.target.value)); setNaissVilleId(0); }}
+                    aria-label={`${paysNaissCourant?.region_label_fr || 'Province'} de naissance`}
+                    onChange={(e) => { setGeoError(''); setNaissProvId(Number(e.target.value)); setNaissVilleId(0); }}
                     className="zs-field-box mb-2"
                   >
                     <option value="">{paysNaissCourant?.region_label_fr || 'Province'}…</option>
@@ -893,6 +872,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                   </select>
                   <select
                     value={naissVilleId || ''}
+                    aria-label="Ville de naissance"
                     onChange={(e) => setNaissVilleId(Number(e.target.value))}
                     className="zs-field-box"
                     disabled={!naissProvId}
@@ -937,6 +917,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Où résides-tu, et sur quel numéro ?</h1>
             <select
               value={pays}
+              aria-label="Pays de résidence"
               onChange={(e) => {
                 setPays(e.target.value);
                 // Reset TOUTES les selections geo : province/ville d'adresse
@@ -960,6 +941,8 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 onChange={(e) => { setTelephone(e.target.value.replace(/\D/g,'').slice(0,12)); clearFieldError('telephone'); }}
                 onKeyDown={(e) => e.key === 'Enter' && submitContact()}
                 placeholder="810 000 000"
+                aria-label="Numéro de téléphone"
+                aria-invalid={Boolean(fieldErr.telephone)}
                 className="zs-field-box flex-1"
                 inputMode="tel"
                 autoComplete="tel-national"
@@ -978,11 +961,18 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
         {step === 'localisation' && (
           <div className="w-full max-w-sm">
             <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:14}}>Où habites-tu, et d'où viens-tu ?</h1>
+            {geoError && (
+              <p className="au-err mb-3" role="alert">
+                {geoError}{' '}
+                <button type="button" className="au-link" onClick={() => setGeoRetry((n) => n + 1)}>Réessayer</button>
+              </p>
+            )}
 
             <p className="au-eyebrow" style={{marginBottom:6}}>Adresse actuelle</p>
             <select
               value={adrProvId || ''}
-              onChange={(e) => { setAdrProvId(Number(e.target.value)); setAdrVilleId(0); }}
+              aria-label={`${paysCourant?.region_label_fr || 'Province'} de résidence`}
+              onChange={(e) => { setGeoError(''); setAdrProvId(Number(e.target.value)); setAdrVilleId(0); }}
               className="zs-field-box mb-2"
             >
               <option value="">{paysCourant?.region_label_fr || 'Province'}…</option>
@@ -992,6 +982,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             </select>
             <select
               value={adrVilleId || ''}
+              aria-label="Ville de résidence"
               onChange={(e) => setAdrVilleId(Number(e.target.value))}
               className="zs-field-box mb-2"
               disabled={!adrProvId}
@@ -1004,6 +995,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <input
               type="text"
               value={adresseDetail}
+              aria-label="Adresse détaillée (optionnel)"
               onChange={(e) => setAdresseDetail(e.target.value)}
               placeholder="Avenue, quartier, repere (optionnel)"
               className="zs-field-box mb-4"
@@ -1012,7 +1004,8 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <p className="au-eyebrow" style={{marginBottom:6}}>Ville de provenance</p>
             <select
               value={provProvId || ''}
-              onChange={(e) => { setProvProvId(Number(e.target.value)); setProvVilleId(0); }}
+              aria-label={`${paysCourant?.region_label_fr || 'Province'} de provenance`}
+              onChange={(e) => { setGeoError(''); setProvProvId(Number(e.target.value)); setProvVilleId(0); }}
               className="zs-field-box mb-2"
             >
               <option value="">{paysCourant?.region_label_fr || 'Province'}…</option>
@@ -1022,6 +1015,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             </select>
             <select
               value={provVilleId || ''}
+              aria-label="Ville de provenance"
               onChange={(e) => setProvVilleId(Number(e.target.value))}
               className="zs-field-box mb-4"
               disabled={!provProvId}
@@ -1043,10 +1037,11 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
         {step === 'profil' && (
           <div className="w-full max-w-sm">
             <h1 className="zs-title-xl" style={{textAlign:"center",marginBottom:18}}>Ta situation familiale ?</h1>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3" role="group" aria-label="Situation familiale">
               {[{v:'celibataire',l:'💍 Célibataire'},{v:'marie',l:'💒 Marié(e)'},{v:'divorce',l:'💔 Divorcé(e)'},{v:'veuf',l:'🕊️ Veuf(ve)'}].map(({v,l}) => (
                 <button key={v} type="button"
                   onClick={() => setStatutMarital(v)}
+                  aria-pressed={statutMarital === v}
                   className={`zs-cat-tile ${statutMarital === v ? 'zs-selected' : ''}`}
                 >{l}</button>
               ))}
@@ -1065,6 +1060,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <div className="relative mb-1">
               <input
                 type={showPassword ? 'text' : 'password'}
+                aria-label="Mot de passe"
                 value={password}
                 onChange={(e) => { setPassword(e.target.value.slice(0,64)); clearFieldError('password'); }}
                 placeholder="Mot de passe"
@@ -1081,6 +1077,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <div className="relative mb-1">
               <input
                 type={showPassword ? 'text' : 'password'}
+                aria-label="Confirmer le mot de passe"
                 value={confirmPassword}
                 onChange={(e) => { setConfirmPassword(e.target.value.slice(0,64)); clearFieldError('confirm'); }}
                 onKeyDown={(e) => e.key === 'Enter' && submitSecurite()}
@@ -1125,6 +1122,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
                 value={recoveryPhone}
                 onChange={(e) => setRecoveryPhone(e.target.value.replace(/\D/g,'').slice(0,10))}
                 placeholder="810 000 000"
+                aria-label="Numéro de récupération (optionnel)"
                 className="zs-field-box flex-1"
                 inputMode="tel"
               />
@@ -1139,6 +1137,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <input
               type="text"
               value={aidantUq}
+              aria-label="Numéro UQ de la personne qui t'a aidé (optionnel)"
               onChange={(e) => setAidantUq(
                 'UQ-' + e.target.value.replace(/^UQ-/i, '').toUpperCase().replace(/[^A-Z0-9-]/g, '')
               )}
@@ -1170,6 +1169,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
             <input
               type="text"
               value={promoCode}
+              aria-label="Code promo d'un ami (optionnel)"
               onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
               placeholder="Code d'un ami (optionnel)"
               className="zs-field-box mt-2"
@@ -1201,34 +1201,15 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
 
         {/* ECRAN 11 : CREATION EN COURS */}
         {step === 'creating' && (
-          <div className="w-full max-w-sm text-center">
+          <div className="w-full max-w-sm text-center" role="status" aria-live="polite" aria-busy="true">
             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
               <ZandoMark size={56} zoom={1.1} />
             </div>
-            <p className="text-[#ffffff] text-base font-semibold mt-4 mb-6">On prepare ta place au chaud...</p>
-            <div className="space-y-3 text-left mb-6">
-              {[
-                'Prenom et nom enregistres',
-                'Date de naissance verifiee',
-                'Pays et adresse enregistres',
-                'Telephone verifie',
-                'Generation de ton UqBlackKey...',
-                'Attribution de ton numero UQ...',
-                'Creation de ton email UQ...',
-              ].map((txt, i) => (
-                <div key={i} className="flex items-center gap-3 text-sm">
-                  <span className={progress > (i * 14) ? 'text-[#0ECB81]' : 'text-[#5A5A6A]'}>
-                    {progress > (i * 14) ? <Icon name="checkCircle" size={16} tone="success" /> : <Icon name="hourglass" size={16} tone="muted" />}
-                  </span>
-                  <span className={progress > (i * 14) ? 'text-[#EAECEF]' : 'text-[#5A5A6A]'}>{txt}</span>
-                </div>
-              ))}
+            <div className="flex justify-center mb-4">
+              <span className="inline-block w-8 h-8 rounded-full border-2 border-white/25 border-t-white animate-spin motion-reduce:animate-none" aria-hidden="true" />
             </div>
-            <div className="w-full h-2 bg-[#1A1A24] rounded-full overflow-hidden">
-              <div className="h-full rounded-full"
-                style={{ width: `${progress}%`, background: 'linear-gradient(90deg,#e63946,#8a2be2)' }} />
-            </div>
-            <p className="text-[#8E8E9A] text-sm mt-3">{progress}%</p>
+            <p className="text-[#ffffff] text-base font-semibold">Création du compte en cours…</p>
+            <p className="text-[#8E8E9A] text-sm mt-2">Cela peut prendre quelques secondes.</p>
           </div>
         )}
 
@@ -1276,6 +1257,7 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
               <IconCopy size={16} />
               {copied ? 'COPIE !' : 'COPIER TOUT'}
             </button>
+            {copyError && <p className="au-err" role="alert" style={{textAlign:'center'}}>{copyError}</p>}
 
             <button onClick={goToLogin} className="zs-btn-primary">
               ALLER A LA CONNEXION
@@ -1305,29 +1287,6 @@ export function CreateAccountScreen({ onBack, onSuccess }: CreateAccountScreenPr
           </div>
         </div>
       )}
-
-      {/* PREUVE HUMAINE — scène exigée par /api/account/create */}
-      <Sheet
-        open={defiOuvert}
-        onClose={fermerDefi}
-        title="Vérification humaine"
-        subtitle="Les objets se mélangent : lis le numéro de l'objet cerclé et choisis-le."
-      >
-        {defiBusy && !defi && (
-          <p className="text-[#8E8E9A] text-sm text-center py-8">Préparation du défi…</p>
-        )}
-        {defi && (
-          <HumanScenePuzzle
-            objets={defi.objets}
-            cibleIdx={defi.cibleIdx}
-            desactive={defiBusy}
-            onReponse={(nombre) => void reponseDefi(nombre)}
-          />
-        )}
-        {defiErreur && (
-          <p className="text-[#F6465D] text-sm text-center mt-3">{defiErreur}</p>
-        )}
-      </Sheet>
 
     </div>
   );
