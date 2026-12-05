@@ -11,6 +11,17 @@ import {
   p2pOffers, p2pOfferCreate, p2pOfferTake, p2pOfferCancel, p2pOrders,
   p2pOrderComplete, p2pOrderCancel, serverHealth
 } from '../../../core/api.js?v=7';
+import { lastSeenLabel } from '../../../core/watchdog.js?v=1';
+
+/* Dernier carnet capturé — sert le visuel quand le serveur dort. */
+const BOOK_KEY = 'uq_p2p_book';
+function bookRead() {
+  try { const c = JSON.parse(localStorage.getItem(BOOK_KEY) || 'null');
+    return c ? { offers: c.offers || [], ts: c.ts } : null; } catch { return null; }
+}
+function bookWrite(offers) {
+  try { localStorage.setItem(BOOK_KEY, JSON.stringify({ ts: Math.floor(Date.now() / 1000), offers })); } catch {}
+}
 
 export function mountP2pTab(root) {
   /* ---- Soldes réels : même source que le coffre (loadWallet → W) ----
@@ -207,15 +218,32 @@ export function mountP2pTab(root) {
     p2pOffers({}).then((d) => {
       if (!qs('#p2pbook', root)) return;
       bookOffers = (d && d.offers) || [];
+      bookWrite(bookOffers);
       paintP2pCur();
       paintBook();
       paintMyOffers();
       paintMktHead();
       paintP2pTrade();
     }).catch(async () => {
-      const box2 = qs('#p2pbook', root);
+      /* Serveur mort : on ressert le DERNIER carnet capturé s'il
+       * existe — le visuel reste utile, daté honnêtement. */
+      const c = bookRead();
       paintP2pTrade(); // avant la sonde : le panneau ne reste pas sur « Chargement… »
+      const box2 = qs('#p2pbook', root);
       if (!box2) return;
+      if (c && c.offers.length) {
+        bookOffers = c.offers;
+        paintP2pCur();
+        paintBook();
+        paintMktHead();
+        const a = Math.max(0, Math.floor(Date.now() / 1000 - (c.ts || 0)));
+        const age = a < 60 ? 'à l’instant' : a < 3600 ? 'il y a ' + Math.floor(a / 60) + ' min'
+          : a < 86400 ? 'il y a ' + Math.floor(a / 3600) + ' h' : 'il y a ' + Math.floor(a / 86400) + ' j';
+        box2.insertAdjacentHTML('afterbegin',
+          '<div class="tiny" style="padding:8px 14px 0">Carnet en cache — capturé ' + age +
+          (lastSeenLabel() ? ' · serveur ' + lastSeenLabel() : '') + '.</div>');
+        return;
+      }
       /* Sonde : distingue « serveur coupé » d'un carnet vide. */
       let msg = 'Carnet indisponible — réessaie plus tard.';
       try { await serverHealth(); } catch { msg = 'Serveur injoignable — vérifie ta connexion.'; }

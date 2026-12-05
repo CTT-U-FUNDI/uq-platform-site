@@ -11,8 +11,8 @@ import { paintFxBook, paintMarketTab, paintCoursFiat, paintPublications,
   paintEarn, paintPerf, paintGuideStats } from './market.js?v=1';
 import { paintCryptoBox } from './crypto.js?v=1';
 import { paintConversionTab } from './conversion.js?v=1';
-import { paintTradingTab } from './portefeuille.js?v=1';
-import { mountP2pTab } from './p2p.js?v=1';
+import { paintTradingTab } from './portefeuille.js?v=2';
+import { mountP2pTab } from './p2p.js?v=2';
 import { startFlow } from '../flows.js?v=1';
 import { mountChrome } from '../chrome.js?v=1';
 

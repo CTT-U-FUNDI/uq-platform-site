@@ -24,6 +24,7 @@ import { hasSession, clearSession } from './core/api.js?v=7';
 import { secureNatif } from './core/native.js';
 import { startOutboxWorker } from './core/remote.js';
 import { startRateEngine } from './core/rates.js?v=2';
+import { startServerWatch } from './core/watchdog.js?v=1';
 import { startNotifLoop } from './core/notif.js';
 
 const TABS = [
@@ -181,6 +182,7 @@ function boot() {
   startOutboxWorker();
   startNotifLoop();
   startRateEngine(); /* capture les taux en continu → snapshot offline */
+  startServerWatch(); /* veille serveur : détecte le retour → refresh + re-render */
   start();
 }
 

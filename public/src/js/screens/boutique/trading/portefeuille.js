@@ -7,6 +7,17 @@
 import { esc, qs } from '../../../core/dom.js?v=3';
 import { tradingOverview } from '../../../core/api.js?v=7';
 import { loadWallet, walletBalances, borbPriceUsd, fiatRate } from '../../wallet.js?v=12';
+import { lastSeenLabel } from '../../../core/watchdog.js?v=1';
+
+/* Dernière capture overview persistée — sert le visuel quand le
+ * serveur dort (données datées, jamais inventées). */
+const OV_KEY = (uq) => 'uq_trading_overview_' + (uq || '');
+function cacheRead(uq) {
+  try { return JSON.parse(localStorage.getItem(OV_KEY(uq)) || 'null'); } catch { return null; }
+}
+function cacheWrite(uq, d) {
+  try { localStorage.setItem(OV_KEY(uq), JSON.stringify({ ts: Math.floor(Date.now() / 1000), d })); } catch {}
+}
 
 export function paintTradingTab(root) {
   const box = qs('#tradingbox', root);
@@ -27,7 +38,13 @@ export function paintTradingTab(root) {
     (b ? '<span>' + esc(b) + '</span>' : '') + '</span>' +
     (c ? '<span class="val">' + esc(c) + '</span>' : '') + '</div>';
 
-  Promise.all([tradingOverview(uq).catch(() => null), loadWallet().catch(() => null)]).then(([d]) => {
+  Promise.all([
+    tradingOverview(uq)
+      .then((d) => { if (d && !d.status) { cacheWrite(uq, d); return { d }; } return { d: null }; })
+      .catch(() => { const c = cacheRead(uq); return c ? { d: c.d, cachedAt: c.ts } : { d: null }; }),
+    loadWallet().catch(() => null)
+  ]).then(([ov]) => {
+    const d = ov.d, cachedAt = ov.cachedAt;
     if (!qs('#tradingbox', root)) return;
     const pf = (d && d.portfolio) || {}, ord = (d && d.orders) || {},
       tr = (d && d.trades) || {}, p2p = (d && d.p2p) || {}, mkt = (d && d.markets) || {};
@@ -76,8 +93,14 @@ export function paintTradingTab(root) {
       (borbVal != null ? Math.max(0, bal.borb - borbFrozen) * borbUsd : 0);
 
     box.innerHTML =
-      (d ? '' : '<div class="empty" style="padding:10px 14px;margin:0 14px 8px">' +
-        'Vue d’ensemble indisponible — soldes locaux affichés.</div>') +
+      (cachedAt ? '<div class="empty" style="padding:10px 14px;margin:0 14px 8px">' +
+        'Données en cache — capturées ' +
+        (() => { const a = Math.max(0, Math.floor(Date.now() / 1000 - cachedAt));
+          return a < 60 ? 'à l’instant' : a < 3600 ? 'il y a ' + Math.floor(a / 60) + ' min'
+            : a < 86400 ? 'il y a ' + Math.floor(a / 3600) + ' h' : 'il y a ' + Math.floor(a / 86400) + ' j'; })() +
+        (lastSeenLabel() ? ' · serveur ' + lastSeenLabel() : '') + '.</div>'
+        : (!d ? '<div class="empty" style="padding:10px 14px;margin:0 14px 8px">' +
+        'Vue d’ensemble indisponible — soldes locaux affichés.</div>' : '')) +
       /* Hero portefeuille — façon page Wallet de Binance. */
       '<div style="padding:6px 14px 10px;text-align:center">' +
         '<div class="tiny" style="text-transform:uppercase;letter-spacing:.08em">Total estimé</div>' +
