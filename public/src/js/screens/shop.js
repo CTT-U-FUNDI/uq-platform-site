@@ -38,7 +38,7 @@ const GROUPS = {
       { id: 'carnets', ic: 'file', t: 'Carnets' },
       { id: 'publications', ic: 'bell', t: 'Publications' },
       { id: 'earn', ic: 'gift', t: 'Earn' },
-      { id: 'perf', ic: 'trendup', t: 'Perf.' }
+      { id: 'perf', ic: 'trendup', t: 'Performance' }
     ]
   }
 };

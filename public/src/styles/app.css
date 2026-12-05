@@ -979,5 +979,5 @@ html.still *{animation:none!important;transition:none!important}
 .mi-ico{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;
   background:rgba(168,85,247,.13);color:#d9bcff}
 .mi-ico svg{width:15px;height:15px}
-.mi-txt{font-size:8.5px;font-weight:600;line-height:1.1;max-width:56px;
+.mi-txt{font-size:9.5px;font-weight:600;line-height:1.1;max-width:56px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
