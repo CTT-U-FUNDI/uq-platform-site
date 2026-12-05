@@ -53,10 +53,18 @@ export function render(ctx) {
         '<button class="tbtn" data-share-shop aria-label="Partager">' + icon('share') + '</button>' +
         '<button class="tbtn" data-follow-shop2 aria-label="Suivre">' + icon(following ? 'check' : 'plus') + '</button>' +
       '</div>' +
+      /* Onglets principaux en haut + rail de sous-menus — la navigation
+       * complète est visible dès l'ouverture, sur les 3 écrans. */
+      '<div class="segs">' + tabs.map((t) =>
+        '<button class="seg ' + (tab === t ? 'on' : '') + '" data-tab="' + t + '">' +
+        (t === 'boutique' ? 'Boutique' : t === 'guide' ? 'Guide' : 'P2P') + '</button>').join('') + '</div>' +
+      (trading ? shopMenuHTML() : '') +
       '<div class="shop-hero" style="--g1:' + shop.gradient[0] + ';--g2:' + shop.gradient[1] + '">' +
         '<div class="media"><span class="orb" style="--g1:' + shop.gradient[0] + '"></span>' +
           (shop.media === 'video' ? '<span class="sweep"></span>' : '') +
-          '<span class="big" style="font-size:58px;opacity:.5;z-index:2">' + shop.emoji + '</span></div>' +
+          /* Trading : pas d'emoji en dur — le bandeau reste abstrait. */
+          (trading ? '' : '<span class="big" style="font-size:58px;opacity:.5;z-index:2">' + shop.emoji + '</span>') +
+        '</div>' +
       '</div>' +
       '<div class="shop-head">' +
         (trading ? '<div class="shop-slogan">' + esc(shop.slogan) + '</div>'
@@ -72,12 +80,6 @@ export function render(ctx) {
             '<div class="bullet"><span class="be">' + b.e + '</span><span class="bt">' + b.t + '</span></div>').join('') +
           '</div>') +
       '</div>' +
-      '<div class="segs">' + tabs.map((t) =>
-        '<button class="seg ' + (tab === t ? 'on' : '') + '" data-tab="' + t + '">' +
-        (t === 'boutique' ? 'Boutique' : t === 'guide' ? 'Guide' : 'P2P') + '</button>').join('') + '</div>' +
-      /* Rail d'icônes — dans la zone des onglets, visible sur les 3
-       * écrans (boutique, p2p, guide), style app exchange. */
-      (trading ? shopMenuHTML() : '') +
       '<div id="shopbody">' + bodyFor(shop, tab) + '</div>' +
     '</div>'
   );
