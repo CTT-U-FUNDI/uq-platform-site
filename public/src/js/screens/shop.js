@@ -228,6 +228,13 @@ function p2pBody() {
       '<button class="chip" data-pcur="CDF">CDF</button></div>' +
     /* Soldes compacts — mêmes données que le coffre, pas de carte. */
     '<div class="conv-bal" id="p2pbal" style="padding:0 14px 10px"></div>' +
+    /* Panneau Trader EN PREMIER (style Binance) : ACHETER/VENDRE au
+     * meilleur prix du carnet — market order sur la meilleure offre. */
+    '<div class="card tight" style="margin:0 14px 12px">' +
+      '<div class="exch-sec-t"><b style="font-size:12px">Trader — prix marché</b>' +
+      '<span class="tiny">meilleure offre · escrow</span></div>' +
+      '<div id="p2ptradebox"><div class="empty" style="padding:12px 14px">Chargement…</div></div>' +
+    '</div>' +
     /* Grille exchange : carnet BORB à gauche, ordres/offres à droite.
      * Sur mobile (<820px) tout s'empile. */
     '<div class="exch-grid">' +
@@ -239,13 +246,6 @@ function p2pBody() {
         '<div id="p2pbook"><div class="empty" style="padding:14px">Chargement du carnet…</div></div>' +
       '</div>' +
       '<div>' +
-        /* Panneau Trader style Binance : ACHETER/VENDRE au meilleur
-         * prix du carnet (market) — prend la meilleure offre dispo. */
-        '<div class="card tight" style="margin-bottom:12px">' +
-          '<div class="exch-sec-t"><b style="font-size:12px">Trader — prix marché</b>' +
-          '<span class="tiny">meilleure offre · escrow</span></div>' +
-          '<div id="p2ptradebox"><div class="empty" style="padding:12px 14px">Chargement…</div></div>' +
-        '</div>' +
         '<div class="card tight" style="margin-bottom:12px">' +
           '<div class="exch-sec-t"><b style="font-size:12px">Mes ordres</b>' +
           '<span class="tiny">escrow UQ · réel</span></div>' +
