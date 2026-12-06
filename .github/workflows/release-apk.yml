@@ -49,6 +49,28 @@ jobs:
           npm run build
           npx cap sync android
 
+      - name: Décoder la configuration Firebase
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          from pathlib import Path
+
+          config_path = Path("android/app/google-services.json")
+          wrapper = json.loads(config_path.read_text(encoding="utf-8"))
+          payload = base64.b64decode(wrapper["configFileContents"], validate=True)
+          config = json.loads(payload)
+          if "project_info" not in config:
+              raise SystemExit("Decoded Firebase config is missing project_info")
+          packages = {
+              client["client_info"]["android_client_info"]["package_name"]
+              for client in config.get("client", [])
+          }
+          if "com.uq.platform" not in packages:
+              raise SystemExit("Firebase config does not match com.uq.platform")
+          config_path.write_bytes(payload)
+          PY
+
       - name: Build APK release signée
         working-directory: android
         # build.gradle lit ~/UQZ-signing/ par défaut — HOME du runner
