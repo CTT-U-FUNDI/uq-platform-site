@@ -1,6 +1,6 @@
 # ============================================================
 # UQZ — Build APK release signée automatiquement
-# Déclenché : push sur main ou manuellement (Actions → Run workflow)
+# Déclenché : push sur frontend ou manuellement (Actions → Run workflow)
 #
 # Secrets requis (Settings → Secrets and variables → Actions) :
 #   UQZ_KEYSTORE_B64   → base64 du fichier uqz-release.p12
@@ -14,7 +14,7 @@ name: Release APK signée
 
 on:
   push:
-    branches: [main]
+    branches: [frontend]
     paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 
@@ -74,12 +74,31 @@ jobs:
           VER=$(grep -oP 'versionName "\K[^"]+' android/app/build.gradle)
           git clone --depth 1 --branch gh-pages \
             "https://x-access-token:${{ secrets.UQZ_SITE_TOKEN }}@github.com/CTT-U-FUNDI/uq-platform-site.git" site-deploy
+          python3 - "$APK" site-deploy/apkstore.html "$VER" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          apk_path, page_path, version = sys.argv[1:]
+          page = Path(page_path)
+          content = page.read_text(encoding="utf-8")
+          size_mo = Path(apk_path).stat().st_size / 1_000_000
+          content, replacements = re.subn(
+              r"v\d+(?:\.\d+)+\s*\u00b7\s*\u2248\s*[\d,.]+\s*Mo",
+              f"v{version} \u00b7 \u2248 {size_mo:.1f}".replace(".", ",") + " Mo",
+              content,
+              count=1,
+          )
+          if replacements != 1:
+              raise SystemExit("APK version/size label not found in apkstore.html")
+          page.write_text(content, encoding="utf-8")
+          PY
           cp "$APK" "site-deploy/uqz-v${VER}.apk"
           cp "$APK" site-deploy/uqz-latest.apk
           cd site-deploy
           git config user.name "UQZ-Bot"
           git config user.email "bot@uqplatform.com"
-          git add uqz-v${VER}.apk uqz-latest.apk
+          git add apkstore.html uqz-v${VER}.apk uqz-latest.apk
           git commit -m "apk v${VER} — build auto $(date -u +%Y-%m-%d)" || echo "rien à commiter"
           git push
           echo "APK v${VER} publiée sur uqplatform.com"
