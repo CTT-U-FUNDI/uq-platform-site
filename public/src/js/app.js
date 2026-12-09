@@ -3,7 +3,7 @@ import { state, unreadChats, unreadNotifs } from './core/store.js?v=2';
 import { icon, filled, qs } from './core/dom.js?v=3';
 import { closeAll } from './ui/kit.js';
 import { applyTheme, watchTheme } from './core/theme.js';
-import * as feed from './screens/feed.js?v=2';
+import * as feed from './screens/feed.js?v=3';
 import * as shop from './screens/boutique/index.js?v=1';
 import * as listing from './screens/listing.js';
 import * as explorer from './screens/explorer.js';
@@ -15,6 +15,7 @@ import * as settings from './screens/settings.js?v=2';
 import * as activity from './screens/activity.js';
 import * as me from './screens/me.js';
 import * as network from './screens/network.js';
+import * as entreprise from './screens/entreprise.js';
 import * as profileEdit from './screens/profileEdit.js';
 import * as uprofile from './screens/uprofile.js';
 import * as myshop from './screens/myshop.js';
@@ -22,18 +23,63 @@ import * as shops from './screens/shops.js';
 import * as shopstudio from './screens/shopstudio.js';
 import { hasSession, clearSession } from './core/api.js?v=9';
 import { secureNatif } from './core/native.js';
-import { startOutboxWorker } from './core/remote.js';
+import { refresh as refreshRemote, startOutboxWorker } from './core/remote.js';
 import { startRateEngine } from './core/rates.js?v=2';
 import { startServerWatch } from './core/watchdog.js?v=1';
 import { startNotifLoop } from './core/notif.js';
 
 const TABS = [
-  { id: 'feed', path: '/feed', label: 'Zando', icon: 'home' },
+  { id: 'feed', path: '/feed', label: 'Zando', icon: 'cart' },
   { id: 'explorer', path: '/explorer', label: 'Explorer', icon: 'grid' },
   { id: 'studio', path: '/studio', label: 'Publier', pen: true },
   { id: 'chat', path: '/chat', label: 'Chat', icon: 'chat' },
   { id: 'profile', path: '/profile', label: 'Profil', avatar: true }
 ];
+
+let plusTapCount = 0;
+let plusTapTimer = null;
+
+function openSoloSale() {
+  if (current().path !== '/studio') {
+    studio.startNew();
+    location.hash = '/studio';
+  } else {
+    window.__uqRender?.();
+  }
+}
+
+function openShopCreator() {
+  if (current().path !== '/create-shop') {
+    shopstudio.startNew();
+    location.hash = '/create-shop';
+  } else {
+    window.__uqRender?.();
+  }
+}
+
+function handlePlusGesture(event) {
+  if (event.detail === 0) {
+    window.clearTimeout(plusTapTimer);
+    plusTapCount = 0;
+    openSoloSale();
+    return;
+  }
+  plusTapCount++;
+  window.clearTimeout(plusTapTimer);
+  plusTapTimer = window.setTimeout(() => {
+    const taps = plusTapCount;
+    plusTapCount = 0;
+    plusTapTimer = null;
+    if (taps >= 3) {
+      openShopCreator();
+    } else if (taps === 2) {
+      openSoloSale();
+    } else if (taps === 1) {
+      location.hash = '/feed';
+      void refreshRemote(true).then(() => window.__uqRender?.());
+    }
+  }, 350);
+}
 
 function activeTab(path) {
   if (path === '/explorer') return 'explorer';
@@ -55,9 +101,12 @@ function paintTabs(path) {
       ? '<span class="plusbtn">' + icon('pen') + '</span>'
       : t.avatar
         ? '<span class="tava">🧑🏽</span>'
-        : '<span class="tico">' + filled(t.icon) + '</span>';
+        : '<span class="tico">' + (t.id === 'feed' ? icon(t.icon) : filled(t.icon)) + '</span>';
+    const label = t.pen
+      ? 'Publier : un appui actualise le flux, deux appuis ouvrent une vente solo, trois ouvrent la création de boutique. Au clavier, ouvre le Studio.'
+      : t.label;
     return '<button class="tab' + (on ? ' on' : '') + (t.pen ? ' plus' : '') + '" data-tab="' + t.id + '"' +
-      ' aria-label="' + t.label + '"' + (on ? ' aria-current="page"' : '') + '>' +
+      ' aria-label="' + label + '"' + (on ? ' aria-current="page"' : '') + '>' +
       head + '<span class="tlab">' + t.label + '</span>' +
       (t.id === 'chat' && chats ? '<span class="unread"></span>' : '') +
       (t.id === 'profile' && unreadNotifs() ? '<span class="unread"></span>' : '') +
@@ -77,6 +126,7 @@ function pick(c) {
   if (p === '/wallet') return { mod: wallet };
   if (p === '/chat' || p.indexOf('/chat/') === 0) return { mod: chat };
   if (p === '/settings') return { mod: settings };
+  if (p === '/entreprise') return { mod: entreprise };
   if (p === '/studio') return { mod: studio };
   if (p === '/profile') return { mod: profile };
   if (p === '/profile-edit') return { mod: profileEdit };
@@ -157,6 +207,10 @@ function boot() {
     const b = e.target.closest('[data-tab]');
     if (!b) return;
     const t = TABS.find((x) => x.id === b.dataset.tab);
+    if (t && t.id === 'studio') {
+      handlePlusGesture(e);
+      return;
+    }
     if (t) location.hash = t.path;
   });
 

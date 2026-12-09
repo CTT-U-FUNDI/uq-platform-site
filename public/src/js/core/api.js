@@ -373,15 +373,15 @@ export const notificationsRead = (payload) => post('/api/notifications/read', pa
 export const analyticsWallet = (uq, periode) =>
   get('/api/analytics/wallet/' + encodeURIComponent(uq) + (periode ? '?periode=' + encodeURIComponent(periode) : ''));
 export const zandoAnalytics = (shopId) => get('/api/zando/analytics/' + encodeURIComponent(shopId));
-/* Boutiques : GET /api/shops → {shops:[…]} (inclut la boutique système
- * en tête) · POST /api/shop/create pour en créer une côté compte. */
+/* Boutiques : GET /api/shops · création et mise à jour côté compte. */
 export const shopsList = () => get('/api/shops');
 export const shopCreate = (payload) => post('/api/shop/create', payload);
+export const shopUpdate = (id, payload) => post('/api/shop/' + encodeURIComponent(id) + '/update', payload);
 export const playerStart = (payload) => post('/api/player/start', payload);
 export const playerTick = () => post('/api/player/tick', {});
 export const playerStop = (contentUrl) => post('/api/player/stop', { content_url: contentUrl });
 export const playerStats = () => get('/api/player/stats');
-/* ---- Nœud BORB (ledger réel) — uq-borb-node-r5q8.onrender.com ----
+/* ---- Nœud BORB (ledger réel) — uq-borb-node.onrender.com ----
  * C'est LE solde officiel : le wallet en ligne et les ordres P2P vivent
  * ici. La plateforme (/api/borb/balance) lit une base SQLite séparée —
  * les deux ne sont PAS synchronisés. /solde et /taux/live sont publics. */
@@ -397,6 +397,39 @@ async function nodeGet(path) {
 export const borbNodeSolde = (uq) =>
   nodeGet('/solde/' + encodeURIComponent(uq) + '?device=uq-sim');
 export const borbNodeTaux = () => nodeGet('/taux/live');
+
+/* Espace Entreprise : /ent/client/* — auth par X-Client-Token (jeton du siege). */
+const ENT_KEY = (uq) => 'borb_ent_lien_' + uq;
+export function entLireLien(uq) {
+  try {
+    const v = JSON.parse(localStorage.getItem(ENT_KEY(uq)) || 'null');
+    return v && v.entreprise && v.client && v.jeton ? v : null;
+  } catch { return null; }
+}
+export const entEnregistrerLien = (uq, lien) =>
+  localStorage.setItem(ENT_KEY(uq), JSON.stringify(lien));
+export const entOublierLien = (uq) => localStorage.removeItem(ENT_KEY(uq));
+async function entCall(lien, method, path, body) {
+  const res = await fetch(BORB_NODE + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Client-Token': lien.jeton },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && (data.message || data.erreur)) || ('HTTP ' + res.status));
+  return data;
+}
+const seg = encodeURIComponent;
+export const entDossier = (l) =>
+  entCall(l, 'GET', '/ent/client/' + seg(l.entreprise) + '/' + seg(l.client));
+export const entDepot = (l, montant) =>
+  entCall(l, 'POST', '/ent/client/depot', { entreprise: l.entreprise, client: l.client, montant });
+export const entRetrait = (l, montant) =>
+  entCall(l, 'POST', '/ent/client/retrait', { entreprise: l.entreprise, client: l.client, montant });
+export const entRembourser = (l, id, montant) =>
+  entCall(l, 'POST', '/ent/pret/' + seg(id) + '/rembourser', { montant });
+export const entCotiser = (l, id) =>
+  entCall(l, 'POST', '/ent/tontine/' + seg(id) + '/cotiser', { client: l.client });
 export const borbNodeCompte = (uq) =>
   nodeGet('/compte/' + encodeURIComponent(uq));
 

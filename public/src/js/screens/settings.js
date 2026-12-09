@@ -3,7 +3,7 @@ import { cachedRate, ratesLiveCached, rateValue } from '../core/api.js?v=9';
 import { clearSession } from '../core/api.js?v=9';
 import { meData, loadMe } from '../core/remote.js';
 import { icon, esc, on, qs } from '../core/dom.js?v=3';
-import { back } from '../core/router.js';
+import { back, go } from '../core/router.js';
 import { toast, sheet, confirmDialog } from '../ui/kit.js';
 import { THEMES, setTheme } from '../core/theme.js';
 import { preferencesGet, preferencesSet, pinSet, chatV2Contacts } from '../core/api.js?v=9';
@@ -35,6 +35,9 @@ export function render() {
       '<div class="li"><span class="ico">' + icon('user') + '</span>' +
         '<span class="txt"><b>' + esc(acc.pseudo ? 'uq@' + acc.pseudo : acc.uq) + '</b><span>' + esc(acc.uq) + (acc.ville ? ' · ' + esc(acc.ville) : '') + '</span></span>' +
         '<span class="val" style="color:#7ee2a1">UQ</span></div>' +
+      '<button class="li" data-entreprise><span class="ico">' + icon('building') + '</span>' +
+        '<span class="txt"><b>Entreprise</b><span>microfinance, coopec : solde, prets, tontines</span></span>' +
+        '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
       '<button class="li" data-pin><span class="ico">' + icon('lock') + '</span>' +
         '<span class="txt"><b>Code du coffre</b><span>4 chiffres · modifiable</span></span>' +
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
@@ -236,6 +239,7 @@ export function mount(root) {
 
   /* Code du coffre RÉEL : POST /api/account/pin/set — le backend exige le
    * mot de passe du compte (preuve d'identité) + l'ancien PIN si configuré. */
+  qs('[data-entreprise]', root)?.addEventListener('click', () => go('/entreprise'));
   qs('[data-pin]', root)?.addEventListener('click', () => {
     const uq = localStorage.getItem('uq_number') || '';
     const m = sheet({
