@@ -342,3 +342,16 @@ footer{border-top:1px solid var(--line);padding:56px 40px 32px;background:#000}
 .bio-creations .bc h3{font-size:1rem;margin-bottom:6px}
 .bio-creations .bc p{font-size:.88rem;margin:0}
 @media(max-width:760px){.bio-hero{grid-template-columns:1fr}.bio-photos{max-width:320px;margin:0 auto}}
+
+/* ===== Fondateur : photos en affichage professionnel ===== */
+.bio-hero{display:grid;grid-template-columns:330px 1fr;gap:40px;align-items:start;margin:10px 0 14px}
+.bio-main-photo{margin:0;position:relative;border-radius:22px;overflow:hidden;border:1px solid var(--line2);box-shadow:0 24px 60px rgba(0,0,0,.55)}
+.bio-main-photo img{width:100%;aspect-ratio:3/4;object-fit:cover;object-position:center 18%;display:block}
+.bio-main-photo figcaption{position:absolute;left:0;right:0;bottom:0;padding:44px 20px 16px;background:linear-gradient(to top,rgba(0,0,0,.82),transparent);color:#fff;text-align:left}
+.bio-main-photo figcaption strong{display:block;font-family:'Space Grotesk',sans-serif;font-size:1.05rem;line-height:1.25}
+.bio-main-photo figcaption span{display:block;font-size:.82rem;color:#cfe8ec;margin-top:3px}
+.bio-banner{margin:18px 0 6px;border-radius:22px;overflow:hidden;border:1px solid var(--line2);box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.bio-banner img{width:100%;aspect-ratio:16/8;object-fit:cover;object-position:center 22%;display:block}
+.bio-banner figcaption{padding:12px 18px;background:rgba(255,255,255,.04);color:var(--dim);font-size:.85rem;text-align:center}
+.team-card.founder .avatar.big{width:150px;height:150px;border-radius:26px;object-fit:cover;object-position:center 12%;border-width:3px;margin-bottom:18px}
+@media(max-width:860px){.bio-hero{grid-template-columns:1fr}.bio-main-photo{max-width:340px;margin:0 auto;width:100%}.bio-banner img{aspect-ratio:4/3}}
