@@ -20,7 +20,7 @@ export function paintConversionTab(root) {
     const b = walletBalances();
     const c = b.currencies.find((x) => x.code === cur);
     balBox.innerHTML =
-      '<span class="cb-chip borb">' + icon('shield') + '<b>' + fmtN(b.borbConvertible != null ? b.borbConvertible : b.borb, 4) + '</b> BORB</span>' +
+      '<span class="cb-chip borb">' + icon('shield') + '<b>' + (b.borbConvertible != null ? fmtN(b.borbConvertible, 4) : '—') + '</b> BORB</span>' +
       '<span class="cb-chip fiat"><b>' + fmtN(c ? c.balance : 0) + '</b> ' + esc(cur) + '</span>';
   };
   const preview = () => {
@@ -83,7 +83,8 @@ export function paintConversionTab(root) {
      * débite réellement (plateforme, hors gelés) — pas le total nœud. */
     if (dir === 'sell') {
       const dispo = walletBalances().borbConvertible;
-      if (dispo != null && amt > dispo + 1e-9) { toast('Solde BORB convertible insuffisant (' + fmtN(dispo, 4) + ' BORB)'); return; }
+      if (dispo == null) { toast('Solde BORB indisponible — reconnexion requise'); return; }
+      if (amt > dispo + 1e-9) { toast('Solde BORB convertible insuffisant (' + fmtN(dispo, 4) + ' BORB)'); return; }
     }
     const from = dir === 'sell' ? 'BORB' : cur;
     const to = dir === 'sell' ? cur : 'BORB';

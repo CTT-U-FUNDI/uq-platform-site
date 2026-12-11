@@ -133,8 +133,10 @@ function borbTotal() {
  * moins les points gelés — exactement la condition du débit serveur
  * (POST /api/account/wallets/convert : points - frozen_points >= montant).
  * Source : /api/borb/balance (points, frozen_points), sinon
- * /api/account/wallets (borb_available). Repli affichage si la
- * plateforme n'a pas répondu : borbTotal(). */
+ * /api/account/wallets (borb_available).
+ * Si la plateforme n'a pas répondu : null = conversion BORB bloquée.
+ * On n'affiche JAMAIS le total du nœud ici : ce n'est pas lui que le
+ * serveur débite. Solde plateforme inconnu = on ne convertit pas. */
 function borbConvertible() {
   const bal = W.borb && W.borb.balance;
   if (bal && Number.isFinite(Number(bal.points))) {
@@ -144,7 +146,7 @@ function borbConvertible() {
   if (W.wallets && Number.isFinite(Number(W.wallets.borb_available))) {
     return Math.max(0, Number(W.wallets.borb_available));
   }
-  return borbTotal();
+  return null;
 }
 
 function borbDisplay() {
@@ -247,8 +249,9 @@ function fmtAsset(code, n) {
   return Number(n).toLocaleString('fr-FR', { maximumFractionDigits: assetDecimals(code) });
 }
 function assetBalance(code) {
-  /* Conversion : solde débité par le serveur (plateforme, hors gelés). */
-  if (code === 'BORB') return borbConvertible();
+  /* Conversion : solde débité par le serveur (plateforme, hors gelés).
+   * null (plateforme muette) = 0 ici → l'assistant refuse tout montant. */
+  if (code === 'BORB') return borbConvertible() || 0;
   const c = W.currencies.find((x) => x.code === code);
   return c ? (Number(c.balance) || 0) : 0;
 }
