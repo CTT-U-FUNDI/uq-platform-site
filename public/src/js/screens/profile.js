@@ -220,6 +220,7 @@ function privateProfile() {
     '<div class="grid4">' +
       '<button class="qa" data-wallet>' + icon('wallet') + '<span>Coffre</span></button>' +
       '<button class="qa" data-analytics>' + icon('chart') + '<span>Analytics</span></button>' +
+      '<button class="qa" data-mail>' + icon('mail') + '<span>UQMail</span></button>' +
       '<button class="qa" data-shops>' + icon('bag') + '<span>Boutiques</span></button>' +
       '<button class="qa" data-settings>' + icon('settings') + '<span>Réglages</span></button>' +
     '</div>' +
@@ -380,6 +381,7 @@ export function mount(root, ctx) {
   on(root, '[data-notifs]', 'click', () => go('/notifications'));
   on(root, '[data-explorer]', 'click', () => go('/explorer'));
   on(root, '[data-analytics]', 'click', () => go('/analytics'));
+  on(root, '[data-mail]', 'click', () => go('/mail'));
   on(root, '[data-wallet]', 'click', () => go('/wallet'));
   on(root, '[data-studio]', 'click', () => go('/studio'));
   on(root, '[data-newshop]', 'click', () => openSiteEditorV2());

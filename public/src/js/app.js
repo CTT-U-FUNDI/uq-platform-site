@@ -19,6 +19,7 @@ import * as entreprise from './screens/entreprise.js';
 import * as profileEdit from './screens/profileEdit.js';
 import * as uprofile from './screens/uprofile.js';
 import * as myshop from './screens/myshop.js';
+import * as mail from './screens/mail.js?v=1';
 import * as shops from './screens/shops.js';
 import * as shopstudio from './screens/shopstudio.js';
 import { hasSession, clearSession } from './core/api.js?v=9';
@@ -130,6 +131,8 @@ function pick(c) {
   if (p === '/studio') return { mod: studio };
   if (p === '/profile') return { mod: profile };
   if (p === '/profile-edit') return { mod: profileEdit };
+  if (p === '/mail') return { mod: mail };
+  if (p.indexOf('/mail/message/') === 0) return { mod: mail, kind: 'message' };
   if (p.indexOf('/network/') === 0) return { mod: network };
   if (p === '/notifications') return { mod: activity, kind: 'notifications' };
   if (p.indexOf('/analytics/item/') === 0) return { mod: activity, kind: 'analytics-item' };
@@ -161,6 +164,7 @@ function render(c) {
   }
   let html = '';
   if (kind === 'notifications') html = mod.renderNotifs(c);
+  else if (kind === 'message') html = mod.renderMessage(c);
   else if (kind === 'analytics-item') html = mod.renderAnalyticsItem(c);
   else if (kind === 'analytics') html = mod.renderAnalytics(c);
   else html = mod.render(c);
@@ -183,6 +187,7 @@ function render(c) {
   view.scrollTop = routeChanged ? 0 : prevScroll;
 
   if (kind === 'notifications') mod.mountNotifs(view);
+  else if (kind === 'message') mod.mountMessage(view);
   else if (kind === 'analytics-item') mod.mountAnalyticsItem(view);
   else if (kind === 'analytics') mod.mountAnalytics(view);
   else if (mod.mount) mod.mount(view, c);
