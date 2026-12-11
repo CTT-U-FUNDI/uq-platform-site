@@ -281,11 +281,13 @@ export function mount(root) {
     /* Champs bien différents :
      * - mot de passe du compte : points (type password), comme d'habitude ;
      * - codes PIN : chiffres visibles pendant la saisie (type text,
-     *   clavier numérique), pas de points. */
+     *   clavier numérique), pas de points.
+     * Compact : les deux nouveaux codes sont côte à côte pour que tout
+     * l'écran tienne à l'écran, bouton compris, sans descendre. */
     const pinInput = (id, label) =>
       '<div class="fld"><label>' + label + '</label>' +
       '<input class="inp" id="' + id + '" type="text" inputmode="numeric" autocomplete="off" ' +
-      'maxlength="' + chosenLen + '" style="text-align:center;font-size:18px;letter-spacing:8px"/></div>';
+      'maxlength="' + chosenLen + '" style="text-align:center;font-size:16px;letter-spacing:5px;padding:7px 6px"/></div>';
     const m = sheet({
       title: configured ? 'Changer le code du coffre' : 'Code du coffre',
       lead: !statusKnown
@@ -297,15 +299,19 @@ export function mount(root) {
         '<div class="fld"><label>Mot de passe du compte</label>' +
         '<input class="inp" id="pwd" type="password" autocomplete="current-password" placeholder="••••••"/></div>' +
         (configured ? pinInput('old', 'Ancien code') : '') +
-        '<div class="fld"><label>Longueur du nouveau code</label>' +
+        '<div class="fld pin-len"><label>Longueur du nouveau code</label>' +
         '<div class="segs">' +
         '<button type="button" class="seg' + (chosenLen === 4 ? ' on' : '') + '" data-pinlen="4">4 chiffres</button>' +
         '<button type="button" class="seg' + (chosenLen === 6 ? ' on' : '') + '" data-pinlen="6">6 chiffres</button>' +
         '</div></div>' +
+        '<div class="row2" style="gap:8px">' +
         pinInput('new', 'Nouveau code') +
-        pinInput('conf', 'Confirme le nouveau code'),
-      actions: '<button class="btn" style="width:100%" data-ok>Confirmer</button>'
+        pinInput('conf', 'Confirme') +
+        '</div>',
+      actions: '<button class="btn" style="width:100%;margin-top:8px" data-ok>Confirmer</button>'
     });
+    /* Écran compact : tout doit être visible, bouton compris. */
+    m.card.classList.add('pin-compact');
     /* Choix 4 ou 6 chiffres : la limite du champ suit le bouton choisi. */
     m.card.querySelectorAll('[data-pinlen]').forEach((b) => {
       b.addEventListener('click', () => {

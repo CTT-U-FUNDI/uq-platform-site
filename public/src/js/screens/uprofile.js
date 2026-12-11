@@ -2,7 +2,7 @@ import { profilePublic, followAdd, followRemove, chatV2Directory, chatV2Invite, 
 import { profileGet, profileSave } from '../core/store.js?v=2';
 import { icon, esc, qs, usd } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
-import { toast } from '../ui/kit.js';
+import { toast, askPin } from '../ui/kit.js';
 
 /* ==================== PROFIL PUBLIC (/u/{handle}) ====================
  * Affiche le vrai profil public backend : /api/profile/stats/{uq}
@@ -386,11 +386,16 @@ export function mount(root, ctx) {
     qs('#upami', root)?.addEventListener('click', async (e) => {
       const b = e.currentTarget;
       if (d.demande_envoyee_par_moi) { toast('Demande déjà envoyée'); return; }
-      const pin = prompt('Code PIN pour envoyer la demande d’amitié :');
-      if (pin == null) return;
+      let pinOk = false;
+      const pin = await askPin({
+        title: 'Demande d’amitié',
+        lead: 'Code PIN pour envoyer la demande d’amitié.',
+      verify: async (p) => { try { await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return true; } catch { return false; } },
+      });
+      if (!pin || !pinOk) return;
       b.disabled = true;
       try {
-        await networkRequest({ destinataire: uqChat || handle, pin: String(pin).trim() });
+        d.demande_envoyee_par_moi = true;
         d.demande_envoyee_par_moi = true;
         b.textContent = 'Demande envoyée…';
         toast('Demande d’amitié envoyée');
@@ -423,10 +428,14 @@ export function mount(root, ctx) {
       }));
       el.querySelectorAll('[data-imenu="reseau"]').forEach((b) => b.addEventListener('click', async () => {
         el.remove();
-        const pin = prompt('Code PIN pour l’ajout au réseau (1 USD) :');
-        if (pin == null) return;
+        let pinOk = false;
+        const pin = await askPin({
+          title: 'Ajout au réseau',
+          lead: 'Code PIN pour l’ajout au réseau (1 USD).',
+          verify: async (p) => { try { await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return true; } catch { return false; } },
+        });
+        if (!pin || !pinOk) return;
         try {
-          await networkRequest({ destinataire: uqChat || handle, pin: String(pin).trim() });
           toast('Demande d’amitié envoyée — le réseau s’ajoute à l’acceptation');
         } catch (err) { toast(err && err.message ? err.message : 'Ajout impossible'); }
       }));

@@ -3,7 +3,7 @@
  * Toutes les données viennent de /api/* — aucun état local. */
 
 import { icon, esc, on, qs } from '../../../core/dom.js?v=3';
-import { toast, sheet } from '../../../ui/kit.js';
+import { toast, sheet, pinShake } from '../../../ui/kit.js';
 import { snapshotAgeLabel } from '../../../core/rates.js';
 import { lastSeenLabel } from '../../../core/watchdog.js?v=1';
 import { borbPriceUsd, cryptoAssets, loadWallet } from '../../wallet.js?v=12';
@@ -335,19 +335,21 @@ function earnSubscribeSheet(currency) {
     body:
       '<div class="fld"><label>Montant ' + esc(currency) + '</label>' +
       '<input class="inp" id="eamt" inputmode="decimal" placeholder="0,00"/></div>' +
-      '<div class="fld"><label>Code PIN</label><input class="inp" id="epin" type="password" inputmode="numeric" maxlength="6" placeholder="PIN"/></div>'
+      '<div class="fld"><label>Code PIN</label><input class="inp pin-input" id="epin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"/></div>'
   });
   const btn = document.createElement('button');
   btn.className = 'btn'; btn.style.width = '100%'; btn.textContent = 'Confirmer le staking';
   btn.addEventListener('click', async () => {
     const amount = Number(m.card.querySelector('#eamt').value || 0);
     const pin = m.card.querySelector('#epin').value || '';
+    const pinEl = m.card.querySelector('#epin');
+    if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); pinShake(pinEl); return; }
     if (!(amount > 0)) { toast('Montant invalide'); return; }
     btn.disabled = true;
     try {
       const r = await earnSubscribe({ uq, currency, amount, pin });
       if (r && r.status === 'success') { m.close(); toast('Position ouverte'); }
-      else toast((r && r.message) || 'Staking refusé');
+      else { toast((r && r.message) || 'Staking refusé'); if (/pin|code/i.test((r && r.message) || '')) { pinShake(pinEl); pinEl.value = ''; } }
     } catch (e) { toast(e && e.message ? e.message : 'Staking impossible'); }
     btn.disabled = false;
   });
@@ -360,17 +362,19 @@ function earnWithdrawSheet(positionId) {
     title: 'Retirer la position',
     lead: 'Principal + récompenses reversés sur ton solde. PIN requis.',
     body: '<div class="fld"><label>Code PIN</label>' +
-      '<input class="inp" id="ewpin" type="password" inputmode="numeric" maxlength="6" placeholder="PIN"/></div>'
+      '<input class="inp pin-input" id="ewpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"/></div>'
   });
   const btn = document.createElement('button');
   btn.className = 'btn'; btn.style.width = '100%'; btn.textContent = 'Retirer';
   btn.addEventListener('click', async () => {
     const pin = m.card.querySelector('#ewpin').value || '';
+    const pinEl = m.card.querySelector('#ewpin');
+    if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); pinShake(pinEl); return; }
     btn.disabled = true;
     try {
       const r = await earnWithdraw({ uq, position_id: positionId, pin });
       if (r && r.status === 'success') { m.close(); toast('Retrait effectué'); }
-      else toast((r && r.message) || 'Retrait refusé');
+      else { toast((r && r.message) || 'Retrait refusé'); if (/pin|code/i.test((r && r.message) || '')) { pinShake(pinEl); pinEl.value = ''; } }
     } catch (e) { toast(e && e.message ? e.message : 'Retrait impossible'); }
     btn.disabled = false;
   });
@@ -485,7 +489,7 @@ function openMarket(pair) {
             '<button data-otype="limit">Limite</button></div>' +
           '<div class="conv-row" style="margin-bottom:8px"><input class="inp" id="oamt" inputmode="decimal" placeholder="Montant USD" style="flex:1"/>' +
           '<input class="inp" id="oprice" inputmode="decimal" placeholder="Prix" style="width:34%;display:none"/></div>' +
-          '<div class="conv-pin"><input class="inp" id="opin" type="password" inputmode="numeric" maxlength="6" placeholder="••••••"/>' +
+          '<div class="conv-pin"><input class="inp pin-input" id="opin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"/>' +
           '<span class="lock">' + icon('lock') + '</span></div>' +
           '<button class="btn" style="width:100%;margin-top:10px" data-ogo>Envoyer l’ordre</button>' :
           '<p class="tiny">Connecte-toi pour trader.</p>') +
@@ -508,6 +512,8 @@ function openMarket(pair) {
         const amount = Number(String(body.querySelector('#oamt').value).replace(',', '.'));
         const price = Number(String(body.querySelector('#oprice').value).replace(',', '.'));
         const pin = body.querySelector('#opin').value.trim();
+        const pinEl = body.querySelector('#opin');
+        if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); pinShake(pinEl); return; }
         if (!(amount > 0)) { toast('Montant USD invalide'); return; }
         if (otype === 'limit' && !(price > 0)) { toast('Prix limite requis'); return; }
         btn.disabled = true;
@@ -519,7 +525,7 @@ function openMarket(pair) {
               (r.execution === 'oracle' ? 'exécuté à l’oracle' : 'placé en limite'));
             loadWallet(true).then(() => window.__uqRender?.());
             m.close();
-          } else { btn.disabled = false; toast((r && r.message) || 'Ordre refusé'); }
+          } else { btn.disabled = false; toast((r && r.message) || 'Ordre refusé'); if (/pin|code/i.test((r && r.message) || '')) { pinShake(pinEl); pinEl.value = ''; } }
         } catch (err) { btn.disabled = false; toast(err.message || 'Ordre impossible'); }
       });
       body.querySelectorAll('[data-ocancel]').forEach((b2) => b2.addEventListener('click', async () => {

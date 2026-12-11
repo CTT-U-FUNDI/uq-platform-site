@@ -482,9 +482,11 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .lockico{width:64px;height:64px;border-radius:22px;display:grid;place-items:center;
   background:linear-gradient(135deg,rgba(168,85,247,.22),rgba(0,122,255,.18));border:1px solid var(--line)}
 .lockico svg{width:28px;height:28px;color:#d9bcff}
-.pindots{display:flex;gap:12px;margin:6px 0}
-.pindot{width:13px;height:13px;border-radius:50%;background:rgba(255,255,255,.14);border:1px solid var(--line)}
+.pindots{display:flex;gap:12px;margin:6px 0;justify-content:center;align-items:center;min-height:14px}
+.pindot{width:13px;height:13px;border-radius:50%;background:linear-gradient(135deg,#a855f7,#007aff);border:1px solid transparent;animation:pinpop .18s ease-out}
 .pindot.on{background:linear-gradient(135deg,#a855f7,#007aff);border-color:transparent}
+@keyframes pinpop{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+.pin-input{text-align:center;letter-spacing:.3em;font-weight:700}
 .keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%;max-width:280px;margin-top:6px}
 .key{height:54px;border-radius:16px;font-size:19px;font-weight:600;background:rgba(255,255,255,.06);border:1px solid var(--line2)}
 .key:active{background:rgba(255,255,255,.12)}
@@ -673,6 +675,19 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .sheet .x{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.07)}
 .sheet .x svg{width:14px;height:14px}
 .sheet .slead{font-size:11.5px;color:var(--muted);line-height:1.5;margin-bottom:12px}
+/* Corps d'une sheet : pas le grand vide du studio (190px) — la sheet
+ * doit tenir en entier à l'écran, bouton compris. */
+.sheet .sbody{flex:none;min-height:0;overflow:visible;padding:0}
+/* Écran « Code du coffre » : compact, tout visible sans descendre. */
+.sheet.pin-compact{padding:14px 16px 16px}
+.pin-compact .shead2{margin-bottom:4px}
+.pin-compact .slead{font-size:11px;line-height:1.4;margin-bottom:8px}
+.pin-compact .fld{margin-bottom:7px;gap:3px}
+.pin-compact .fld label{font-size:9.5px}
+.pin-compact .inp{padding:8px 10px;font-size:13px}
+.pin-compact .segs{margin:2px 0 0;padding:3px;border-radius:11px}
+.pin-compact .seg{padding:6px 4px 5px;min-width:0}
+.pin-compact .btn{height:38px}
 .pop{position:fixed;z-index:70;width:min(338px,calc(100vw - 20px));max-height:72vh;overflow-y:auto;
   background:rgba(10,9,20,.82);backdrop-filter:blur(22px);border:1px solid var(--line);border-radius:18px;
   padding:12px;box-shadow:0 24px 60px rgba(0,0,0,.6);color:var(--txt);animation:rise .18s ease}

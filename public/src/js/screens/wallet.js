@@ -8,7 +8,7 @@ import {
 } from '../core/api.js?v=9';
 import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
-import { toast, sheet } from '../ui/kit.js';
+import { toast, sheet, pinShake } from '../ui/kit.js';
 import { copyNatif, biometryNatif } from '../core/native.js';
 import { snapRateOf, snapBorbUsd, rateSnapshot, rateFreshness, snapshotAgeLabel } from '../core/rates.js?v=2';
 
@@ -293,9 +293,7 @@ function lockScreen() {
         '<h1 style="font-size:19px">Coffre UQ</h1>' +
         '<p class="small" style="margin:6px 0 0">Entre ton code PIN du compte (4 à 6 chiffres).</p>' +
       '</div>' +
-      '<div class="pindots" id="dots">' +
-        Array.from({ length: 6 }, () => '<span class="pindot"></span>').join('') +
-      '</div>' +
+      '<div class="pindots" id="dots" aria-live="polite"></div>' +
       '<div class="keypad" id="keys">' +
         [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => '<button class="key" data-k="' + n + '">' + n + '</button>').join('') +
         '<button class="key" data-k="del" aria-label="Effacer">⌫</button>' +
@@ -519,8 +517,15 @@ export function mount(root) {
  * Si aucun PIN n'est configuré côté compte, on autorise l'accès. */
 function mountLock(root) {
   let code = '';
-  const dots = () => qs('#dots', root).querySelectorAll('.pindot');
-  const paint = () => dots().forEach((d, i) => d.classList.toggle('on', i < code.length));
+  /* Rien tant qu'on ne tape pas ; chaque chiffre fait naître une
+   * bulle au centre du champ (le groupe reste centré). */
+  const paint = () => {
+    const box = qs('#dots', root);
+    if (box) box.innerHTML = code
+      ? Array.from({ length: code.length }, () => '<span class="pindot on"></span>').join('')
+      : '';
+  };
+  paint();
 
   const submit = async () => {
     if (code.length < 4) return;
@@ -544,8 +549,7 @@ function mountLock(root) {
     }
     code = '';
     paint();
-    const w = qs('.lockwrap', root);
-    if (w) { w.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(7px)' }, { transform: 'translateX(0)' }], { duration: 240 }); }
+    pinShake(qs('.lockwrap', root));
   };
 
   qs('#keys', root)?.addEventListener('click', (e) => {
@@ -835,7 +839,7 @@ export async function openAllocate() {
         '<span class="wz-arrow">' + icon('refresh') + '</span>' + badge(to) + '</div>' +
         '<p class="wz-sum"><b>' + fmtAsset(from, amt) + ' ' + esc(from) + '</b> → ' +
         '<b>' + (got > 0 ? '≈ ' + fmtAsset(to, got) + ' ' + esc(to) : '—') + '</b></p>' +
-        '<div class="conv-pin"><input class="inp" id="wzpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/>' +
+        '<div class="conv-pin"><input class="inp pin-input" id="wzpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"/>' +
         '<span class="lock">' + icon('lock') + '</span></div>' +
         '<p class="tiny" id="wzpinhint" style="margin:0 0 10px">' + esc(pinHint) + '</p>' +
         '<button class="btn" style="width:100%" data-go>Convertir</button>';
@@ -912,8 +916,9 @@ export async function openAllocate() {
     const amt = Number(String(amtStr).replace(',', '.'));
     const pin = (wz.querySelector('#wzpin') || {}).value?.trim() || '';
     btn.disabled = true;
+    if (!/^\d{4,6}$/.test(pin)) { btn.disabled = false; toast('Code PIN requis (4 à 6 chiffres)'); pinShake(wz.querySelector('#wzpin')); return; }
     const r = await convertAssets(uq, from, to, amt, pin);
-    if (!r.ok) { btn.disabled = false; toast(r.error || 'Conversion impossible'); return; }
+    if (!r.ok) { btn.disabled = false; toast(r.error || 'Conversion impossible'); pinShake(wz.querySelector('#wzpin')); const pe = wz.querySelector('#wzpin'); if (pe) pe.value = ''; return; }
     m.close();
     toast(r.got != null
       ? fmtAsset(from, amt) + ' ' + from + ' → ' + fmtAsset(to, r.got) + ' ' + to + (r.local ? ' (synchro en attente)' : ' converti')
@@ -938,20 +943,22 @@ function openVault() {
       lead: 'Ta clé de récupération sera découpée en 5 parts (seuil 3) et répartie sur GitHub, Firestore, le cloud UQ + 2 codes personnels. Aucun serveur seul ne peut jamais reconstruire ta clé.',
       body:
         '<div class="fld"><label>Code PIN du compte</label>' +
-        '<input class="inp" id="vpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/></div>' +
+        '<input class="inp pin-input" id="vpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"/></div>' +
         '<p class="tiny" style="margin:0">Les 2 codes personnels ne seront affichés qu\'une seule fois — note-les avant de continuer.</p>',
       actions: '<button class="btn" style="width:100%" data-go>Activer Shamir 3/5</button>'
     });
     const pinEl = m.card.querySelector('#vpin');
     m.card.querySelector('[data-go]').addEventListener('click', async () => {
       const pin = pinEl.value.trim();
-      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis'); return; }
+      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis'); pinShake(pinEl); return; }
       /* Le PIN sert de preuve de possession pour l'activer — on vérifie
        * d'abord via pin/verify, puis on demande le split. */
       try {
         const pv = await pinVerify(uq, pin);
         if (!(pv && (pv.valid === true || pv.pin_configured === false))) {
           toast((pv && pv.message) || 'Code PIN incorrect');
+          pinShake(pinEl);
+          pinEl.value = '';
           return;
         }
       } catch (e) {

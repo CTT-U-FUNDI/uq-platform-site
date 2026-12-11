@@ -2,7 +2,7 @@
  * live au taux officiel, PIN demandé à la confirmation (feuille). */
 
 import { icon, esc, qs } from '../../../core/dom.js?v=3';
-import { toast, sheet } from '../../../ui/kit.js';
+import { toast, sheet, pinShake } from '../../../ui/kit.js';
 import { snapshotAgeLabel } from '../../../core/rates.js';
 import { loadWallet, walletBalances, borbPriceUsd, fiatRate, convertAssets, CATALOG_FIAT } from '../../wallet.js?v=12';
 
@@ -93,13 +93,14 @@ export function paintConversionTab(root) {
             '<span>tu recevras (≈)</span></span></div>' +
         '</div>' +
         '<div class="fld"><label>Code PIN</label>' +
-          '<input class="inp" id="cpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/></div>'
+          '<input class="inp pin-input" id="cpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"/></div>'
     });
     const btn = document.createElement('button');
     btn.className = 'btn'; btn.style.width = '100%'; btn.textContent = 'Confirmer ' + fmtN(amt) + ' ' + from;
     btn.addEventListener('click', async () => {
       const pin = m.card.querySelector('#cpin').value || '';
-      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); return; }
+      const pinEl = m.card.querySelector('#cpin');
+      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); pinShake(pinEl); return; }
       btn.disabled = true;
       try {
         const uq = localStorage.getItem('uq_number') || '';
@@ -109,7 +110,7 @@ export function paintConversionTab(root) {
           toast('≈ ' + (r.got != null ? fmtR(r.got) : '—') + ' ' + to + ' crédités' + (r.local ? ' (synchro en attente)' : ''));
           amtInp.value = '';
           loadWallet(true).then(() => { paintBal(); preview(); });
-        } else toast(r.error || 'Conversion refusée');
+        } else { toast(r.error || 'Conversion refusée'); if (/pin|code/i.test(r.error || '')) pinShake(pinEl); }
       } catch (e) { toast(e && e.message ? e.message : 'Conversion impossible'); }
       btn.disabled = false;
     });

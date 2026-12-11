@@ -1,7 +1,7 @@
 import { state, save, findMyShop, upsertMyShop, removeMyShop, shopSlug, SHOP_TYPES, DEFAULT_MENU } from '../core/store.js?v=2';
 import { icon, esc, on, qs, qsa, usd } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
-import { toast, confirmDialog } from '../ui/kit.js';
+import { toast, confirmDialog, pinShake } from '../ui/kit.js';
 
 const EMOJIS = ['🧵', '🏢', '⛪', '✈️', '⚓', '🅿️', '🏥', '💊', '🎓', '🍲', '🛍️', '💈', '🔧', '🌿', '📚', '🎨'];
 const GRADS = [['#4a1d3a', '#0b0a16'], ['#3b2a63', '#0b0a16'], ['#213a5c', '#0b0a16'], ['#163a4a', '#0b0a16'], ['#123f3a', '#0b0a16'], ['#4a2a14', '#0b0a16']];
@@ -42,9 +42,10 @@ function confirmCreationFee() {
     dialog.innerHTML =
       '<h1 id="shop-fee-title">Confirmer 10 BORB</h1>' +
       '<p>À partir de la troisième boutique, un frais unique de 10 BORB est débité à sa création. Aucun frais de présence n’est prélevé.</p>' +
+      '<div class="pindots" id="shop-fee-dots" aria-live="polite"></div>' +
       '<form method="dialog">' +
         '<label class="fld" for="shop-fee-pin"><span>PIN du coffre</span>' +
-          '<input class="inp" id="shop-fee-pin" name="pin" type="password" inputmode="numeric" autocomplete="off" ' +
+          '<input class="inp pin-input" id="shop-fee-pin" name="pin" type="password" inputmode="numeric" autocomplete="off" ' +
             'minlength="4" maxlength="6" pattern="[0-9]{4,6}" required aria-describedby="shop-fee-pin-help" autofocus/>' +
         '</label>' +
         '<p class="tiny" id="shop-fee-pin-help">Saisis ton PIN de 4 à 6 chiffres pour autoriser le débit.</p>' +
@@ -54,6 +55,27 @@ function confirmCreationFee() {
         '</div>' +
       '</form>';
     const pinInput = dialog.querySelector('#shop-fee-pin');
+    const dotsBox = dialog.querySelector('#shop-fee-dots');
+    const paintDots = () => {
+      const v = pinInput.value;
+      if (dotsBox) dotsBox.innerHTML = v
+        ? Array.from({ length: v.length }, () => '<span class="pindot on"></span>').join('')
+        : '';
+    };
+    let shopTimer = null;
+    pinInput.addEventListener('input', () => {
+      pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, 6);
+      paintDots();
+      clearTimeout(shopTimer);
+      if (/^\d{4,6}$/.test(pinInput.value)) {
+        shopTimer = setTimeout(() => {
+          if (!/^\d{4,6}$/.test(pinInput.value)) return;
+          dialog.returnValue = 'accept';
+          dialog.close();
+        }, 900);
+      }
+    });
+    paintDots();
     dialog.addEventListener('close', () => {
       const accepted = dialog.returnValue === 'accept';
       const pin = accepted ? pinInput.value : '';

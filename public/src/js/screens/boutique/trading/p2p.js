@@ -4,7 +4,7 @@
  * bookOffers, tradeSide) recréé à chaque visite de l'onglet. */
 
 import { icon, esc, on, qs } from '../../../core/dom.js?v=3';
-import { toast, sheet } from '../../../ui/kit.js';
+import { toast, sheet, pinShake } from '../../../ui/kit.js';
 import { snapshotAgeLabel } from '../../../core/rates.js';
 import { loadWallet, walletBalances, borbPriceUsd, fiatRate, CATALOG_FIAT } from '../../wallet.js?v=12';
 import {
@@ -283,7 +283,7 @@ export function mountP2pTab(root) {
         '<div class="tiny" style="margin:-4px 0 10px">' +
           'Solde : <b>' + fmtN(borbDispo) + ' BORB</b>' +
           ' · <b>' + fmtN(fiatDispo) + ' ' + cur + '</b></div>' +
-        '<div class="conv-pin"><input class="inp" id="tpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/>' +
+        '<div class="conv-pin"><input class="inp pin-input" id="tpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"/>' +
         '<span class="lock">' + icon('lock') + '</span></div>' +
         '<p class="tiny" style="margin:8px 0 0">Les BORB passent par le séquestre UQ — ' +
         (achat ? 'libérés au vendeur après ta confirmation de paiement.' : 'libérés à l’acheteur après sa confirmation.') + '</p>',
@@ -322,7 +322,7 @@ export function mountP2pTab(root) {
       if (maxB > 0 && qty > maxB + 1e-9) { toast('Reste disponible : ' + fmtN(maxB) + ' BORB'); return; }
       if (achat && qty * rate > fiatDispo + 1e-9) { toast('Solde ' + cur + ' insuffisant'); return; }
       if (!achat && qty > borbDispo + 1e-9) { toast('Solde BORB insuffisant'); return; }
-      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); return; }
+      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); pinShake(pinEl); return; }
       const btn = m.card.querySelector('[data-go]');
       btn.disabled = true;
       try {
@@ -335,6 +335,7 @@ export function mountP2pTab(root) {
         } else {
           btn.disabled = false;
           toast((r && r.message) || 'Ordre refusé');
+          if (/pin|code/i.test((r && r.message) || '')) { pinShake(pinEl); pinEl.value = ''; }
         }
       } catch (err) {
         btn.disabled = false;

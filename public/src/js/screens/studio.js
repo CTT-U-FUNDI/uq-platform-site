@@ -2,7 +2,7 @@ import { CATEGORIES, subsOf } from '../data/seed.js';
 import { state, save, addListing, pinOk } from '../core/store.js?v=2';
 import { icon, esc, on, qs, qsa, usd } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
-import { toast, sheet } from '../ui/kit.js';
+import { toast, sheet, pinShake } from '../ui/kit.js';
 import {
   zonesList, zonesNear, pinVerify, positionsSync, presenceUpdate, borbNodeTaux, ratesLiveCached
 } from '../core/api.js?v=9';
@@ -1343,7 +1343,7 @@ function askPublishPin(cb) {
     title: 'Code de publication',
     lead: 'Saisis ton code PIN pour publier. 4 à 6 chiffres.',
     body:
-      '<div class="pindots" id="pd"><span class="pindot"></span><span class="pindot"></span><span class="pindot"></span><span class="pindot"></span><span class="pindot"></span><span class="pindot"></span></div>' +
+      '<div class="pindots" id="pd" aria-live="polite"></div>' +
       '<div class="keypad" id="pk">' +
       ['1','2','3','4','5','6','7','8','9','','0','del'].map((k) =>
         k === '' ? '<span></span>' : '<button class="key" data-k="' + k + '">' + (k === 'del' ? '⌫' : k) + '</button>').join('') +
@@ -1351,13 +1351,29 @@ function askPublishPin(cb) {
     actions: '<button class="btn ghost" style="width:100%" data-cancel>Annuler</button>'
   });
   const card = m.card || m;
-  const dots = card.querySelectorAll('#pd .pindot');
-  const paint = () => dots.forEach((d, i) => d.classList.toggle('on', i < code.length));
-  const shake = () => {
-    const w = card.querySelector('.sheet') || card;
-    w.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(7px)' }, { transform: 'translateX(0)' }], { duration: 240 });
+  /* Rien tant qu'on ne tape pas ; bulles centrées pendant la saisie. */
+  const paint = () => {
+    const box = card.querySelector('#pd');
+    if (box) box.innerHTML = code
+      ? Array.from({ length: code.length }, () => '<span class="pindot on"></span>').join('')
+      : '';
   };
-  card.querySelector('#pk').addEventListener('click', async (e) => {
+  const shake = () => pinShake(card.querySelector('.sheet') || card);
+  paint();
+  /* Vérification automatique quand le code est complet : on
+   * attend 900 ms sans nouvelle frappe (comme le coffre) pour
+   * laisser finir un code à 6 chiffres commencé par 4. */
+  let pinTimer = null;
+  let pinBusy = false;
+  const attemptPublish = async () => {
+    if (pinBusy || code.length < 4) return;
+    pinBusy = true;
+    const ok = await verifyPublishPin(code);
+    pinBusy = false;
+    if (ok) { m.close(); cb(true); }
+    else { toast('Code incorrect'); code = ''; paint(); shake(); }
+  };
+  card.querySelector('#pk').addEventListener('click', (e) => {
     const b = e.target.closest('[data-k]');
     if (!b) return;
     const k = b.dataset.k;
@@ -1365,11 +1381,8 @@ function askPublishPin(cb) {
     if (code.length >= 6) return;
     code += k;
     paint();
-    if (code.length >= 4) {
-      const ok = await verifyPublishPin(code);
-      if (ok) { m.close(); cb(true); }
-      else { toast('Code incorrect'); code = ''; paint(); shake(); }
-    }
+    clearTimeout(pinTimer);
+    if (code.length >= 4) pinTimer = setTimeout(() => { void attemptPublish(); }, 900);
   });
   card.querySelector('[data-cancel]')?.addEventListener('click', () => { m.close(); cb(false); });
 }

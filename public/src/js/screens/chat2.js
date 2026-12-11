@@ -9,7 +9,7 @@ import {
 } from '../core/api.js?v=9';
 import { icon, esc, on, qs, qsa } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
-import { toast } from '../ui/kit.js';
+import { toast, pinShake, askPin } from '../ui/kit.js';
 
 /* ==================== CHAT V2 — écran neuf ====================
  * Sources : /api/chat/v2/* (contacts, annuaire, thread, send, lire,
@@ -418,7 +418,7 @@ function peerLockHtml(peer) {
     '<span class="tiny">Conversation privée — déverrouillez pour lire</span></div>' +
     (bio ? '<button class="tg-fab" id="lockbio" aria-label="Déverrouiller par biométrie" style="position:static;width:60px;height:60px" title="Biométrie">' + icon('shield') + '</button>' : '') +
     '<div id="lockerr" class="tiny" style="color:#f87171;min-height:16px"></div>' +
-    '<div id="lockdots" style="display:flex;gap:14px;justify-content:center"></div>' +
+    '<div id="lockdots" class="pindots" style="margin:0" aria-live="polite"></div>' +
     '<div style="display:grid;grid-template-columns:repeat(3,60px);gap:12px;justify-content:center">' +
       ['1','2','3','4','5','6','7','8','9','','0','⌫'].map((k) =>
         k === '' ? '<span></span>'
@@ -447,11 +447,12 @@ function showPeerLock(root, peer, onCancel) {
   });
 }
 
+/* Rien au départ ; une bulle par chiffre tapé, centrées. */
 function paintDots(root, n) {
   const box = qs('#lockdots', root);
-  if (box) box.innerHTML = Array.from({ length: 6 }, (_, i) =>
-    '<span style="width:12px;height:12px;border-radius:50%;' +
-    'background:' + (i < n ? '#a855f7' : 'rgba(255,255,255,.18)') + '"></span>').join('');
+  if (box) box.innerHTML = n > 0
+    ? Array.from({ length: n }, () => '<span class="pindot on"></span>').join('')
+    : '';
 }
 
 async function tryUnlockBio(root, onOk) {
@@ -524,6 +525,7 @@ function bindPeerLock(root, peer, onOk, onCancel) {
       if (pin.length === 6) {
         if (err) err.textContent = 'Code incorrect';
         pin = ''; paintDots(root, 0);
+        pinShake(root);
       }
     }
   });
@@ -673,12 +675,14 @@ function bindNewContact(root) {
     const b = e.target.closest('[data-netadd]');
     if (!b) return;
     const peer = b.dataset.netadd;
-    const pin = prompt('Code PIN — ajout au réseau (1 USD) pour débloquer la discussion :');
-    if (pin == null) return;
-    b.disabled = true;
-    try {
-      await networkRequest({ destinataire: peer, pin: String(pin).trim() });
-      netReqs = await loadNetReqs();
+    let pinOk = false;
+    const pin = await askPin({
+      title: 'Ajout au réseau',
+      lead: 'Ajout au réseau (1 USD) pour débloquer la discussion.',
+      verify: async (p) => { try { await networkRequest({ destinataire: peer, pin: p }); pinOk = true; return true; } catch { return false; } },
+    });
+    if (!pin || !pinOk) return;
+    netReqs = await loadNetReqs();
       toast('Demande réseau envoyée — 1 USD gelé 12 h');
       paintHome();
     } catch (err) {
@@ -783,12 +787,16 @@ function bindNewContact(root) {
 
   /* Demandes d'amitie : reponse = PIN du compte (le backend exige la
    * preuve pour liberer le 1 USD gele). */
-  const askPin = () => {
-    const p = window.prompt('Entrez votre code PIN pour confirmer');
-    return p ? p.trim() : null;
-  };
+  /* Même popup PIN partout : vide au départ, bulles au centre
+   * pendant la saisie, refus avec secousse façon iPhone.
+   * Le serveur a déjà vu le PIN : on ne revérifie pas. */
+  const askPinLocal = () => askPin({
+    title: 'Confirmer',
+    lead: 'Entre ton code PIN pour confirmer.',
+    verify: (p) => /^\d{4,6}$/.test(p),
+  });
   on(root, '[data-netaccept]', 'click', async (el) => {
-    const pin = askPin();
+    const pin = await askPinLocal();
     if (!pin) return;
     el.disabled = true;
     try {
@@ -801,7 +809,7 @@ function bindNewContact(root) {
     }
   });
   on(root, '[data-netreject]', 'click', async (el) => {
-    const pin = askPin();
+    const pin = await askPinLocal();
     if (!pin) return;
     el.disabled = true;
     try {
@@ -1573,12 +1581,14 @@ export function mount(root, ctx) {
     /* Invitation refusee → ajout au reseau 1 USD (PIN) pour debloquer. */
     on(root, '[data-netadd]', 'click', async (el) => {
       const peer = el.dataset.netadd;
-      const pin = prompt('Code PIN — ajout au réseau (1 USD) pour débloquer la discussion :');
-      if (pin == null) return;
-      el.disabled = true;
-      try {
-        await networkRequest({ destinataire: peer, pin: String(pin).trim() });
-        notifsCache = null;
+      let pinOk = false;
+      const pin = await askPin({
+        title: 'Ajout au réseau',
+        lead: 'Ajout au réseau (1 USD) pour débloquer la discussion.',
+        verify: async (p) => { try { await networkRequest({ destinataire: peer, pin: p }); pinOk = true; return true; } catch { return false; } },
+      });
+      if (!pin || !pinOk) return;
+      notifsCache = null;
         toast('Demande réseau envoyée — 1 USD gelé 12 h');
         window.__uqRender?.();
       } catch (e) {

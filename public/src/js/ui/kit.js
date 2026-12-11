@@ -1,6 +1,24 @@
 import { icon, qs } from '../core/dom.js?v=3';
 
 const layer = () => qs('#layer');
+
+/* Secousse façon iPhone quand un code PIN est refusé :
+ * va-et-vient rapide qui s'amortit, comme sur iOS. */
+export function pinShake(el) {
+  if (!el || typeof el.animate !== 'function') return;
+  const w = el.closest ? (el.closest('.sheet, .lockwrap, #peerlock') || el) : el;
+  try {
+    w.animate([
+      { transform: 'translateX(0)' },
+      { transform: 'translateX(-12px)' },
+      { transform: 'translateX(10px)' },
+      { transform: 'translateX(-8px)' },
+      { transform: 'translateX(6px)' },
+      { transform: 'translateX(-3px)' },
+      { transform: 'translateX(0)' },
+    ], { duration: 420, easing: 'ease-in-out' });
+  } catch { /* animation non supportée : le refus reste signalé par le texte */ }
+}
 let pop = null;
 let popAnchor = null;
 
@@ -51,6 +69,71 @@ export function sheet({ title, lead = '', body = '', actions = '', wide = false 
     (actions ? '<div style="margin-top:14px">' + actions + '</div>' : ''),
     opts
   );
+}
+
+/* Popup PIN commun (même règle partout) : rien au départ, une bulle
+ * centrée par chiffre tapé, validation automatique à 4-6 chiffres
+ * si verify(pin) accepte, secousse façon iPhone s'il refuse.
+ * Résout le PIN accepté, ou null si l'utilisateur annule. */
+export function askPin({ title = 'Code PIN', lead = '', verify } = {}) {
+  return new Promise((resolve) => {
+    let code = '';
+    let busy = false;
+    let done = false;
+    const m = sheet({
+      title,
+      lead: lead || 'Saisis ton code PIN (4 à 6 chiffres).',
+      body:
+        '<div class="pindots" id="askpindots" aria-live="polite"></div>' +
+        '<div class="keypad" id="askpinkeys">' +
+        ['1','2','3','4','5','6','7','8','9','','0','del'].map((k) =>
+          k === '' ? '<span></span>' : '<button type="button" class="key" data-k="' + k + '">' + (k === 'del' ? '⌫' : k) + '</button>').join('') +
+        '</div>',
+      actions: '<button type="button" class="btn ghost" style="width:100%" data-cancel>Annuler</button>',
+    }, {
+      onClose: () => { if (!done) { done = true; resolve(null); } },
+    });
+    const card = m.card || m;
+    const box = card.querySelector('#askpindots');
+    const paint = () => {
+      if (box) box.innerHTML = code
+        ? Array.from({ length: code.length }, () => '<span class="pindot on"></span>').join('')
+        : '';
+    };
+    paint();
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      m.close();
+      resolve(value);
+    };
+    let timer = null;
+    const attempt = async () => {
+      if (busy || done || code.length < 4) return;
+      busy = true;
+      let ok = false;
+      try { ok = !!(await verify(code)); } catch { ok = false; }
+      busy = false;
+      if (done) return;
+      if (ok) { finish(code); return; }
+      toast('Code incorrect');
+      code = '';
+      paint();
+      pinShake(card);
+    };
+    card.querySelector('#askpinkeys')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-k]');
+      if (!b || busy || done) return;
+      const k = b.dataset.k;
+      if (k === 'del') { code = code.slice(0, -1); paint(); return; }
+      if (code.length >= 6) return;
+      code += k;
+      paint();
+      clearTimeout(timer);
+      if (code.length >= 4) timer = setTimeout(() => { void attempt(); }, 900);
+    });
+    card.querySelector('[data-cancel]')?.addEventListener('click', () => finish(null));
+  });
 }
 
 /* ---------- popover ancré (verre transparent) ---------- */

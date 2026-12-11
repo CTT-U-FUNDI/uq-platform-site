@@ -3,7 +3,7 @@
  * conversion : local + file de synchro hors-ligne). */
 
 import { icon, esc, on, qs } from '../../../core/dom.js?v=3';
-import { toast, sheet } from '../../../ui/kit.js';
+import { toast, sheet, pinShake } from '../../../ui/kit.js';
 import { loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets } from '../../wallet.js?v=12';
 
 export function paintCryptoBox(root) {
@@ -56,7 +56,7 @@ function openBuyCrypto(code) {
       '<p class="tiny" style="margin:8px 0 10px">1 ' + code + ' ≈ ' +
         (asset.usd / asset.borbUsd).toLocaleString('fr-FR', { maximumFractionDigits: 6 }) +
         ' BORB' + (off ? ' · mode hors-ligne' : '') + '</p>' +
-      '<div class="conv-pin"><input class="inp" id="cypin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/>' +
+      '<div class="conv-pin"><input class="inp" id="cypin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"/>' +
       '<span class="lock">' + icon('lock') + '</span></div>',
     actions: '<button class="btn" style="width:100%" data-go>Acheter</button>'
   });
@@ -79,9 +79,10 @@ function openBuyCrypto(code) {
   m.card.querySelector('[data-go]').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     const amt = amtOf(), pin = pinEl.value.trim();
+    if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); pinShake(pinEl); return; }
     btn.disabled = true;
     const r = await convertAssets(uq, 'BORB', code, amt, pin);
-    if (!r.ok) { btn.disabled = false; toast(r.error || 'Achat impossible'); return; }
+    if (!r.ok) { btn.disabled = false; toast(r.error || 'Achat impossible'); if (/pin|code/i.test(r.error || '')) pinShake(pinEl); return; }
     m.close();
     toast('≈ ' + (r.got != null ? r.got.toLocaleString('fr-FR', { maximumFractionDigits: 8 }) : '—') +
       ' ' + code + ' achetés' + (r.local ? ' (synchro en attente)' : ''));
