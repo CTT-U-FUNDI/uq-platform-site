@@ -743,6 +743,25 @@ export function cryptoHeld() {
   return m;
 }
 
+const IDEM_KEY = 'uq_convert_idem_v1';
+function convertIdemKey(uq, from, to, amt) {
+  const fp = [uq, from, to, Number(amt)].join('|');
+  try {
+    const saved = JSON.parse(localStorage.getItem(IDEM_KEY) || 'null');
+    if (saved && saved.fp === fp && saved.key && Date.now() - saved.ts < 24 * 3600 * 1000) {
+      saved.ts = Date.now();
+      try { localStorage.setItem(IDEM_KEY, JSON.stringify(saved)); } catch {}
+      return saved.key;
+    }
+  } catch {}
+  let key = '';
+  try { if (typeof crypto !== 'undefined' && crypto.randomUUID) key = crypto.randomUUID(); } catch {}
+  if (!key) key = 'conv_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  try { localStorage.setItem(IDEM_KEY, JSON.stringify({ fp, key, ts: Date.now() })); } catch {}
+  return key;
+}
+function clearConvertIdem() { try { localStorage.removeItem(IDEM_KEY); } catch {} }
+
 /* Conversion mutualisée BORB→crypto / crypto→fiat… : PIN local hors-ligne,
  * API en ligne, repli local sur erreur réseau. Retourne {ok,got?,error?,local?}. */
 export async function convertAssets(uq, from, to, amt, pin) {
@@ -760,8 +779,14 @@ export async function convertAssets(uq, from, to, amt, pin) {
     return r.ok ? { ok: true, got: r.got, local: true } : r;
   };
   if (W.online === false) return local();
+  /* Clé anti-doublon : créée UNE fois par tentative, gardée dans le
+   * stockage local tant que le résultat n'est pas certain. Si la
+   * réponse se perd puis que l'utilisateur réessaie avec les mêmes
+   * paramètres, la même clé repart : le serveur renvoie la conversion
+   * d'origine sans débiter une deuxième fois. */
+  const idemKey = convertIdemKey(uq, from, to, amt);
   try {
-    const r = await walletsConvert({ uq_number: uq, from, to, amount: amt, pin });
+    const r = await walletsConvert({ uq_number: uq, from, to, amount: amt, pin, idempotency_key: idemKey });
     if (r && r.status === 'success') {
       /* Montant réellement reçu = réponse serveur, jamais l'aperçu.
        * Compte convert renvoie amount_to ; l'autre endpoint amount_out.
@@ -773,13 +798,20 @@ export async function convertAssets(uq, from, to, amt, pin) {
       const gotRaw = r.amount_to != null ? r.amount_to : r.amount_out;
       const got = Number(gotRaw);
       const known = Number.isFinite(got) && got > 0;
-      return { ok: true, got: known ? got : null, fee: Number(r.fee) || 0, confirmed: true };
+      clearConvertIdem();
+      return { ok: true, got: known ? got : null, fee: Number(r.fee) || 0, confirmed: true, dedupe: r.dedupe === true };
     }
+    /* Refus net du serveur : rien n'a été converti, la clé peut partir. */
+    clearConvertIdem();
     return { ok: false, error: (r && r.message) || 'Conversion refusée' };
   } catch (err) {
     if (err && err.status && err.status < 500) {
+      clearConvertIdem();
       return { ok: false, error: err.message || 'Conversion refusée' };
     }
+    /* Coupure : résultat inconnu. On GARDE la clé (stockage local)
+     * pour qu'un nouvel essai avec les mêmes paramètres rejoue la
+     * même conversion côté serveur, sans second débit. */
     /* Coupure sans réponse claire (réseau, timeout, 5xx bascule) :
      * la requête a PU atteindre le serveur et convertir. On ne dit
      * surtout pas « échec » : l'écran pousserait à réessayer et le
