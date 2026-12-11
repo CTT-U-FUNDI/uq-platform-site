@@ -83,8 +83,7 @@ function openBuyCrypto(code) {
     btn.disabled = true;
     const r = await convertAssets(uq, 'BORB', code, amt, pin);
     if (!r.ok) { btn.disabled = false; toast(r.error || 'Achat impossible'); if (/pin|code/i.test(r.error || '')) pinShake(pinEl); return; }
-    m.close();
-    toast('≈ ' + (r.got != null ? r.got.toLocaleString('fr-FR', { maximumFractionDigits: 8 }) : '—') +
+    toast((r.got != null ? r.got.toLocaleString('fr-FR', { maximumFractionDigits: 8 }) : '—') +
       ' ' + code + ' achetés' + (r.local ? ' (synchro en attente)' : ''));
     loadWallet(true).then(() => window.__uqRender?.());
     window.__uqRender?.();

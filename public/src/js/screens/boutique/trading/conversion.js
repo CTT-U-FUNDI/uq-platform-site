@@ -137,6 +137,12 @@ export function paintConversionTab(root) {
     const btn = document.createElement('button');
     btn.className = 'btn'; btn.style.width = '100%'; btn.textContent = 'Confirmer ' + fmtN(amt) + ' ' + from;
     btn.addEventListener('click', async () => {
+      if (btn.dataset.done) {
+        m.close();
+        amtInp.value = '';
+        loadWallet(true).then(() => { paintBal(); preview(); });
+        return;
+      }
       const pin = m.card.querySelector('#cpin').value || '';
       const pinEl = m.card.querySelector('#cpin');
       if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); pinShake(pinEl); return; }
@@ -145,10 +151,26 @@ export function paintConversionTab(root) {
         const uq = localStorage.getItem('uq_number') || '';
         const r = await convertAssets(uq, from, to, amt, pin);
         if (r.ok) {
-          m.close();
-          toast('≈ ' + (r.got != null ? fmtR(r.got) : '—') + ' ' + to + ' crédités' + (r.local ? ' (synchro en attente)' : ''));
-          amtInp.value = '';
-          loadWallet(true).then(() => { paintBal(); preview(); });
+          /* Confirme le résultat AVANT de clore : montant reçu réel
+           * (réponse serveur), pas l'aperçu (« ≈ » retiré en ligne). */
+          const gotTxt2 = r.got != null ? fmtR(r.got) + ' ' + to : '— ' + to;
+          const recap = m.card.querySelector('.conv-recap');
+          if (recap) {
+            const second = recap.querySelectorAll('.li')[1];
+            if (second) {
+              const bEl = second.querySelector('b');
+              const sEl = second.querySelector('span span') || second.querySelectorAll('span')[1];
+              if (bEl) bEl.textContent = gotTxt2;
+              if (sEl) sEl.textContent = r.local ? 'tu recevras (hors-ligne, synchro en attente)' : 'reçu confirmé par le serveur';
+            }
+          }
+          btn.disabled = false;
+          btn.textContent = 'Terminé — ' + gotTxt2 + ' reçus';
+          /* Le bouton d'origine (async, ce handler) est toujours actif :
+           * on marque le succès pour qu'un nouveau tap ferme au lieu
+           * de relancer une conversion. */
+          btn.dataset.done = '1';
+          return;
         } else { toast(r.error || 'Conversion refusée'); if (/pin|code/i.test(r.error || '')) pinShake(pinEl); }
       } catch (e) { toast(e && e.message ? e.message : 'Conversion impossible'); }
       btn.disabled = false;
