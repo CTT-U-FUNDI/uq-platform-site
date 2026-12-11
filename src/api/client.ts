@@ -1,4 +1,4 @@
-﻿import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosError, AxiosInstance } from 'axios';
 import { Capacitor } from '@capacitor/core';
 import { CapacitorHttp } from '@capacitor/core';
 
@@ -12,14 +12,13 @@ const envUrl = (import.meta as any).env?.VITE_API_URL;
  * direct et se faisait bloquer par CORS (localhost:3000 absent des
  * origines autorisees). On garde '' dans API_BASES pour le failover. */
 const PRIMARY_BASE = envUrl || ((import.meta as any).env?.DEV ? '' : 'https://api.uqplatform.com');
-/* Fallbacables : -jzhh = service live actuel ; api.uqplatform.com et
- * uq-platform-api.onrender.com = anciens services suspendus (gardés
- * en dernier recours si le domaine custom est re-pointé). */
+/* Fallbacables : -jzhh = service live actuel. L’ancien service suspendu
+ * (uq-platform-api.onrender.com, 503 permanent) est RETIRÉ : un 503 HTML
+ * y était pris pour une « vraie réponse » et bloquait la bascule, d’où
+ * l’écran « Souci côté serveur » à la connexion. */
 const API_BASES: string[] = [...new Set([
   PRIMARY_BASE,
   'https://uq-platform-api-jzhh.onrender.com',
-  'https://api.uqplatform.com',
-  'https://uq-platform-api.onrender.com',
 ])];
 const API_BASE = PRIMARY_BASE;
 
@@ -130,14 +129,15 @@ if (isNative) {
     /* URL absolue → une seule base ; URL relative → essai sur chaque base. */
     const bases = isAbsolute ? [''] : API_BASES;
     let lastErr: unknown;
-    for (const base of bases) {
+    for (let baseIndex = 0; baseIndex < bases.length; baseIndex += 1) {
+      const base = bases[baseIndex];
       let url = path;
       if (!isAbsolute) {
         url = base.replace(/\/$/, '') + (path.startsWith('/') ? path : '/' + path);
       }
       try {
         const r = await nativeRequest({ url, method, headers, data: body, params });
-        return {
+        const response = {
           data: r.data,
           status: r.status,
           statusText: '',
@@ -145,10 +145,26 @@ if (isNative) {
           config,
           request: {},
         };
+        /* 5xx = un serveur qui ne répond pas bien (service suspendu,
+         * erreur interne) : on essaie la base suivante. Sans cela, un
+         * 503 permanent bloquait le login (« Souci côté serveur »). */
+        if (r.status >= 500 && baseIndex < bases.length - 1) {
+          continue;
+        }
+        if (!config.validateStatus || config.validateStatus(r.status)) return response;
+        throw Object.assign(new Error(`Request failed with status code ${r.status}`), {
+          config,
+          response,
+          status: r.status,
+        });
       } catch (e) {
         lastErr = e;
-        // une réponse HTTP reçue = pas de bascule
-        if ((e as any)?.response || (e as any)?.status) throw e;
+        /* Une réponse HTTP reçue (4xx/5xx métier) ne bascule pas, SAUF
+         * 5xx : le serveur joint est en panne, l’autre base doit prendre
+         * le relais. Sans cela, un 503 HTML (service suspendu) restait
+         * l’erreur finale affichée à la connexion. */
+        const st = (e as any)?.response?.status ?? (e as any)?.status;
+        if (((e as any)?.response || (e as any)?.status) && !(typeof st === 'number' && st >= 500)) throw e;
       }
     }
     throw lastErr;
@@ -163,6 +179,36 @@ api.interceptors.request.use((config) => {
   }
   return config;
 });
+
+/* Web Axios requests also need the base failover used by apiFetch. On
+ * retente sur l’autre base quand la réponse est un 5xx (serveur en
+ * panne, service suspendu) OU une erreur réseau — y compris les POST
+ * comme le login : sans cela, un 503 HTML ou une origine refusée
+ * tombait directement sur l'écran « Souci côté serveur ». */
+if (!isNative) {
+  api.interceptors.response.use(
+    (response) => response,
+    (error: unknown) => {
+      const axiosError = error as AxiosError;
+      const config = axiosError.config;
+      if (
+        !config ||
+        axios.isCancel(error) ||
+        /^https?:\/\//i.test(config.url || '')
+      ) {
+        return Promise.reject(error);
+      }
+      const st = axiosError.response?.status;
+      if (st && st < 500) return Promise.reject(error);
+
+      const currentBaseIndex = API_BASES.indexOf(config.baseURL ?? API_BASE);
+      const nextBase = API_BASES[currentBaseIndex + 1];
+      if (currentBaseIndex < 0 || !nextBase) return Promise.reject(error);
+
+      return api.request({ ...config, baseURL: nextBase, __uqRetried: true } as any);
+    },
+  );
+}
 
 // ===== Mode hors-ligne : cache lecture seule =====
 // Les GET sont mis en cache ; sans reseau on sert le cache (lecture seule,

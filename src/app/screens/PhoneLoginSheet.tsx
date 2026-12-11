@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Icon } from '../../components/ui/Icon';
+import { PopupErreur } from '../../components/ui/PopupErreur';
+import { classerErreur, erreurSaisie, type MessageErreur } from '../../lib/messagesErreur';
 import { ZandoMark } from '../_hors_v3/components/ZandoMark';
 import {
   checkPhone,
   confirmOtp,
-  describeError,
   requestOtp,
 } from '../../v2/lib/api';
 import '../foundation/theme.css';
@@ -41,7 +42,10 @@ export function PhoneLoginSheet({ open, onClose }: Props) {
   const [code, setCode] = useState('');
   const [jeton, setJeton] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<MessageErreur | null>(null);
+  const [popup, setPopup] = useState<MessageErreur | null>(null);
+  const afficherErreur = (m: MessageErreur) => { setError(m); setPopup(m); };
+  const fermerPopup = () => { setPopup(null); setError(null); };
   const [info, setInfo] = useState('');
 
   if (!open) return null;
@@ -53,7 +57,7 @@ export function PhoneLoginSheet({ open, onClose }: Props) {
     setNational('');
     setCode('');
     setJeton('');
-    setError('');
+    setError(null);
     setInfo('');
   };
 
@@ -63,9 +67,10 @@ export function PhoneLoginSheet({ open, onClose }: Props) {
   };
 
   const envoyerCode = async () => {
-    if (!estNumeroRdc(national) || busy) return;
+    if (busy) return;
+    if (!estNumeroRdc(national)) { afficherErreur(erreurSaisie('Numéro invalide', 'Ce numéro ne respecte pas le format RDC : 9 chiffres, commence par 8 ou 9.', 'Vérifie ton numéro, puis réessaie.')); return; }
     setBusy(true);
-    setError('');
+    setError(null);
     setInfo('');
     try {
       const check = await checkPhone(telephoneComplet);
@@ -85,16 +90,17 @@ export function PhoneLoginSheet({ open, onClose }: Props) {
           : `Code envoyé par SMS au ${telephoneComplet}.`,
       );
     } catch (e) {
-      setError(describeError(e, 'Envoi du code impossible.'));
+      afficherErreur(classerErreur(e, 'Envoi du code impossible.'));
     } finally {
       setBusy(false);
     }
   };
 
   const verifierCode = async () => {
-    if (code.trim().length < 4 || busy) return;
+    if (busy) return;
+    if (code.trim().length < 4) { afficherErreur(erreurSaisie('Code trop court', 'Le code reçu par SMS fait moins de 4 chiffres.', 'Écris le code complet reçu par SMS.')); return; }
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       const res = await confirmOtp(jeton, code.trim());
       if (res.httpStatus >= 400 || res.status !== 'success' || res.verifie === false) {
@@ -102,7 +108,7 @@ export function PhoneLoginSheet({ open, onClose }: Props) {
       }
       setEtape('verifie');
     } catch (e) {
-      setError(describeError(e, 'Vérification impossible.'));
+      afficherErreur(classerErreur(e, 'Vérification impossible.'));
     } finally {
       setBusy(false);
     }
@@ -212,7 +218,7 @@ export function PhoneLoginSheet({ open, onClose }: Props) {
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2 }}>
               <button
                 type="button"
-                onClick={() => { setEtape('numero'); setCode(''); setError(''); setInfo(''); }}
+                onClick={() => { setEtape('numero'); setCode(''); setError(null); setInfo(''); }}
                 style={{ background: 'none', border: 'none', color: '#9aa0aa', fontSize: 12, cursor: 'pointer', padding: 4 }}
               >
                 ← Changer de numéro
@@ -253,9 +259,10 @@ export function PhoneLoginSheet({ open, onClose }: Props) {
           </div>
         )}
 
-        {error && <p style={{ color: '#f43f5e', fontSize: 12.5, marginTop: 14, textAlign: 'center' }}>{error}</p>}
+        {error && <p style={{ color: '#f43f5e', fontSize: 12.5, marginTop: 14, textAlign: 'center' }}>{error.titre}. {error.texte}</p>}
         {info && <p style={{ color: '#8CD4FF', fontSize: 11.5, marginTop: 10, textAlign: 'center', lineHeight: 1.4 }}>{info}</p>}
       </div>
+      <PopupErreur erreur={popup} onClose={fermerPopup} />
     </div>
   );
 }

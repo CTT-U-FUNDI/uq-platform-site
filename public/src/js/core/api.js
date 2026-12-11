@@ -17,12 +17,11 @@ const NATIVE_APP = (() => {
 const IS_LOCAL_WEB = !NATIVE_APP && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const BASES = IS_LOCAL_WEB ? [''] : [
   /* Service live actuel (srv-dc4uems9v7es738f08fg recréé → URL -jzhh).
-   * api.uqplatform.com et uq-platform-api.onrender.com pointent encore
-   * vers l'ancien service suspendu — gardés en fallback le temps que le
-   * domaine custom soit re-pointé dans le dashboard Render. */
+   * L’ancien service suspendu (uq-platform-api.onrender.com, 503 HTML
+   * permanent) est RETIRÉ : il bloquait la bascule automatique et
+   * l’appel semblait ne jamais aboutir. */
   'https://uq-platform-api-jzhh.onrender.com',
   'https://api.uqplatform.com',
-  'https://uq-platform-api.onrender.com',
 ];
 
 const TOKEN_KEY = 'uq.api.token';
@@ -136,7 +135,7 @@ export async function api(path, opts = {}) {
   /* lastErr peut être un objet {status:0} (plugin natif en échec) — on
    * normalise en Error pour que les écrans affichent un vrai message. */
   if (lastErr instanceof Error) throw lastErr;
-  throw new Error('Serveur injoignable — vérifie ta connexion.');
+  throw new Error('Connexion impossible. Vérifie tes données mobiles ou ton Wi-Fi, puis réessaie.');
 }
 
 export const get = (p) => api(p);

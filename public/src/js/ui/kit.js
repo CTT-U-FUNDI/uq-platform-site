@@ -125,3 +125,32 @@ export function confirmDialog({ title, text, ok = 'Confirmer', danger = false })
 export function bindBack(root, fn) {
   qs('[data-back]', root)?.addEventListener('click', fn);
 }
+
+/* ---------- erreurs lisibles : titre + explication + action ----------
+ * Même règle que le React (lib/messagesErreur.ts) : jamais le texte
+ * technique du navigateur. On lit le statut HTTP si présent. */
+export function classerErreurSim(e, fallback = 'Cette action n’a pas abouti.') {
+  const st = (e && (e.status ?? (e.response && e.response.status))) || 0;
+  const msg = String((e && (e.message || (e.response && e.response.data && (e.response.data.message || e.response.data.error)))) || '');
+  const bas = msg.toLowerCase();
+  if (st >= 500) return { titre: 'Serveur momentanément indisponible', texte: 'Le serveur UQ ne répond pas bien en ce moment. Ce n’est pas un problème de ta saisie.', action: 'Réessaie dans quelques minutes.' };
+  if (!st || /network error|failed to fetch|load failed|injoignable|hors ligne|hors-ligne/.test(bas)) return { titre: 'Connexion impossible', texte: 'Ton téléphone n’a pas pu joindre le serveur UQ.', action: 'Vérifie tes données mobiles ou ton Wi-Fi, puis réessaie.' };
+  if (/timeout|délai dépassé|delai depasse/.test(bas)) return { titre: 'Le serveur met du temps à répondre', texte: 'Le serveur UQ est peut-être en train de démarrer.', action: 'Attends un instant, puis réessaie.' };
+  if (st === 429 || /trop de tentative/.test(bas)) return { titre: 'Trop de tentatives', texte: 'Tu as fait trop d’essais en peu de temps.', action: 'Attends quelques minutes, puis réessaie.' };
+  if (st === 404) return { titre: 'Introuvable', texte: 'Ce que tu cherches n’existe pas ou plus.', action: 'Vérifie l’information saisie, puis réessaie.' };
+  if (st === 403) return { titre: 'Accès refusé', texte: 'Le serveur a refusé cette action pour ton compte.', action: 'Vérifie que tu es bien connecté, puis réessaie.' };
+  if (st === 401 && /pin/.test(bas)) return { titre: 'Code PIN incorrect', texte: 'Ce code PIN ne correspond pas.', action: 'Vérifie les chiffres du PIN, puis réessaie.' };
+  if (st === 401) return { titre: 'Session expirée', texte: 'Ta session a expiré ou tes identifiants sont refusés.', action: 'Reconnecte-toi à ton compte UQ.' };
+  if (msg && msg.length <= 180 && !/network error|failed to fetch|http \d{3}/i.test(msg)) return { titre: 'Données à corriger', texte: msg, action: 'Vérifie l’information saisie, puis réessaie.' };
+  return { titre: 'Une erreur est survenue', texte: fallback, action: 'Vérifie ta connexion, puis réessaie.' };
+}
+
+export function toastErreur(e, fallback) {
+  const m = e && e.titre && e.texte ? e : classerErreurSim(e, fallback);
+  toast(m.titre + '. ' + m.texte + ' ' + (m.action || ''), 4200);
+  return m;
+}
+
+export function toastSaisie(titre, texte, action) {
+  toast(titre + '. ' + texte + ' ' + (action || ''), 4200);
+}

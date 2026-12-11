@@ -5,7 +5,7 @@
  * (prenom@zando.uq / @ufundi.uq), jamais une adresse inventee. */
 import { icon, esc, on, qs, qsa } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
-import { toast, closeAll } from '../ui/kit.js';
+import { toast, toastErreur, toastSaisie, closeAll } from '../ui/kit.js';
 import { hasSession } from '../core/api.js?v=9';
 
 const FOLDERS = [
@@ -257,7 +257,7 @@ function composeSheet(prefill = {}) {
     const toV = (qs('#uqmail-to', card)?.value || '').trim().toLowerCase();
     const subjV = (qs('#uqmail-subject', card)?.value || '').trim();
     const bodyV = (qs('#uqmail-body', card)?.value || '').trim();
-    if (!toV) { toast('Adresse du destinataire requise'); return; }
+    if (!toV) { toastSaisie('Adresse manquante', 'Tu n’as pas écrit l’adresse du destinataire.', 'Écris une adresse UQ, par exemple nom@zando.uq.'); return; }
     const btn = qs('#uqmail-send', card);
     if (btn) { btn.disabled = true; btn.textContent = 'Envoi…'; }
     try {
@@ -269,7 +269,7 @@ function composeSheet(prefill = {}) {
       window.__uqRender?.();
     } catch (e) {
       if (btn) { btn.disabled = false; btn.innerHTML = icon('send') + ' Envoyer'; }
-      toast((e && e.message) || 'Envoi impossible');
+      toastErreur(e, 'Ton message n’a pas été envoyé.');
     }
   });
 }
