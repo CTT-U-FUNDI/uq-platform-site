@@ -14,6 +14,8 @@ export function current() {
   const seg = (path || '').split('/').filter(Boolean).map((s) => decodeURIComponent(s));
   const put = (k, v) => { if (v && !params.has(k)) params.set(k, v); };
   if (seg[0] === 'listing') put('id', seg[1]);
+  if (seg[0] === 'item') put('id', seg[1]);
+  if (seg[0] === 'shop') put('slug', seg[1]);
   if (seg[0] === 'b') put('slug', seg[1]);
   if (seg[0] === 'chat') put('id', seg[1]);
   if (seg[0] === 'u') put('handle', seg[1]);

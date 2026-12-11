@@ -302,6 +302,10 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
               </button>
             );
           })()}
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14, fontSize: 12.5 }}>
+            <a href="?creation=1" onClick={(e) => { e.preventDefault(); onCreate?.(); }} style={{ color: 'var(--au-v)', fontWeight: 700, textDecoration: 'none' }}>Créer un compte</a>
+            <button type="button" onClick={() => setPhoneOpen(true)} style={{ background: 'none', border: 'none', color: '#cfd6e4', fontWeight: 600, cursor: 'pointer', fontSize: 12.5, padding: 0 }}>Connexion par téléphone</button>
+          </div>
           {error && step === 'account' && (
             <p id="auth-account-error" className="au-err" role="alert" style={{ textAlign: 'center', marginTop: 12 }}>{error.titre}. {error.texte}</p>
           )}

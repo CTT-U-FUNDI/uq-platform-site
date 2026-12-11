@@ -250,7 +250,7 @@ export function FeedScreen({ onOpenItem, refreshSignal = 0 }: {
 
   const share = async (id: string, label: string) => {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/#/item/${id}`);
+      await navigator.clipboard.writeText(`${window.location.origin}/sim/index.html#/listing/${encodeURIComponent(id)}`);
     } catch { /* clipboard indisponible */ }
     interactZando(id, 'share').catch(() => {});
     toast(`Lien copié · ${label}`);
