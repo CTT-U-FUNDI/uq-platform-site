@@ -1,13 +1,25 @@
 import { state, save, resetAll, setPin, fmtUsd, RATE } from '../core/store.js?v=2';
 import { cachedRate, ratesLiveCached, rateValue } from '../core/api.js?v=9';
-import { clearSession } from '../core/api.js?v=9';
+import { clearSession, setToken } from '../core/api.js?v=9';
 import { meData, loadMe } from '../core/remote.js';
 import { icon, esc, on, qs } from '../core/dom.js?v=3';
 import { back, go } from '../core/router.js';
 import { toast, sheet, confirmDialog } from '../ui/kit.js';
 import { THEMES, setTheme } from '../core/theme.js';
-import { preferencesGet, preferencesSet, pinSet, pinStatus, chatV2Contacts } from '../core/api.js?v=9';
+import { preferencesGet, preferencesSet, pinSet, pinStatus, chatV2Contacts, get as apiGet, post as apiPost } from '../core/api.js?v=9';
 import { VISIBILITE, NIVEAUX } from './profileEdit.js';
+
+const OWNER_UQ = 'UQ-00000001';
+const switchStateOf = (uq) => {
+  const cur = String(uq || '').toUpperCase();
+  if (cur === OWNER_UQ) return 'profil2';
+  /* Session ouverte par bascule : le terminal connaît son propriétaire. */
+  let from = '';
+  try { from = (localStorage.getItem('uq_switched_from') || '').toUpperCase(); } catch {}
+  if (from === OWNER_UQ && cur) return 'owner';
+  /* Un compte normal ne voit jamais le bouton, même si des clés persistent. */
+  return null;
+};
 
 function accountLine() {
   const d = meData();
@@ -46,7 +58,16 @@ export function render() {
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
       '<button class="li" data-privacy-open><span class="ico">' + icon('shield') + '</span>' +
         '<span class="txt"><b>Confidentialité du profil</b><span>qui voit tes infos sur ton profil public</span></span>' +
-        '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
+        '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
+      (switchStateOf(acc.uq) === 'profil2'
+        ? '<button class="li" data-switch-open><span class="ico">' + icon('users') + '</span>' +
+          '<span class="txt"><b>Basculer vers Profil 2</b><span>Coffre Propriétaire → Coffre Personnel</span></span>' +
+          '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>'
+        : switchStateOf(acc.uq) === 'owner'
+          ? '<button class="li" data-switch-open><span class="ico">' + icon('users') + '</span>' +
+            '<span class="txt"><b>Basculer vers Profil 1</b><span>Coffre Personnel → Coffre Propriétaire</span></span>' +
+            '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>'
+          : '') +
       '<button class="li" data-searchvis><span class="ico">' + icon('search') + '</span>' +
         '<span class="txt"><b>Qui peut me trouver</b><span>ta visibilité dans la recherche du chat</span></span>' +
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
@@ -177,6 +198,144 @@ export function mount(root) {
 
   /* Qui peut me trouver dans la recherche : search_visibility
    * (all|none|friends|all_except|friends_except) + exceptions CSV. */
+  /* Basculer vers Profil 2 / Profil 1 : copie du bouton v2
+   * (ProfileSwitchSheet) dans les réglages actuels.
+   * - Le numéro visé vient de l'API owner (/distribution/delis pour
+   *   profil 2, /distribution/treasury pour propriétaire), sinon de la
+   *   mémoire du terminal ; saisie manuelle en dernier recours.
+   * - L'email visé vient de la même API ou de la mémoire. Il n'est
+   *   demandé que s'il est inconnu.
+   * - Le mot de passe tapé est celui de l'autre compte. Il n'est jamais
+   *   gardé.
+   * - Trois temps comme une connexion : step1 (avec l'en-tête
+   *   X-Switch-From = numéro de la session actuelle), step2 (email +
+   *   mot de passe, jusqu'à 3 tours si « attempt_required »), finalize.
+   *   Le nouveau jeton remplace l'ancien.
+   * - Bouton visible seulement : session propriétaire (vers profil 2),
+   *   ou session ouverte par bascule (vers profil 1). */
+  qs('[data-switch-open]', root)?.addEventListener('click', async () => {
+    const curUq = (localStorage.getItem('uq_number') || '').toUpperCase();
+    const state = switchStateOf(curUq);
+    if (!state) { toast('Bascule indisponible pour ce compte'); return; }
+    const targetLabel = state === 'profil2' ? 'Profil 2' : 'Profil 1';
+    const memoKey = state === 'profil2' ? 'uq_linked_p2' : 'uq_linked_owner';
+    const EMAIL_KEY = 'uq_switch_emails';
+    const lire = (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+    const lireEmails = () => {
+      try {
+        const o = JSON.parse(lire(EMAIL_KEY) || '{}');
+        const propre = {};
+        Object.entries(o).forEach(([c, v]) => { if (typeof v === 'string' && v) propre[c.toUpperCase()] = v; });
+        return propre;
+      } catch { return {}; }
+    };
+    let targetUq = (lire(memoKey) || (state === 'owner' ? lire('uq_switched_from') : '')).toUpperCase();
+    let targetEmail = targetUq ? lireEmails()[targetUq] || '' : '';
+    const m = sheet({
+      title: 'Basculer vers ' + targetLabel,
+      lead: 'Confirme le mot de passe de ' + targetLabel,
+      body:
+        '<div class="fld"><label>Mot de passe</label>' +
+        '<input class="inp" id="swpwd" type="password" autocomplete="current-password" placeholder="••••••"/></div>' +
+        '<div class="fld" data-swemail style="display:none"><label>Email</label>' +
+        '<input class="inp" id="swemail" type="email" autocomplete="email" placeholder="vous@exemple.com"/></div>' +
+        '<div class="fld" data-swnum style="display:none"><label>Numéro UQ de ' + targetLabel + '</label>' +
+        '<input class="inp" id="swnum" placeholder="UQ-…"/></div>' +
+        '<p class="tiny" data-swmsg style="color:#ff9d9d;min-height:14px"></p>',
+      actions: '<button class="btn" style="width:100%" data-swok>Confirmer</button>'
+    });
+    const pwdEl = m.card.querySelector('#swpwd');
+    const emailBox = m.card.querySelector('[data-swemail]');
+    const emailEl = m.card.querySelector('#swemail');
+    const numBox = m.card.querySelector('[data-swnum]');
+    const numEl = m.card.querySelector('#swnum');
+    const msgEl = m.card.querySelector('[data-swmsg]');
+    const btn = m.card.querySelector('[data-swok]');
+    const refreshVis = () => {
+      emailBox.style.display = targetEmail.trim() ? 'none' : '';
+      numBox.style.display = targetUq.trim() ? 'none' : '';
+    };
+    refreshVis();
+    /* L'API reste l'autorité : elle renvoie le UQ et l'email réels. */
+    try {
+      const ep = state === 'profil2' ? '/api/distribution/delis' : '/api/distribution/treasury';
+      const d = await apiGet(ep);
+      const o = (d && (d.profile2_delis || d.profile1_treasury || d)) || {};
+      const foundUq = String(o.uq || o.uq_number || '').trim().toUpperCase();
+      const foundEmail = String(o.email || '').trim();
+      if (foundUq && foundUq !== curUq) {
+        targetUq = foundUq;
+        try { localStorage.setItem(memoKey, targetUq); } catch {}
+      }
+      if (foundEmail) {
+        targetEmail = foundEmail;
+        try {
+          localStorage.setItem(EMAIL_KEY, JSON.stringify({ ...lireEmails(), [targetUq]: foundEmail }));
+        } catch {}
+      }
+    } catch {}
+    refreshVis();
+    const fail = (txt) => {
+      msgEl.textContent = txt || 'Identifiants incorrects.';
+      pwdEl.value = '';
+      try { m.card.classList.remove('shake'); void m.card.offsetWidth; m.card.classList.add('shake'); } catch {}
+    };
+    btn.addEventListener('click', async () => {
+      const dest = (numBox.style.display === 'none' ? targetUq : numEl.value).trim().toUpperCase();
+      const adresse = (emailBox.style.display === 'none' ? targetEmail : emailEl.value).trim();
+      const pwd = pwdEl.value;
+      if (!dest || !adresse || !pwd) { fail('Remplis le mot de passe' + (!dest ? ' et le numéro' : '') + (!adresse ? ' et l’email' : '') + '.'); return; }
+      btn.disabled = true;
+      try {
+        const origin = curUq;
+        let session = null;
+        let tfa = '';
+        let owner = null;
+        for (let i = 0; i < 3; i++) {
+          const first = await apiPost('/api/secure/step1', { uq_number: dest }, { 'X-Switch-From': origin });
+          if (!first || !first.session_id || !first.tfa_token) break;
+          const cur = { session_id: first.session_id, tfa_token: first.tfa_token };
+          owner = Boolean(first.is_owner);
+          const second = await apiPost('/api/secure/step2', { session_id: cur.session_id, tfa_token: cur.tfa_token, email: adresse, password: pwd });
+          if (second && second.status === 'attempt_required') continue;
+          if (!second || (second.status !== 'step_required' && second.status !== 'success')) break;
+          if (second.is_owner !== undefined) owner = Boolean(second.is_owner);
+          session = cur;
+          tfa = second.tfa_token || cur.tfa_token;
+          break;
+        }
+        if (!session || owner === null) { fail(); return; }
+        const fin = await apiPost(owner ? '/api/secure/finalize-owner' : '/api/secure/finalize-user', { session_id: session.session_id, tfa_token: tfa });
+        if (!fin || fin.status !== 'success' || !fin.token) { fail((fin && fin.message) || undefined); return; }
+        try {
+          localStorage.setItem(EMAIL_KEY, JSON.stringify({ ...lireEmails(), [dest]: adresse }));
+          if (owner) {
+            localStorage.setItem('uq_linked_owner', dest);
+            localStorage.removeItem('uq_switched_from');
+          } else {
+            localStorage.setItem('uq_linked_p2', dest);
+            localStorage.setItem('uq_linked_owner', origin);
+            localStorage.setItem('uq_switched_from', origin);
+          }
+        } catch {}
+        setToken(fin.token);
+        try {
+          localStorage.setItem('uq_number', fin.uq_number || dest);
+          localStorage.setItem('uq_email', fin.uq_email || adresse);
+          localStorage.setItem('uq_pseudo', fin.uq_pseudo || '');
+          localStorage.setItem('uq_name', fin.display_name || '');
+        } catch {}
+        toast('Basculé vers ' + targetLabel);
+        m.close();
+        setTimeout(() => { try { location.reload(); } catch {} }, 80);
+      } catch (err) {
+        fail(err && err.message ? err.message : undefined);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
   qs('[data-searchvis]', root)?.addEventListener('click', async () => {
     const uq = localStorage.getItem('uq_number') || '';
     let prefs = {};
