@@ -155,9 +155,14 @@ export function paintConversionTab(root) {
            * (réponse serveur), pas l'aperçu (« ≈ » retiré en ligne).
            * got=null = serveur a confirmé sans renvoyer le montant :
            * on affiche « confirmé, montant inconnu » et on recharge
-           * les soldes — jamais un échec qui pousserait à réessayer. */
-          const unknownAmt = r.got == null && !r.local;
-          const gotTxt2 = r.got != null ? fmtR(r.got) + ' ' + to : (unknownAmt ? 'montant inconnu' : '— ' + to);
+           * les soldes — jamais un échec qui pousserait à réessayer.
+           * uncertain = coupure sans réponse claire : la conversion a
+           * pu passer. On affiche « à vérifier » et on recharge les
+           * soldes — surtout pas un échec qui lancerait un doublon. */
+          const unknownAmt = r.got == null && !r.local && !r.uncertain;
+          const uncertain = !!r.uncertain;
+          const gotTxt2 = r.got != null ? fmtR(r.got) + ' ' + to
+            : (uncertain ? 'montant à vérifier' : (unknownAmt ? 'montant inconnu' : '— ' + to));
           const recap = m.card.querySelector('.conv-recap');
           if (recap) {
             const second = recap.querySelectorAll('.li')[1];
@@ -167,19 +172,23 @@ export function paintConversionTab(root) {
               if (bEl) bEl.textContent = gotTxt2;
               if (sEl) sEl.textContent = r.local
                 ? 'tu recevras (hors-ligne, synchro en attente)'
-                : (unknownAmt ? 'conversion confirmée par le serveur — soldes rechargés' : 'reçu confirmé par le serveur');
+                : (uncertain ? 'réponse perdue — soldes rechargés pour vérifier (ne réessaie pas)'
+                  : (unknownAmt ? 'conversion confirmée par le serveur — soldes rechargés' : 'reçu confirmé par le serveur'));
             }
           }
           btn.disabled = false;
-          btn.textContent = unknownAmt
-            ? 'Terminé — conversion confirmée (montant rechargé)'
-            : 'Terminé — ' + gotTxt2 + ' reçus';
+          btn.textContent = uncertain
+            ? 'Terminé — vérifie tes soldes (ne réessaie pas)'
+            : (unknownAmt
+              ? 'Terminé — conversion confirmée (montant rechargé)'
+              : 'Terminé — ' + gotTxt2 + ' reçus');
           /* Le bouton d'origine (async, ce handler) est toujours actif :
            * on marque le succès pour qu'un nouveau tap ferme au lieu
            * de relancer une conversion. */
           btn.dataset.done = '1';
           /* Recharge immédiate des soldes : c'est elle qui donnera le
-           * vrai montant quand le serveur ne l'a pas renvoyé. */
+           * vrai montant quand le serveur ne l'a pas renvoyé, ou qui
+           * dira si la conversion coupée est bien passée. */
           loadWallet(true).then(() => { paintBal(); preview(); });
           return;
         } else { toast(r.error || 'Conversion refusée'); if (/pin|code/i.test(r.error || '')) pinShake(pinEl); }

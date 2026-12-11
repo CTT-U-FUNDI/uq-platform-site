@@ -780,8 +780,19 @@ export async function convertAssets(uq, from, to, amt, pin) {
     if (err && err.status && err.status < 500) {
       return { ok: false, error: err.message || 'Conversion refusée' };
     }
+    /* Coupure sans réponse claire (réseau, timeout, 5xx bascule) :
+     * la requête a PU atteindre le serveur et convertir. On ne dit
+     * surtout pas « échec » : l'écran pousserait à réessayer et le
+     * serveur convertirait une deuxième fois. On reste en état
+     * « incertain » : l'appelant recharge les soldes pour vérifier,
+     * et le bouton ne relance plus rien. Cas BORB : pas de repli
+     * local (le BORB n'existe qu'en ligne) — l'incertain prime.
+     * Cas fiat→fiat : le repli local reste possible_car la requête
+     * n'a pas été confirmée... non : même fiat, un envoi parti peut
+     * avoir converti côté serveur. Donc incertain partout.
+     * Seul W.online===false AVANT l'appel autorise le local pur. */
     W.online = false;
-    return local();
+    return { ok: true, uncertain: true, got: null, fee: 0, confirmed: false };
   }
 }
 
@@ -968,7 +979,9 @@ export async function openAllocate() {
     m.close();
     toast(r.got != null
       ? fmtAsset(from, amt) + ' ' + from + ' → ' + fmtAsset(to, r.got) + ' ' + to + (r.local ? ' (synchro en attente)' : ' converti')
-      : fmtAsset(from, amt) + ' ' + from + ' → ' + to + ' converti');
+      : (r.uncertain
+        ? 'Réponse perdue — soldes rechargés pour vérifier (ne réessaie pas)'
+        : fmtAsset(from, amt) + ' ' + from + ' → ' + to + ' converti'));
     loadWallet(true).then(() => window.__uqRender?.());
     window.__uqRender?.();
   };

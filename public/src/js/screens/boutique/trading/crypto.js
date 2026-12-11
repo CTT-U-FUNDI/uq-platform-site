@@ -85,7 +85,8 @@ function openBuyCrypto(code) {
     if (!r.ok) { btn.disabled = false; toast(r.error || 'Achat impossible'); if (/pin|code/i.test(r.error || '')) pinShake(pinEl); return; }
     toast(r.got != null
       ? r.got.toLocaleString('fr-FR', { maximumFractionDigits: 8 }) + ' ' + code + ' achetés' + (r.local ? ' (synchro en attente)' : '')
-      : (r.local ? 'Achat enregistré hors-ligne (synchro en attente)' : 'Achat confirmé par le serveur — solde rechargé'));
+      : (r.uncertain ? 'Réponse perdue — soldes rechargés pour vérifier (ne réessaie pas)'
+        : (r.local ? 'Achat enregistré hors-ligne (synchro en attente)' : 'Achat confirmé par le serveur — solde rechargé')));
     loadWallet(true).then(() => window.__uqRender?.());
     window.__uqRender?.();
   });
