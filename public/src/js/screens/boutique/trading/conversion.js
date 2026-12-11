@@ -152,8 +152,12 @@ export function paintConversionTab(root) {
         const r = await convertAssets(uq, from, to, amt, pin);
         if (r.ok) {
           /* Confirme le résultat AVANT de clore : montant reçu réel
-           * (réponse serveur), pas l'aperçu (« ≈ » retiré en ligne). */
-          const gotTxt2 = r.got != null ? fmtR(r.got) + ' ' + to : '— ' + to;
+           * (réponse serveur), pas l'aperçu (« ≈ » retiré en ligne).
+           * got=null = serveur a confirmé sans renvoyer le montant :
+           * on affiche « confirmé, montant inconnu » et on recharge
+           * les soldes — jamais un échec qui pousserait à réessayer. */
+          const unknownAmt = r.got == null && !r.local;
+          const gotTxt2 = r.got != null ? fmtR(r.got) + ' ' + to : (unknownAmt ? 'montant inconnu' : '— ' + to);
           const recap = m.card.querySelector('.conv-recap');
           if (recap) {
             const second = recap.querySelectorAll('.li')[1];
@@ -161,15 +165,22 @@ export function paintConversionTab(root) {
               const bEl = second.querySelector('b');
               const sEl = second.querySelector('span span') || second.querySelectorAll('span')[1];
               if (bEl) bEl.textContent = gotTxt2;
-              if (sEl) sEl.textContent = r.local ? 'tu recevras (hors-ligne, synchro en attente)' : 'reçu confirmé par le serveur';
+              if (sEl) sEl.textContent = r.local
+                ? 'tu recevras (hors-ligne, synchro en attente)'
+                : (unknownAmt ? 'conversion confirmée par le serveur — soldes rechargés' : 'reçu confirmé par le serveur');
             }
           }
           btn.disabled = false;
-          btn.textContent = 'Terminé — ' + gotTxt2 + ' reçus';
+          btn.textContent = unknownAmt
+            ? 'Terminé — conversion confirmée (montant rechargé)'
+            : 'Terminé — ' + gotTxt2 + ' reçus';
           /* Le bouton d'origine (async, ce handler) est toujours actif :
            * on marque le succès pour qu'un nouveau tap ferme au lieu
            * de relancer une conversion. */
           btn.dataset.done = '1';
+          /* Recharge immédiate des soldes : c'est elle qui donnera le
+           * vrai montant quand le serveur ne l'a pas renvoyé. */
+          loadWallet(true).then(() => { paintBal(); preview(); });
           return;
         } else { toast(r.error || 'Conversion refusée'); if (/pin|code/i.test(r.error || '')) pinShake(pinEl); }
       } catch (e) { toast(e && e.message ? e.message : 'Conversion impossible'); }

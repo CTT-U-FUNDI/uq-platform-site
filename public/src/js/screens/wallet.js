@@ -764,13 +764,16 @@ export async function convertAssets(uq, from, to, amt, pin) {
     const r = await walletsConvert({ uq_number: uq, from, to, amount: amt, pin });
     if (r && r.status === 'success') {
       /* Montant réellement reçu = réponse serveur, jamais l'aperçu.
-       * Compte convert renvoie amount_to ; l'autre endpoint amount_out. */
+       * Compte convert renvoie amount_to ; l'autre endpoint amount_out.
+       * Le serveur a CONFIRMÉ (status success) : la conversion est faite.
+       * Si le montant manque, on ne renvoie pas d'erreur : l'écran
+       * afficherait un échec et pousserait à réessayer = doublon.
+       * On renvoie un succès avec got=null (« montant inconnu ») ;
+       * l'appelant recharge les soldes pour voir le vrai montant. */
       const gotRaw = r.amount_to != null ? r.amount_to : r.amount_out;
       const got = Number(gotRaw);
-      if (!Number.isFinite(got) || !(got > 0)) {
-        return { ok: false, error: 'Réponse du serveur incomplète — recharge ton solde pour vérifier' };
-      }
-      return { ok: true, got, fee: Number(r.fee) || 0 };
+      const known = Number.isFinite(got) && got > 0;
+      return { ok: true, got: known ? got : null, fee: Number(r.fee) || 0, confirmed: true };
     }
     return { ok: false, error: (r && r.message) || 'Conversion refusée' };
   } catch (err) {
