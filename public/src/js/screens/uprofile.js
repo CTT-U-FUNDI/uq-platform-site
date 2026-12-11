@@ -390,18 +390,14 @@ export function mount(root, ctx) {
       const pin = await askPin({
         title: 'Demande d’amitié',
         lead: 'Code PIN pour envoyer la demande d’amitié.',
-      verify: async (p) => { try { await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return true; } catch { return false; } },
+      verify: async (p) => { try { const r = await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.pin_configured === false || r.valide === true)); } catch { return false; } },
       });
       if (!pin || !pinOk) return;
+      d.demande_envoyee_par_moi = true;
       b.disabled = true;
-      try {
-        d.demande_envoyee_par_moi = true;
-        d.demande_envoyee_par_moi = true;
-        b.textContent = 'Demande envoyée…';
-        toast('Demande d’amitié envoyée');
-      } catch (err) {
-        toast(err && err.message ? err.message : 'Demande impossible');
-      } finally { b.disabled = false; }
+      b.textContent = 'Demande envoyée…';
+      toast('Demande d’amitié envoyée');
+      b.disabled = false;
     });
     /* Pastilles reputation → overlay detaille (5 couleurs + %). */
     root.querySelectorAll('[data-rep]').forEach((el) => el.addEventListener('click', () => {
@@ -432,12 +428,10 @@ export function mount(root, ctx) {
         const pin = await askPin({
           title: 'Ajout au réseau',
           lead: 'Code PIN pour l’ajout au réseau (1 USD).',
-          verify: async (p) => { try { await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return true; } catch { return false; } },
+          verify: async (p) => { try { const r = await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.pin_configured === false || r.valide === true)); } catch { return false; } },
         });
         if (!pin || !pinOk) return;
-        try {
-          toast('Demande d’amitié envoyée — le réseau s’ajoute à l’acceptation');
-        } catch (err) { toast(err && err.message ? err.message : 'Ajout impossible'); }
+        toast('Demande d’amitié envoyée — le réseau s’ajoute à l’acceptation');
       }));
       el.querySelectorAll('[data-imenu="close"]').forEach((b) => b.addEventListener('click', () => el.remove()));
       el.querySelectorAll('[data-imenu="signaler"]').forEach((b) => b.addEventListener('click', () => {

@@ -679,16 +679,12 @@ function bindNewContact(root) {
     const pin = await askPin({
       title: 'Ajout au réseau',
       lead: 'Ajout au réseau (1 USD) pour débloquer la discussion.',
-      verify: async (p) => { try { await networkRequest({ destinataire: peer, pin: p }); pinOk = true; return true; } catch { return false; } },
+      verify: async (p) => { try { const r = await networkRequest({ destinataire: peer, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.pin_configured === false || r.valide === true)); } catch { return false; } },
     });
     if (!pin || !pinOk) return;
     netReqs = await loadNetReqs();
-      toast('Demande réseau envoyée — 1 USD gelé 12 h');
-      paintHome();
-    } catch (err) {
-      toast(err && err.message ? err.message : 'Ajout impossible');
-      b.disabled = false;
-    }
+    toast('Demande réseau envoyée — 1 USD gelé 12 h');
+    paintHome();
   });
 
   const paintHome = () => {
@@ -789,7 +785,8 @@ function bindNewContact(root) {
    * preuve pour liberer le 1 USD gele). */
   /* Même popup PIN partout : vide au départ, bulles au centre
    * pendant la saisie, refus avec secousse façon iPhone.
-   * Le serveur a déjà vu le PIN : on ne revérifie pas. */
+   * Format seulement ici : le code part une seule fois, dans
+   * networkAccept/networkReject ci-dessous. */
   const askPinLocal = () => askPin({
     title: 'Confirmer',
     lead: 'Entre ton code PIN pour confirmer.',
@@ -806,6 +803,7 @@ function bindNewContact(root) {
     } catch (err) {
       el.disabled = false;
       toast(err && err.message ? err.message : 'Acceptation impossible');
+      pinShake(el);
     }
   });
   on(root, '[data-netreject]', 'click', async (el) => {
@@ -819,6 +817,7 @@ function bindNewContact(root) {
     } catch (err) {
       el.disabled = false;
       toast(err && err.message ? err.message : 'Refus impossible');
+      pinShake(el);
     }
   });
 }
@@ -1585,16 +1584,12 @@ export function mount(root, ctx) {
       const pin = await askPin({
         title: 'Ajout au réseau',
         lead: 'Ajout au réseau (1 USD) pour débloquer la discussion.',
-        verify: async (p) => { try { await networkRequest({ destinataire: peer, pin: p }); pinOk = true; return true; } catch { return false; } },
+        verify: async (p) => { try { const r = await networkRequest({ destinataire: peer, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.pin_configured === false || r.valide === true)); } catch { return false; } },
       });
       if (!pin || !pinOk) return;
       notifsCache = null;
-        toast('Demande réseau envoyée — 1 USD gelé 12 h');
-        window.__uqRender?.();
-      } catch (e) {
-        toast(e && e.message ? e.message : 'Ajout impossible');
-        el.disabled = false;
-      }
+      toast('Demande réseau envoyée — 1 USD gelé 12 h');
+      window.__uqRender?.();
     });
     /* Contestation d'un signalement : justification obligatoire
      * (10 caracteres min) — copie a l'emetteur + moderation UQ. */
