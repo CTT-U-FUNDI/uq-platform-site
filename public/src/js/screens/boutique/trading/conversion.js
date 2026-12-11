@@ -26,7 +26,34 @@ export function paintConversionTab(root) {
   const preview = () => {
     const amt = Number(amtInp.value || 0);
     const borbUsd = borbPriceUsd(), fx = fiatRate(cur);
-    if (!(amt > 0) || !(borbUsd > 0) || !(fx > 0)) { getEl.textContent = '≈ —'; return; }
+    /* Aperçu bloqué : même règles que le bouton Convertir.
+     * Solde BORB inconnu (null) ou trop petit → aucun montant annoncé,
+     * un message clair à la place — on ne promet pas ce que le
+     * bouton va refuser. */
+    const blockMsg = (() => {
+      if (dir === 'sell' && amt > 0) {
+        const dispo = walletBalances().borbConvertible;
+        if (dispo == null) return 'Solde BORB indisponible — reconnecte-toi pour convertir';
+        if (amt > dispo + 1e-9) return 'Solde BORB convertible insuffisant (' + fmtN(dispo, 4) + ' BORB)';
+      }
+      if (dir === 'buy' && amt > 0) {
+        const b = walletBalances();
+        const c = b.currencies.find((x) => x.code === cur);
+        const held = c ? Number(c.balance) || 0 : 0;
+        if (amt > held + 1e-9) return 'Solde ' + cur + ' insuffisant';
+      }
+      return null;
+    })();
+    if (blockMsg) {
+      getEl.textContent = blockMsg;
+      if (infoEl) infoEl.textContent = '';
+      return;
+    }
+    if (!(amt > 0) || !(borbUsd > 0) || !(fx > 0)) {
+      getEl.textContent = amt > 0 ? 'Taux indisponible' : '≈ —';
+      if (infoEl) infoEl.textContent = '';
+      return;
+    }
     /* sell : BORB→devise = amt × prixUSD × taux fiat · buy : devise→BORB */
     const got = dir === 'sell' ? amt * borbUsd * fx : amt / (fx * borbUsd);
     getEl.textContent = '≈ ' + fmtR(got) + (dir === 'sell' ? ' ' + cur : ' BORB');
@@ -88,6 +115,11 @@ export function paintConversionTab(root) {
     }
     const from = dir === 'sell' ? 'BORB' : cur;
     const to = dir === 'sell' ? cur : 'BORB';
+    /* Si l'aperçu montre un blocage, ne pas ouvrir la confirmation
+     * avec ce message comme « montant reçu ». */
+    if (!/^≈\s*.+/.test(getEl.textContent) && getEl.textContent !== '≈ —') {
+      toast(getEl.textContent || 'Conversion impossible'); return;
+    }
     const gotTxt = getEl.textContent.replace(/^≈\s*/, '');
     const m = sheet({
       title: 'Confirmer la conversion',
