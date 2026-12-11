@@ -327,3 +327,18 @@ footer{border-top:1px solid var(--line);padding:56px 40px 32px;background:#000}
 .contrib-btn.ghost svg{stroke:var(--tx)}
 .contrib-note{margin-top:14px;font-size:.8rem;color:var(--dim)}
 @media(max-width:600px){.contrib{flex-direction:column;padding:24px}}
+
+/* ===== Page fondateur ===== */
+.bio-hero{display:grid;grid-template-columns:280px 1fr;gap:36px;align-items:start;margin:8px 0 10px}
+.bio-photos{display:flex;flex-direction:column;gap:14px}
+.bio-photos figure{margin:0}
+.bio-photos img{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:18px;border:1px solid var(--line2)}
+.bio-photos figcaption{color:var(--dim);font-size:.82rem;text-align:center;margin-top:6px}
+.bio-facts{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}
+.bio-facts span{font-size:.8rem;font-weight:600;color:#fff;background:rgba(0,183,195,.12);border:1px solid rgba(0,183,195,.35);border-radius:99px;padding:6px 13px}
+.bio-quote{border-left:3px solid var(--teal);padding:10px 16px;margin:20px 0;background:rgba(0,183,195,.06);border-radius:0 12px 12px 0;color:#e6edf5;font-size:.98rem}
+.bio-creations{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:16px 0 4px}
+.bio-creations .bc{padding:18px;border-radius:16px;background:var(--glass);border:1px solid var(--line)}
+.bio-creations .bc h3{font-size:1rem;margin-bottom:6px}
+.bio-creations .bc p{font-size:.88rem;margin:0}
+@media(max-width:760px){.bio-hero{grid-template-columns:1fr}.bio-photos{max-width:320px;margin:0 auto}}
