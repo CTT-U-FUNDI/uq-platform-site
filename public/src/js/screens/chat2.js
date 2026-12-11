@@ -785,40 +785,46 @@ function bindNewContact(root) {
    * preuve pour liberer le 1 USD gele). */
   /* Même popup PIN partout : vide au départ, bulles au centre
    * pendant la saisie, refus avec secousse façon iPhone.
-   * Format seulement ici : le code part une seule fois, dans
-   * networkAccept/networkReject ci-dessous. */
-  const askPinLocal = () => askPin({
-    title: 'Confirmer',
-    lead: 'Entre ton code PIN pour confirmer.',
-    verify: (p) => /^\d{4,6}$/.test(p),
-  });
+   * Le popup fait SEUL l'appel serveur (networkAccept/networkReject),
+   * une seule fois, et secoue lui-même si le code est refusé.
+   * Après fermeture, l'écran ne fait que rafraîchir la liste. */
   on(root, '[data-netaccept]', 'click', async (el) => {
-    const pin = await askPinLocal();
-    if (!pin) return;
-    el.disabled = true;
-    try {
-      await networkAccept({ demandeur: el.dataset.netaccept, pin });
-      toast('Amitié acceptée');
-      loadNetReqs().then(paintHome); loadKnown(true);
-    } catch (err) {
-      el.disabled = false;
-      toast(err && err.message ? err.message : 'Acceptation impossible');
-      pinShake(el);
-    }
+    const demandeur = el.dataset.netaccept;
+    let pinOk = false;
+    const pin = await askPin({
+      title: 'Confirmer',
+      lead: 'Entre ton code PIN pour confirmer.',
+      verify: async (p) => {
+        if (!/^\d{4,6}$/.test(p)) return false;
+        try {
+          await networkAccept({ demandeur, pin: p });
+          pinOk = true;
+          return true;
+        } catch { return false; }
+      },
+    });
+    if (!pin || !pinOk) return;
+    toast('Amitié acceptée');
+    loadNetReqs().then(paintHome); loadKnown(true);
   });
   on(root, '[data-netreject]', 'click', async (el) => {
-    const pin = await askPinLocal();
-    if (!pin) return;
-    el.disabled = true;
-    try {
-      await networkReject({ demandeur: el.dataset.netreject, pin });
-      toast('Demande refusée');
-      loadNetReqs().then(paintHome);
-    } catch (err) {
-      el.disabled = false;
-      toast(err && err.message ? err.message : 'Refus impossible');
-      pinShake(el);
-    }
+    const demandeur = el.dataset.netreject;
+    let pinOk = false;
+    const pin = await askPin({
+      title: 'Confirmer',
+      lead: 'Entre ton code PIN pour confirmer.',
+      verify: async (p) => {
+        if (!/^\d{4,6}$/.test(p)) return false;
+        try {
+          await networkReject({ demandeur, pin: p });
+          pinOk = true;
+          return true;
+        } catch { return false; }
+      },
+    });
+    if (!pin || !pinOk) return;
+    toast('Demande refusée');
+    loadNetReqs().then(paintHome);
   });
 }
 
