@@ -35,6 +35,7 @@ import {
   describeError,
   getAccountInfos,
   getAvatar,
+  getCover,
   getDevices,
   getFiatRates,
   getKycStatut,
@@ -50,6 +51,8 @@ import {
   requestOtp,
   revokeDevice,
   setAvatar,
+  setCover,
+  setPseudo,
   setCurrencyPreferences,
   setPreferences,
   setPin,
@@ -69,7 +72,16 @@ import {
   useLearningRevision,
 } from '../../../v2/lib/learning';
 
-type ProfileSheet = 'edit' | 'security' | 'devices' | 'learning' | 'about' | 'recovery' | 'mesAnnonces' | null;
+type ProfileSheet =
+  | 'edit'
+  | 'pseudo'
+  | 'security'
+  | 'devices'
+  | 'learning'
+  | 'about'
+  | 'recovery'
+  | 'mesAnnonces'
+  | null;
 
 /** Poids maximal d'image derive du plafond backend (base64 = 4/3 des octets). */
 const AVATAR_MAX_BYTES = Math.round((AVATAR_MAX_CHARS * 3) / 4);
@@ -319,6 +331,75 @@ export function ProfileScreen({
     const file = await pickImageFile();
     if (!file) return;
     setAvatarFile(file);
+  };
+
+  /** Pseudo public : le serveur exige le mot de passe du compte. */
+  const [pseudoDraft, setPseudoDraft] = useState('');
+  const [pseudoPassword, setPseudoPassword] = useState('');
+  const [pseudoBusy, setPseudoBusy] = useState(false);
+
+  const savePseudo = async () => {
+    const nouveau = pseudoDraft.trim();
+    if (!uq || nouveau.length < 3 || !pseudoPassword) {
+      toast('Pseudo (3 caractères minimum) et mot de passe requis', 'error');
+      return;
+    }
+    setPseudoBusy(true);
+    try {
+      const reponse = await setPseudo({
+        uq_number: uq,
+        new_pseudo: nouveau,
+        password: pseudoPassword,
+      });
+      toast(reponse?.pseudo ? `Pseudo enregistré : ${reponse.pseudo}` : 'Pseudo enregistré', 'success');
+      setPseudoDraft('');
+      setPseudoPassword('');
+      setSheet(null);
+      me.reload();
+    } catch (error) {
+      toast(describeError(error, 'Pseudo non enregistré.'), 'error');
+    } finally {
+      setPseudoBusy(false);
+    }
+  };
+
+  /** Couverture enregistree cote serveur (settings.cover_url du compte). */
+  const [cover, setCoverUrl] = useState('');
+  const [coverBusy, setCoverBusy] = useState(false);
+  useEffect(() => {
+    if (!uq) return;
+    let actif = true;
+    getCover(uq)
+      .then((reponse) => {
+        if (actif) setCoverUrl(reponse?.cover_url || '');
+      })
+      .catch(() => undefined);
+    return () => {
+      actif = false;
+    };
+  }, [uq]);
+
+  const changerCouverture = async () => {
+    if (!uq || coverBusy) return;
+    const file = await pickImageFile();
+    if (!file) return;
+    setCoverBusy(true);
+    try {
+      // Plafond serveur : 1 500 000 caracteres en base64.
+      const compressed = await compressImageFile(file, {
+        maxSide: 1440,
+        maxChars: 1_450_000,
+        type: 'image/webp',
+        quality: 0.82,
+      });
+      await setCover(uq, compressed.dataUrl);
+      setCoverUrl(compressed.dataUrl);
+      toast(`Couverture enregistrée · ${formatBytes(dataUrlBytes(compressed.dataUrl))}`, 'success');
+    } catch (error) {
+      toast(describeError(error, 'Couverture non enregistrée.'), 'error');
+    } finally {
+      setCoverBusy(false);
+    }
   };
 
   const saveCroppedAvatar = async (file: File) => {
@@ -693,13 +774,43 @@ export function ProfileScreen({
       <div className="v2-pad">
         <Card style={{ marginTop: 4, padding: 0, overflow: 'hidden' }}>
           <div
-            aria-hidden="true"
             style={{
+              position: 'relative',
               height: 112,
-              background:
-                'radial-gradient(circle at 85% 20%, rgba(255,255,255,.35), transparent 34%), linear-gradient(120deg, #7d2632, #e63946 52%, #583c7b)',
+              backgroundColor: '#7d2632',
+              backgroundImage: cover
+                ? `linear-gradient(180deg, rgba(0,0,0,.10), rgba(0,0,0,.34)), url("${cover}")`
+                : 'radial-gradient(circle at 85% 20%, rgba(255,255,255,.35), transparent 34%), linear-gradient(120deg, #7d2632, #e63946 52%, #583c7b)',
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
             }}
-          />
+          >
+            <button
+              type="button"
+              disabled={coverBusy}
+              onClick={changerCouverture}
+              style={{
+                position: 'absolute',
+                right: 10,
+                top: 10,
+                display: 'flex',
+                gap: 6,
+                alignItems: 'center',
+                padding: '6px 10px',
+                borderRadius: 999,
+                border: 0,
+                cursor: 'pointer',
+                background: 'rgba(0,0,0,.42)',
+                color: 'white',
+                fontSize: 12,
+                fontWeight: 700,
+                opacity: coverBusy ? 0.6 : 1,
+              }}
+            >
+              <Icon name="camera" size={13} />
+              {coverBusy ? 'Envoi…' : 'Couverture'}
+            </button>
+          </div>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 14, padding: '0 16px', marginTop: -38 }}>
             <button
               type="button"
@@ -959,7 +1070,8 @@ export function ProfileScreen({
             iconTone="accent"
             title="Pseudo public"
             subtitle={pseudoLabel || 'Non défini'}
-            right={<span className="v2-muted" style={{ fontSize: 12 }}>Seule identité visible des autres</span>}
+            chevron
+            onClick={() => setSheet('pseudo')}
           />
           <Row
             icon="edit"
@@ -1534,6 +1646,47 @@ export function ProfileScreen({
               placeholder="Ce que tu fais, ce que tu proposes…"
             />
           </Field>
+        </div>
+      </Sheet>
+
+      {/* ---------------- Pseudo public ---------------- */}
+      <Sheet
+        open={sheet === 'pseudo'}
+        onClose={() => setSheet(null)}
+        title="Pseudo public"
+        subtitle="Seule identité visible des autres membres"
+      >
+        <div className="v2-stack">
+          <Card>
+            <KeyValue label="Pseudo actuel" value={pseudoLabel || 'Non défini'} />
+            <KeyValue label="Visibilité" value="Nom réel et numéro UQ masqués" />
+          </Card>
+          <Field label="Nouveau pseudo" hint="3 caractères minimum, sans espace">
+            <Input
+              value={pseudoDraft}
+              onChange={(event) => setPseudoDraft(event.target.value.replace(/\s/g, '').slice(0, 20))}
+              autoComplete="username"
+              placeholder={pseudoLabel || 'monpseudo'}
+            />
+          </Field>
+          <Field label="Mot de passe du compte" hint="Exigé par le serveur pour changer le pseudo">
+            <Input
+              value={pseudoPassword}
+              onChange={(event) => setPseudoPassword(event.target.value)}
+              type="password"
+              autoComplete="current-password"
+              placeholder="••••••••"
+            />
+          </Field>
+          <Button
+            block
+            icon="check"
+            loading={pseudoBusy}
+            disabled={pseudoDraft.trim().length < 3 || pseudoPassword.length < 1}
+            onClick={savePseudo}
+          >
+            Enregistrer le pseudo
+          </Button>
         </div>
       </Sheet>
 

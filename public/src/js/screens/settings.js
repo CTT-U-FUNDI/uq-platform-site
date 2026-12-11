@@ -38,6 +38,9 @@ export function render() {
       '<button class="li" data-entreprise><span class="ico">' + icon('building') + '</span>' +
         '<span class="txt"><b>Entreprise</b><span>microfinance, coopec : solde, prets, tontines</span></span>' +
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
+      '<button class="li" data-kyc><span class="ico">' + icon('shield') + '</span>' +
+        '<span class="txt"><b>Vérification d’identité</b><span>KYC · pièce + selfie analysés par UQ</span></span>' +
+        '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
       '<button class="li" data-pin><span class="ico">' + icon('lock') + '</span>' +
         '<span class="txt"><b>Code du coffre</b><span>4 chiffres · modifiable</span></span>' +
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
@@ -101,6 +104,10 @@ export function mount(root) {
   });
   qs('[data-back]', root)?.addEventListener('click', () => back());
 
+  /* Vérification d'identité : écran de la sim (/kyc), même style que
+   * le reste de l'app. */
+  qs('[data-kyc]', root)?.addEventListener('click', () => go('/kyc'));
+
   qs('[data-logout]', root)?.addEventListener('click', async () => {
     const ok = await confirmDialog({
       title: 'Se déconnecter ?',
@@ -111,7 +118,7 @@ export function mount(root) {
     if (!ok) return;
     clearSession();
     try { localStorage.removeItem('uq_token'); } catch {}
-    location.href = '../index.html';
+    location.href = '/';
   });
 
   on(root, '[data-theme]', 'click', (el) => {

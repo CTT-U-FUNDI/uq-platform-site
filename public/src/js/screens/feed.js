@@ -83,6 +83,9 @@ function presSlide(shop) {
 }
 
 function feedItems(cat) {
+  if (cat === 'system-shops') {
+    return SHOPS.map((shop) => ({ kind: 'shop', data: shop }));
+  }
   // Items réels UQ en tête, puis les contenus de la démo.
   const remote = remoteListings().filter((p) => !cat || cat === 'all' || p.cat === cat);
   const products = [...state.listings, ...remote, ...LISTINGS];
@@ -135,7 +138,7 @@ function slide(item) {
 export function render(ctx) {
   const cat = ctx.params.get('cat') || 'all';
   const items = feedItems(cat);
-  const label = cat === 'all' ? '' : (CATEGORIES.find((c) => c.id === cat) || {}).name;
+  const label = cat === 'all' ? '' : cat === 'system-shops' ? 'Boutiques système' : (CATEGORIES.find((c) => c.id === cat) || {}).name;
   const body = items.length
     ? '<div class="feed" id="feed">' + items.map(slide).join('') + '</div>'
     : '<div class="screen" style="display:grid;place-items:center;padding:0 24px 120px">' +
@@ -360,6 +363,7 @@ function openCats(anchor, currentCat) {
   const html =
     '<div class="ph"><b>Catégories</b><button class="x" data-close aria-label="Fermer">' + icon('close') + '</button></div>' +
     '<button class="cat ' + (currentCat === 'all' ? 'on' : '') + '" data-cat="all"><span class="e">✨</span><span class="t">Tout le flux</span></button>' +
+    '<button class="cat ' + (currentCat === 'system-shops' ? 'on' : '') + '" data-cat="system-shops"><span class="e">' + icon('bag') + '</span><span class="t">Boutiques système</span><span class="c">' + SHOPS.length + '</span></button>' +
     CATEGORIES.map((c) =>
       '<button class="cat ' + (currentCat === c.id ? 'on' : '') + '" data-cat="' + c.id + '">' +
         '<span class="e">' + c.emoji + '</span><span class="t">' + c.name + '</span>' +

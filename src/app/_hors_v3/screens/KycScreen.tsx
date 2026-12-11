@@ -26,6 +26,7 @@ import {
   submitIdentityDossier,
   submitVerification,
   type KycDossierStatut,
+  type ResultatDossierKyc,
 } from '../../../v2/lib/api';
 import { demarrerSessionKyc, type BilanSequence, type SessionKyc } from '../../../v2/lib/kycLive';
 import { formatDate } from '../../../v2/lib/format';
@@ -37,6 +38,27 @@ const stateOf = (raw: string | undefined): KycState => {
   if (raw === 'EnAttente') return 'pending';
   if (raw === 'Refuse') return 'rejected';
   return 'none';
+};
+
+/** 0..1 -> « 92 % ». Une mesure absente s'affiche « non mesuré », jamais 0 %. */
+const pourcent = (valeur?: number | null): string =>
+  typeof valeur === 'number'
+    ? `${Math.round(Math.max(0, Math.min(1, valeur)) * 100)} %`
+    : 'non mesuré';
+
+const texteVisage = (visage: { similarity?: number; verdict?: string } | null | undefined): string => {
+  if (!visage || typeof visage.similarity !== 'number') return 'non mesuré';
+  return `${pourcent(visage.similarity)} (${visage.verdict ?? 'sans verdict'})`;
+};
+
+const texteCoherence = (
+  coherence: { confirmes?: string[]; differents?: string[] } | null | undefined,
+): string => {
+  if (!coherence) return 'non mesurée';
+  const confirmes = coherence.confirmes?.length ?? 0;
+  const differents = coherence.differents?.length ?? 0;
+  if (confirmes + differents === 0) return 'rien à comparer';
+  return `${confirmes} confirmé(s), ${differents} différent(s)`;
 };
 
 const STATE_COPY: Record<KycState, { title: string; description: string; tone: 'accent' | 'green' | 'amber' | 'neutral' }> = {
@@ -181,6 +203,9 @@ export function KycScreen({ onBack }: { onBack?: () => void }) {
     documentNumber.trim().length >= 4 &&
     country.trim().length >= 2;
 
+  // Reponse du serveur apres envoi : ce qu'il a vraiment lu sur les images.
+  const [resultat, setResultat] = useState<ResultatDossierKyc | null>(null);
+
   const soumettre = async () => {
     if (!uq || !piece || !selfie || !bilan?.ok || !bilan.session) {
       toast('La pièce, le selfie et une vivacité confirmée sont requis', 'error');
@@ -188,7 +213,7 @@ export function KycScreen({ onBack }: { onBack?: () => void }) {
     }
     setEnvoi(true);
     try {
-      await submitIdentityDossier({
+      const reponse = await submitIdentityDossier({
         uq_number: uq,
         nom: nom.trim(),
         prenom: prenom.trim(),
@@ -201,11 +226,13 @@ export function KycScreen({ onBack }: { onBack?: () => void }) {
         selfie_base64: selfie?.base64,
         session_vivacite: bilan?.session,
       });
+      setResultat(reponse);
       toast('Dossier envoyé pour vérification', 'success');
       setSession(null);
       dossier.reload();
       await refreshProfile().catch(() => undefined);
-      onBack?.();
+      // On reste sur le parcours pour montrer l'analyse, au lieu de fermer.
+      aller(0);
     } catch (error) {
       toast(describeError(error, 'Envoi impossible.'), 'error');
     } finally {
@@ -268,6 +295,72 @@ export function KycScreen({ onBack }: { onBack?: () => void }) {
 
       {cle === 'intro' && (
         <>
+          {resultat ? (
+            <div className="v2-pad">
+              <div className="v2-section-title">Résultat de l’analyse</div>
+              <Card>
+                <Row
+                  icon="clock"
+                  iconTone="amber"
+                  title={resultat.message ?? 'Dossier envoyé'}
+                  subtitle={
+                    typeof resultat.position_file === 'number'
+                      ? `Position dans la file : ${resultat.position_file}`
+                      : undefined
+                  }
+                />
+
+                <div style={{ marginTop: 10 }}>
+                  <KeyValue
+                    label="Confiance de lecture de la pièce"
+                    value={pourcent(resultat.analyse?.mesures?.ocr_confidence)}
+                  />
+                  <KeyValue
+                    label="Champs lus sur la pièce"
+                    value={
+                      Object.values(resultat.analyse?.ocr?.champs ?? {})
+                        .filter((valeur) => valeur)
+                        .join(' · ') || 'aucun'
+                    }
+                  />
+                  <KeyValue
+                    label="Visage document / selfie"
+                    value={texteVisage(resultat.analyse?.visage)}
+                  />
+                  <KeyValue
+                    label="Cohérence des champs"
+                    value={texteCoherence(resultat.analyse?.coherence)}
+                  />
+                  <KeyValue
+                    label="Qualité de l’image"
+                    value={pourcent(resultat.analyse?.mesures?.document_quality)}
+                  />
+                  <KeyValue label="Score global" value={pourcent(resultat.analyse?.mesures?.overall)} />
+                </div>
+
+                {(resultat.analyse?.erreurs?.length ?? 0) > 0 ? (
+                  <div style={{ marginTop: 10, display: 'grid', gap: 6, fontSize: 12.5 }}>
+                    {resultat.analyse?.erreurs?.map((erreur) => (
+                      <div key={erreur} style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+                        <Icon name="alert" size={14} />
+                        <span>{erreur}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                <Button
+                  block
+                  variant="secondary"
+                  onClick={() => setResultat(null)}
+                  style={{ marginTop: 12 }}
+                >
+                  Fermer
+                </Button>
+              </Card>
+            </div>
+          ) : null}
+
           <div className="v2-pad">
             {dossier.loading ? (
               <Card>

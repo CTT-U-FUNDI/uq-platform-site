@@ -5,15 +5,13 @@ import { shopsList } from '../core/api.js?v=9';
 import { icon, filled, esc, on, qs } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
 import { openSiteEditorV2 } from '../core/native.js';
-import { toast } from '../ui/kit.js';
 
 /* ---------------- Boutiques — menu réel ----------------
  *  - Système : les vitrines UQ (UQ Plays, UQ Wifi, UQ Trading,
  *    UQ Mobile Money, UQ Pay…) → /b/{slug}
  *  - Personnelles : boutiques créées dans le studio (local + backend
  *    /api/shops filtrées sur mon UQ) → /s/{slug}
- *  - « Créer une boutique » → /create-shop (studio boutique / mini-site)
- *  - Triple-clic sur le bouton + ouvre directement le studio. */
+ *  - « Créer une boutique » → /create-shop (studio boutique / mini-site). */
 
 const BACKEND = { shops: [], loaded: false, loading: false };
 
@@ -84,7 +82,7 @@ export function render(ctx) {
     '<div class="shead">' +
       '<button class="iconbtn" data-back aria-label="Retour">' + icon('back') + '</button>' +
       '<h1>Boutiques</h1>' +
-      '<button class="iconbtn" id="newshop" aria-label="Créer une boutique" title="Triple-clic : studio">' + icon('plus') + '</button>' +
+      '<button class="iconbtn" id="newshop" aria-label="Créer une boutique">' + icon('plus') + '</button>' +
     '</div>' +
 
     '<div class="card tight" style="margin-bottom:12px">' +
@@ -109,20 +107,9 @@ export function render(ctx) {
 
 export function mount(root) {
   qs('[data-back]', root)?.addEventListener('click', () => back());
-  /* « Créer une boutique / mini-site » → studio v2 (SiteEditor React),
-   * pas l'ancien shopstudio vanilla. */
-  const goStudio = () => openSiteEditorV2();
+  const goStudio = () => go('/create-shop');
   qs('#newshop', root)?.addEventListener('click', goStudio);
   qs('[data-newshop2]', root)?.addEventListener('click', goStudio);
-
-  /* Triple-clic sur + → studio directement. */
-  let clicks = 0, timer = null;
-  qs('#newshop', root)?.addEventListener('click', () => {
-    clicks++;
-    clearTimeout(timer);
-    timer = setTimeout(() => { clicks = 0; }, 900);
-    if (clicks >= 3) { clicks = 0; toast('Studio boutique'); goStudio(); }
-  });
 
   on(root, '[data-boutique]', 'click', (el) => go('/b/' + el.dataset.boutique));
   on(root, '[data-mine]', 'click', (el) => {

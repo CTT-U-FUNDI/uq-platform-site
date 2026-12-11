@@ -3,6 +3,7 @@ import { pinnedRequest } from '../../lib/uqPinned';
 import { attendreAuth, chatIdEntre, lireMessages, envoyerMessage } from '../../services/firestore';
 import type { SeriesPeriod } from './charts';
 import type { MiniSite as VitrineSite } from './site-model';
+import { classerErreur } from '../../lib/messagesErreur';
 
 /**
  * Couche d'acces backend de la v2.
@@ -528,14 +529,8 @@ export class ApiError extends Error {
 
 export function describeError(error: unknown, fallback = 'Une erreur est survenue.'): string {
   if (error instanceof ApiError) return error.message;
-  if (typeof error === 'object' && error !== null) {
-    const candidate = error as {
-      response?: { data?: { message?: string; code?: string }; status?: number };
-      message?: string;
-    };
-    return candidate.response?.data?.message || candidate.message || fallback;
-  }
-  return fallback;
+  const m = classerErreur(error, fallback);
+  return m.action ? `${m.titre}. ${m.texte} ${m.action}` : `${m.titre}. ${m.texte}`;
 }
 
 export function errorCode(error: unknown): string | undefined {
@@ -2897,6 +2892,35 @@ export const getKycStatut = (user: string) =>
     .then(unwrap)
     .catch(() => null);
 
+/** Ce que le serveur a reellement lu sur les images du dossier. */
+export type AnalyseKyc = {
+  ocr?: {
+    status?: string;
+    confidence?: number;
+    champs?: Record<string, string>;
+    qualite?: { sharpness?: number; brightness?: number; contrast?: number } | null;
+  } | null;
+  visage?: { status?: string; similarity?: number; verdict?: string } | null;
+  coherence?: { confirmes?: string[]; differents?: string[]; score?: number; compare?: number } | null;
+  mesures?: {
+    ocr_confidence?: number;
+    face_similarity?: number;
+    document_quality?: number;
+    overall?: number;
+  } | null;
+  erreurs?: string[] | null;
+};
+
+export type ResultatDossierKyc = {
+  status?: string;
+  uq_number?: string;
+  statut?: string;
+  message?: string;
+  position_file?: number;
+  ia?: { decision?: string; confiance?: number; corrections?: string[] };
+  analyse?: AnalyseKyc;
+};
+
 /** Depot du dossier KYC (identite + photo + selfie + session de vivacite). */
 export const submitIdentityDossier = (payload: {
   uq_number: string;
@@ -2911,7 +2935,10 @@ export const submitIdentityDossier = (payload: {
   video_base64?: string;
   selfie_base64?: string;
   session_vivacite?: string;
-}) => apiClient.post('/api/core/verify-identity', payload).then(unwrap);
+}) =>
+  apiClient
+    .post<ResultatDossierKyc>('/api/core/verify-identity', payload)
+    .then(unwrap);
 
 export const analyzeKycDoc = (payload: Record<string, unknown>) =>
   apiClient.post('/api/kyc/doc/analyze', payload).then(unwrap);
@@ -3332,6 +3359,24 @@ export interface FollowIdentity {
   name: string;
   avatar_url: string;
 }
+
+/** POST /api/account/cover/set — { uq_number, cover } ; data URI, max 1 500 000 caractères. */
+export const setCover = (uq_number: string, cover: string) =>
+  apiClient
+    .post<{ status?: string; message?: string }>('/api/account/cover/set', { uq_number, cover })
+    .then(unwrap);
+
+/** POST /api/account/cover/get — { uq_number } ; renvoie `cover_url` (vide si aucune). */
+export const getCover = (uq_number: string) =>
+  apiClient
+    .post<{ status?: string; cover_url?: string }>('/api/account/cover/get', { uq_number })
+    .then(unwrap);
+
+/** POST /api/account/pseudo/set — { uq_number, new_pseudo, password } : mot de passe exigé. */
+export const setPseudo = (payload: { uq_number: string; new_pseudo: string; password: string }) =>
+  apiClient
+    .post<{ status?: string; message?: string; pseudo?: string }>('/api/account/pseudo/set', payload)
+    .then(unwrap);
 
 /** GET /api/profile/stats/{pseudo} — stats agrégées, score et badge. */
 export const getProfileStats = (pseudo: string) =>

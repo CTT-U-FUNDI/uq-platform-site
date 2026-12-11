@@ -11,7 +11,7 @@ import * as wallet from './screens/wallet.js?v=12';
 import * as chat from './screens/chat2.js';
 import * as profile from './screens/profile.js';
 import * as studio from './screens/studio.js';
-import * as settings from './screens/settings.js?v=2';
+import * as settings from './screens/settings.js?v=3';
 import * as activity from './screens/activity.js';
 import * as me from './screens/me.js';
 import * as network from './screens/network.js';
@@ -22,6 +22,7 @@ import * as myshop from './screens/myshop.js';
 import * as mail from './screens/mail.js?v=1';
 import * as shops from './screens/shops.js';
 import * as shopstudio from './screens/shopstudio.js';
+import * as kyc from './screens/kyc.js?v=5';
 import { hasSession, clearSession } from './core/api.js?v=9';
 import { secureNatif } from './core/native.js';
 import { refresh as refreshRemote, startOutboxWorker } from './core/remote.js';
@@ -131,6 +132,7 @@ function pick(c) {
   if (p === '/studio') return { mod: studio };
   if (p === '/profile') return { mod: profile };
   if (p === '/profile-edit') return { mod: profileEdit };
+  if (p === '/kyc') return { mod: kyc };
   if (p === '/mail') return { mod: mail };
   if (p.indexOf('/mail/message/') === 0) return { mod: mail, kind: 'message' };
   if (p.indexOf('/network/') === 0) return { mod: network };
@@ -139,6 +141,7 @@ function pick(c) {
   if (p === '/analytics') return { mod: activity, kind: 'analytics' };
   if (p.indexOf('/u/') === 0) return { mod: uprofile };
   if (p.indexOf('/me/') === 0) return { mod: me };
+  /* Route inconnue : on ne laisse jamais l'utilisateur sur un ecran vide. */
   return { mod: feed };
 }
 

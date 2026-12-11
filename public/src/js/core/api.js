@@ -16,12 +16,11 @@ const NATIVE_APP = (() => {
 })();
 const IS_LOCAL_WEB = !NATIVE_APP && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const BASES = IS_LOCAL_WEB ? [''] : [
-  /* Service live actuel (srv-dc4uems9v7es738f08fg recréé → URL -jzhh).
-   * L’ancien service suspendu (uq-platform-api.onrender.com, 503 HTML
-   * permanent) est RETIRÉ : il bloquait la bascule automatique et
-   * l’appel semblait ne jamais aboutir. */
-  'https://uq-platform-api-jzhh.onrender.com',
+  /* Lien principal : domaine officiel. Secours : service Render direct.
+   * L'ancien service suspendu (morte, 503 HTML permanent) n'est jamais
+   * utilisé : il bloquait la bascule automatique. */
   'https://api.uqplatform.com',
+  'https://uq-platform-api-jzhh.onrender.com',
 ];
 
 const TOKEN_KEY = 'uq.api.token';

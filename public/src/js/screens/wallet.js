@@ -712,6 +712,11 @@ export async function convertAssets(uq, from, to, amt, pin) {
   if (!/^\d{4,6}$/.test(String(pin || '').trim())) return { ok: false, error: 'Code PIN requis (4 à 6 chiffres)' };
   pin = String(pin).trim();
   const local = () => {
+    /* Règle : le BORB n'existe qu'en ligne (le nœud est le seul ledger).
+     * Hors-ligne, seules les devises (USD, fiat locaux) bougent. */
+    if (from === 'BORB' || to === 'BORB') {
+      return { ok: false, error: 'Le BORB n’est pas disponible hors-ligne — utilise les devises (USD, fiat) ou reconnecte-toi.' };
+    }
     if (!pinOk(pin)) return { ok: false, error: 'Code PIN incorrect' };
     const r = localConvert(uq, from, to, amt);
     return r.ok ? { ok: true, got: r.got, local: true } : r;

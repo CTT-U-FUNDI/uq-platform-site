@@ -3,8 +3,6 @@ import apiClient from '../../api/client';
 import { setSecureScreen } from '../../lib/secureScreen';
 import { enregistrerPasskey, etatBiometrie } from '../../v2/lib/webauthn';
 import { Icon } from '../../components/ui/Icon';
-import { PopupErreur } from '../../components/ui/PopupErreur';
-import { classerErreur, erreurSaisie, type MessageErreur } from '../../lib/messagesErreur';
 import { ZandoMark } from '../_hors_v3/components/ZandoMark';
 import { AuthAiSheet } from '../_hors_v3/components/AuthAiSheet';
 import { PhoneLoginSheet } from './PhoneLoginSheet';
@@ -23,7 +21,23 @@ type AuthSession = {
 
 const unwrap = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data);
 
-/* Les erreurs brutes sont traduites par lib/messagesErreur.ts (titres, textes, actions). */
+/* REEL APP — textes d'erreur EXACTS de l'app reelle (APK 1.3, bundle index-BWRJoatR.js,
+ * fonction Sv + messages inline). Affichage : petit texte sous le champ, comme dans
+ * l'app reelle. Ne pas remplacer par une grande popup. */
+const classerErreurReel = (e: any, fallback: string, contexte: 'compte' | 'motdepasse' | 'pin'): string => {
+  const brut = String(e?.response?.data?.message || e?.message || '');
+  const bas = brut.toLowerCase();
+  if (e?.code === 'ECONNABORTED' || bas.includes('timeout')) return 'Serveur en amélioration — réessaie dans un instant.';
+  if (!e?.response || brut === 'Network Error') return 'Souci côté serveur — on l’améliore. Vérifie tes données mobiles ou le Wi-Fi, puis réessaie.';
+  if (contexte === 'compte' && (bas.includes('introuvable') || bas.includes('inexistant') || bas.includes('not found') || bas.includes('no such'))) return 'Aucun compte trouvé avec ce numéro UQ. Vérifie les chiffres et réessaie.';
+  if (contexte === 'compte' && (bas.includes('invalide') || bas.includes('invalid') || bas.includes('malform'))) return 'Numéro UQ invalide — il doit commencer par UQ- suivi de chiffres.';
+  if (contexte === 'motdepasse' && (bas.includes('invalide') || bas.includes('invalid') || bas.includes('malform'))) return 'Identifiants incorrects — vérifie et réessaie.';
+  if (bas.includes('expir') || bas.includes('session')) return 'Session expirée — recommence depuis le numéro UQ.';
+  if (bas.includes('bloqu') || bas.includes('lock') || bas.includes('tentative') || bas.includes('attempt')) return 'Trop de tentatives — attends quelques minutes avant de réessayer.';
+  if (contexte === 'pin') return 'Code PIN incorrect — vérifie et réessaie.';
+  if (bas.includes('mauvaise') || bas.includes('incorrect') || bas.includes('wrong') || bas.includes('identifiant') || bas.includes('credential')) return 'Identifiants incorrects — vérifie et réessaie.';
+  return brut || fallback;
+};
 
 interface Props {
   onLogin: () => void;
@@ -37,10 +51,8 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
   const [pin, setPin] = useState('');
   const [session, setSession] = useState<AuthSession | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<MessageErreur | null>(null);
-  const [popup, setPopup] = useState<MessageErreur | null>(null);
-  const afficherErreur = (m: MessageErreur) => { setError(m); setPopup(m); };
-  const fermerPopup = () => { setPopup(null); setError(null); };
+  const [error, setError] = useState('');
+  const afficherErreur = (m: string) => setError(m);
   const [info, setInfo] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -54,8 +66,8 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
 
   const sendStep1 = async () => {
     const num = uq.trim().toUpperCase();
-    if (!/^UQ-\d{8,15}$/.test(num)) { afficherErreur(erreurSaisie('Numéro UQ incomplet', 'Il manque des chiffres après UQ-.', 'Entre 8 et 15 chiffres après UQ-, puis réessaie.')); return; }
-    setBusy(true); setError(null);
+    if (!/^UQ-\d{8,15}$/.test(num)) { afficherErreur('Numéro incomplet — il faut entre 8 et 15 chiffres après UQ-.'); return; }
+    setBusy(true); setError('');
     try {
       // Le serveur Render peut être en veille (cold start ~50 s) : une
       // erreur réseau est retentée une fois après quelques secondes.
@@ -78,7 +90,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       setUq(num);
       setStep('password');
     } catch (e: any) {
-      afficherErreur(classerErreur(e, 'Aucun compte trouvé avec ce numéro UQ.', 'compte'));
+      afficherErreur(classerErreurReel(e, 'Aucun compte trouvé avec ce numéro UQ. Vérifie les chiffres et réessaie.', 'compte'));
     } finally { setBusy(false); }
   };
 
@@ -107,10 +119,10 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
 
   const sendPassword = async () => {
     const pwd = password.trim();
-    if (!pwd) { afficherErreur(erreurSaisie('Mot de passe manquant', 'Tu n’as pas encore saisi ton mot de passe.', 'Écris ton mot de passe, puis appuie sur Connexion.')); return; }
-    if (pwd.length < 4) { afficherErreur(erreurSaisie('Mot de passe trop court', 'Ton mot de passe fait moins de 4 caractères.', 'Il faut au moins 4 caractères. Vérifie ta saisie.')); return; }
-    if (pwd.length > 128) { afficherErreur(erreurSaisie('Mot de passe trop long', 'Ton mot de passe dépasse 128 caractères.', 'Raccourcis ta saisie, puis réessaie.')); return; }
-    setBusy(true); setError(null);
+    if (!pwd) { afficherErreur('Entre ton mot de passe pour continuer.'); return; }
+    if (pwd.length < 4) { afficherErreur('Mot de passe trop court — 4 caractères minimum.'); return; }
+    if (pwd.length > 128) { afficherErreur('Mot de passe trop long — 128 caractères maximum.'); return; }
+    setBusy(true); setError('');
     try {
       let current: AuthSession | null = null;
       let owner = false;
@@ -145,13 +157,13 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       }
       await finalize(owner, current);
     } catch (e: any) {
-      afficherErreur(classerErreur(e, 'Connexion impossible pour le moment.', 'motdepasse'));
+      afficherErreur(classerErreurReel(e, 'Connexion impossible pour le moment. Vérifie ta connexion et réessaie.', 'motdepasse'));
     } finally { setBusy(false); }
   };
 
   const sendPin = async () => {
-    if (!session || pin.length < 4) { afficherErreur(erreurSaisie(pin.length ? 'Code PIN trop court' : 'Code PIN manquant', pin.length ? 'Ton code PIN fait moins de 4 chiffres.' : 'Tu n’as pas encore saisi ton code PIN.', 'Entre ton code PIN à 4 chiffres ou plus.')); return; }
-    setBusy(true); setError(null);
+    if (!session || pin.length < 4) { afficherErreur('Entre ton code PIN pour finaliser la connexion.'); return; }
+    setBusy(true); setError('');
     try {
       const data = await unwrap<any>(apiClient.post('/api/secure/step-login-pin', {
         session_id: session.sessionId,
@@ -161,7 +173,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       if (data.status !== 'step_required' && data.status !== 'success') throw new Error(data.message || 'Code PIN incorrect — vérifie et réessaie.');
       await finalize(true, { ...session, tfaToken: data.tfa_token || session.tfaToken });
     } catch (e: any) {
-      afficherErreur(classerErreur(e, 'Code PIN incorrect — vérifie et réessaie.', 'pin'));
+      afficherErreur(classerErreurReel(e, 'Code PIN incorrect — vérifie et réessaie.', 'pin'));
     } finally { setBusy(false); }
   };
 
@@ -171,7 +183,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
   const DEMO_UQ = 'UQ-230775381370';
   const DEMO_PASS = 'Demo@2026!Uq';
   const demoLogin = async () => {
-    setBusy(true); setError(null);
+    setBusy(true); setError('');
     try {
       const s1 = await unwrap<any>(apiClient.post('/api/secure/step1', { uq_number: DEMO_UQ }));
       if (!s1.session_id || !s1.tfa_token) throw new Error('Réponse de connexion incomplète.');
@@ -208,12 +220,12 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
       if (fin.account) localStorage.setItem('uq_account', JSON.stringify(fin.account));
       onLogin();
     } catch (e: any) {
-      afficherErreur(classerErreur(e, 'Mode démo indisponible pour le moment.', 'motdepasse'));
+      afficherErreur(classerErreurReel(e, 'Mode démo indisponible pour le moment.', 'motdepasse'));
     } finally { setBusy(false); }
   };
 
   const goBack = () => {
-    setError(null);
+    setError('');
     setPassword('');
     setPin('');
     setSession(null);
@@ -275,7 +287,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
               onChange={(e) => {
                 const digits = e.target.value.replace(/\D/g, '').slice(0, 15);
                 setUq(digits ? 'UQ-' + digits : '');
-                setError(null);
+                setError('');
               }}
               onKeyDown={(e) => e.key === 'Enter' && accountDigits.length >= 8 && sendStep1()}
               placeholder="00000000"
@@ -307,7 +319,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
             <button type="button" onClick={() => setPhoneOpen(true)} style={{ background: 'none', border: 'none', color: '#cfd6e4', fontWeight: 600, cursor: 'pointer', fontSize: 12.5, padding: 0 }}>Connexion par téléphone</button>
           </div>
           {error && step === 'account' && (
-            <p id="auth-account-error" className="au-err" role="alert" style={{ textAlign: 'center', marginTop: 12 }}>{error.titre}. {error.texte}</p>
+            <p id="auth-account-error" className="au-err" role="alert" style={{ textAlign: 'center', marginTop: 12 }}>{error}</p>
           )}
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: 18 }}>
             <button
@@ -340,12 +352,12 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
             aria-label="Mot de passe UQ"
             aria-invalid={Boolean(error && step === 'password')}
             aria-describedby={error && step === 'password' ? 'auth-password-error' : undefined}
-            value={password} onChange={(e) => { setPassword(e.target.value); setError(null); }}
+            value={password} onChange={(e) => { setPassword(e.target.value); setError(''); }}
             onKeyDown={(e) => e.key === 'Enter' && sendPassword()}
             autoFocus maxLength={128}
             style={{ width: '100%', boxSizing: 'border-box', textAlign: 'center', fontSize: 'max(1rem, 1em)' }}
           />
-          {error && step === 'password' && <p id="auth-password-error" className="au-err" role="alert" style={{ textAlign: 'center', marginTop: 10 }}>{error.titre}. {error.texte}</p>}
+          {error && step === 'password' && <p id="auth-password-error" className="au-err" role="alert" style={{ textAlign: 'center', marginTop: 10 }}>{error}</p>}
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="zs-btn-secondary" style={{ flex: 1 }} onClick={goBack}>Retour</button>
             <button className="zs-btn-primary" style={{ flex: 2 }} disabled={busy} onClick={sendPassword}>{busy ? 'Vérification…' : 'Connexion'}</button>
@@ -360,11 +372,11 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
             aria-label="Code PIN de connexion"
             aria-invalid={Boolean(error && step === 'pin')}
             aria-describedby={error && step === 'pin' ? 'auth-pin-error' : undefined}
-            value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(null); }} autoFocus maxLength={6}
+            value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }} autoFocus maxLength={6}
             onKeyDown={(e) => e.key === 'Enter' && sendPin()}
             style={{ width: '100%', boxSizing: 'border-box', textAlign: 'center', letterSpacing: 6, fontSize: 'max(1rem, 1.125em)' }}
           />
-          {error && step === 'pin' && <p id="auth-pin-error" className="au-err" role="alert" style={{ textAlign: 'center', marginTop: 10 }}>{error.titre}. {error.texte}</p>}
+          {error && step === 'pin' && <p id="auth-pin-error" className="au-err" role="alert" style={{ textAlign: 'center', marginTop: 10 }}>{error}</p>}
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="zs-btn-secondary" style={{ flex: 1 }} onClick={goBack}>Retour</button>
             <button className="zs-btn-primary" style={{ flex: 2 }} disabled={busy} onClick={sendPin}>{busy ? 'Vérification…' : 'Finaliser'}</button>
@@ -372,7 +384,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         </div>
       )}
 
-      <p className="au-sub" style={{ textAlign: 'center', fontSize: 10, marginTop: 26, letterSpacing: '.04em', color: '#5a5470' }}>UQZ · ton marché de poche</p>
+      <p className="au-sub" style={{ textAlign: 'center', fontSize: 10, marginTop: 26, letterSpacing: '.04em', color: '#5a5470' }}>UQZ · ton marché de poche · REEL APP</p>
       </div>
       </div>
 
@@ -383,7 +395,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         const accentBorder = 'rgba(59,157,255,.4)';
         return info ? (
         <div
-          onClick={() => { setError(null); setInfo(''); }}
+          onClick={() => { setError(''); setInfo(''); }}
           style={{
             position: 'fixed', inset: 0, zIndex: 600,
             background: 'rgba(0,0,0,.5)',
@@ -429,7 +441,7 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
             </div>
             <button
               type="button"
-              onClick={() => { setError(null); setInfo(''); }}
+              onClick={() => { setError(''); setInfo(''); }}
               style={{
                 width: '100%', minHeight: 40, borderRadius: 11, border: 'none', cursor: 'pointer',
                 background: 'linear-gradient(135deg,#3b9dff,#8a2be2)',
@@ -511,7 +523,6 @@ export function AuthScreen({ onLogin, onCreate }: Props) {
         </div>
       )}
 
-      <PopupErreur erreur={popup} onClose={fermerPopup} />
       <AuthAiSheet open={aiOpen} onClose={() => setAiOpen(false)} />
       <PhoneLoginSheet open={phoneOpen} onClose={() => setPhoneOpen(false)} />
     </div>

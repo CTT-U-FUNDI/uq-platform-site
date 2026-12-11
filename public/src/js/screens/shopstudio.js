@@ -1,4 +1,4 @@
-import { state, save, findMyShop, myShops, upsertMyShop, removeMyShop, shopSlug, SHOP_TYPES, DEFAULT_MENU } from '../core/store.js?v=2';
+import { state, save, findMyShop, upsertMyShop, removeMyShop, shopSlug, SHOP_TYPES, DEFAULT_MENU } from '../core/store.js?v=2';
 import { icon, esc, on, qs, qsa, usd } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
 import { toast, confirmDialog } from '../ui/kit.js';
@@ -18,6 +18,55 @@ let key = null;
 let draft = null;
 let tool = 'media';
 
+export function startNew() {
+  key = null;
+  draft = null;
+  tool = 'media';
+}
+
+function localTimeZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; }
+  catch { return 'UTC'; }
+}
+
+function minuteOfDay(value) {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || ''));
+  return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+}
+
+function confirmCreationFee() {
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'shop-fee-dialog';
+    dialog.setAttribute('aria-labelledby', 'shop-fee-title');
+    dialog.innerHTML =
+      '<h1 id="shop-fee-title">Confirmer 10 BORB</h1>' +
+      '<p>À partir de la troisième boutique, un frais unique de 10 BORB est débité à sa création. Aucun frais de présence n’est prélevé.</p>' +
+      '<form method="dialog">' +
+        '<label class="fld" for="shop-fee-pin"><span>PIN du coffre</span>' +
+          '<input class="inp" id="shop-fee-pin" name="pin" type="password" inputmode="numeric" autocomplete="off" ' +
+            'minlength="4" maxlength="6" pattern="[0-9]{4,6}" required aria-describedby="shop-fee-pin-help" autofocus/>' +
+        '</label>' +
+        '<p class="tiny" id="shop-fee-pin-help">Saisis ton PIN de 4 à 6 chiffres pour autoriser le débit.</p>' +
+        '<div class="shop-fee-actions">' +
+          '<button class="btn ghost" type="submit" value="cancel" formnovalidate>Annuler</button>' +
+          '<button class="btn" type="submit" value="accept">Débiter 10 BORB</button>' +
+        '</div>' +
+      '</form>';
+    const pinInput = dialog.querySelector('#shop-fee-pin');
+    dialog.addEventListener('close', () => {
+      const accepted = dialog.returnValue === 'accept';
+      const pin = accepted ? pinInput.value : '';
+      pinInput.value = '';
+      dialog.returnValue = '';
+      dialog.remove();
+      resolve(accepted ? pin : null);
+    }, { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
 function blank() {
   const t = SHOP_TYPES[2];
   return {
@@ -27,7 +76,8 @@ function blank() {
     items: [], cards: [], pages: [],
     menu: DEFAULT_MENU.map((m) => ({ ...m })),
     live: { on: false, viewers: 0, allowComments: true, title: 'Live de la boutique' },
-    place: 'Kalemie / Kichanga', hours: 'Lun–Sam · 8h–18h', phone: '+243 97 000 0000'
+    place: 'Kalemie / Kichanga', hours: 'Lun–Sam · 8h–18h', phone: '+243 97 000 0000',
+    presenceMode: 'scheduled', openingTime: '08:00', closingTime: '20:00', timezone: localTimeZone()
   };
 }
 
@@ -39,6 +89,10 @@ function ensure(ctx) {
   if (!id) { draft = blank(); return; }
   const found = findMyShop(id);
   draft = found ? JSON.parse(JSON.stringify(found)) : blank();
+  draft.presenceMode = draft.presenceMode || 'scheduled';
+  draft.openingTime = draft.openingTime || '08:00';
+  draft.closingTime = draft.closingTime || '20:00';
+  draft.timezone = draft.timezone || localTimeZone();
   draft.live = { on: false, viewers: 0, allowComments: true, title: 'Live de la boutique', ...(draft.live || {}) };
 }
 
@@ -175,7 +229,20 @@ function infosPanel(editing) {
     '<div class="typegrid">' + SHOP_TYPES.map((t) =>
       '<button class="typebtn ' + (draft.type === t.id ? 'on' : '') + '" data-type="' + t.id + '"><span>' + t.emoji + '</span>' + t.label + '</button>').join('') + '</div>' +
     '<div class="fldrow"><label class="fld"><span>Lieu</span><input class="inp" data-bind="place" value="' + esc(draft.place) + '"/></label>' +
-    '<label class="fld"><span>Horaires</span><input class="inp" data-bind="hours" value="' + esc(draft.hours) + '"/></label></div>' +
+    '<label class="fld"><span>Horaires affichés sur le mini-site</span><input class="inp" data-bind="hours" value="' + esc(draft.hours) + '"/></label></div>' +
+    '<fieldset class="shop-policy-choice card tight"><legend>Disponibilité dans le flux</legend>' +
+      '<label for="shop-presence-scheduled"><input id="shop-presence-scheduled" type="radio" name="presence-mode" value="scheduled" ' +
+        (draft.presenceMode === 'scheduled' ? 'checked' : '') + '/> Horaires planifiés · 12 h maximum par jour</label>' +
+      '<label for="shop-presence-247"><input id="shop-presence-247" type="radio" name="presence-mode" value="24_7" ' +
+        (draft.presenceMode === '24_7' ? 'checked' : '') + '/> Mode 24/7 personnel</label>' +
+    '</fieldset>' +
+    (draft.presenceMode === 'scheduled'
+      ? '<div class="fldrow shop-policy-schedule">' +
+          '<label class="fld" for="shop-opening-time"><span>Ouverture</span><input class="inp" id="shop-opening-time" type="time" step="60" data-opening-time value="' + esc(draft.openingTime) + '"/></label>' +
+          '<label class="fld" for="shop-closing-time"><span>Fermeture</span><input class="inp" id="shop-closing-time" type="time" step="60" data-closing-time value="' + esc(draft.closingTime) + '"/></label>' +
+        '</div>' +
+        '<p class="tiny shop-policy-note">Fuseau du propriétaire : ' + esc(draft.timezone) + '. La présence est gratuite et suit les changements d’heure de ce fuseau.</p>'
+      : '<p class="tiny shop-policy-note">Réservé aux comptes âgés d’au moins six mois. Essai unique de 7 jours; ensuite, la boutique reste en ligne. Commission de 10 % uniquement sur une vente confirmée, différée jusqu’à l’existence d’un checkout fiable; aucun frais sur un article invendu retiré.</p>') +
     '<label class="fld"><span>Téléphone</span><input class="inp" data-bind="phone" value="' + esc(draft.phone) + '"/></label>' +
     '<h3 style="margin-top:16px">Live de la boutique</h3>' +
     '<p class="tiny">En direct, un badge lumineux s’affiche sur ta présentation dans le flux. Le live s’ouvre en haut de la boutique, jamais comme une vidéo séparée.</p>' +
@@ -187,7 +254,7 @@ function infosPanel(editing) {
     '</div>' +
     '<label class="fld" style="margin-top:10px"><span>Titre du live</span><input class="inp" data-live-title value="' + esc((draft.live && draft.live.title) || '') + '" placeholder="Coupe et retouches en direct"/></label>' +
     (editing ? '<button class="btn ghost sm" data-delshop style="margin-top:12px;color:#ff8b84">Supprimer cette boutique</button>' : '') +
-    '<p class="tiny" style="margin-top:12px">Tu peux avoir jusqu’à 3 boutiques personnelles.</p>';
+    '<p class="tiny" style="margin-top:12px">Les deux premières boutiques sont gratuites; chaque création suivante coûte 10 BORB après confirmation. Aucun frais de présence.</p>';
 }
 
 export function mount(root, ctx) {
@@ -218,6 +285,10 @@ export function mount(root, ctx) {
     window.__uqRender?.();
   });
   on(root, '[data-liveallow]', 'click', () => { draft.live.allowComments = draft.live.allowComments === false; window.__uqRender?.(); });
+  on(root, 'input[name="presence-mode"]', 'change', (el) => {
+    draft.presenceMode = el.value;
+    window.__uqRender?.();
+  });
   on(root, '[data-type]', 'click', (el) => {
     const t = SHOP_TYPES.find((x) => x.id === el.dataset.type);
     draft.type = t.id; draft.emoji = t.emoji; draft.gradient = t.g.slice();
@@ -237,6 +308,8 @@ export function mount(root, ctx) {
         if (inp.dataset.bind === 'name' && name) name.textContent = inp.value || 'Ta boutique';
         if (inp.dataset.bind === 'tagline' && tag) tag.textContent = inp.value || 'Ta boutique · Kalemie';
       }
+      if (inp.dataset.openingTime != null) draft.openingTime = inp.value;
+      if (inp.dataset.closingTime != null) draft.closingTime = inp.value;
       if (inp.dataset.card) draft.cards[Number(inp.dataset.i)][inp.dataset.card] = inp.value;
       if (inp.dataset.page) draft.pages[Number(inp.dataset.i)][inp.dataset.page] = inp.value;
       if (inp.dataset.menulabel != null) draft.menu[Number(inp.dataset.menulabel)].label = inp.value;
@@ -321,26 +394,61 @@ async function ingest(file) {
 async function publish() {
   if (!draft.name.trim()) { tool = 'text'; toast('Donne un nom à ta boutique'); window.__uqRender?.(); return; }
   const existing = findMyShop(draft.id);
-  if (!existing && myShops().length >= 3) { toast('3 boutiques maximum · limite atteinte'); return; }
   const shop = JSON.parse(JSON.stringify(draft));
   shop.name = shop.name.trim();
   shop.tagline = (shop.tagline || '').trim();
   shop.slug = existing ? existing.slug : shopSlug(shop.name);
   shop.live = { on: false, viewers: 0, allowComments: true, title: 'Live de la boutique', ...(shop.live || {}) };
   shop.updatedAt = Date.now();
+  const openingMinute = minuteOfDay(shop.openingTime);
+  const closingMinute = minuteOfDay(shop.closingTime);
+  if (shop.presenceMode === 'scheduled') {
+    const duration = (closingMinute - openingMinute + 1440) % 1440;
+    if (!Number.isFinite(openingMinute) || !Number.isFinite(closingMinute) || duration === 0 || duration > 720) {
+      tool = 'infos';
+      toast('Choisis une plage d’ouverture valide de 12 h maximum');
+      window.__uqRender?.();
+      return;
+    }
+  }
+  const payload = {
+    name: shop.name,
+    description: shop.about || shop.tagline || '',
+    category: shop.type || 'general',
+    en_ligne: true,
+    presence_mode: shop.presenceMode,
+    opening_minute: Number.isFinite(openingMinute) ? openingMinute : 480,
+    closing_minute: Number.isFinite(closingMinute) ? closingMinute : 1200,
+    timezone: shop.timezone || localTimeZone(),
+    request_id: shop.creationRequestId || shop.id
+  };
+  try {
+    const { shopCreate, shopUpdate } = await import('../core/api.js?v=9');
+    let response;
+    if (existing && shop.remoteId) {
+      response = await shopUpdate(shop.remoteId, payload);
+    } else {
+      try {
+        response = await shopCreate(payload);
+      } catch (error) {
+        if (error.status !== 402 || !error.data || error.data.code !== 'SHOP_CREATION_FEE_REQUIRED') throw error;
+        const pin = await confirmCreationFee();
+        if (!pin) return;
+        response = await shopCreate({ ...payload, accept_creation_fee: true, pin });
+      }
+    }
+    if (!response || !response.shop || !response.shop.id) {
+      throw new Error('Réponse serveur incomplète; la boutique n’a pas été enregistrée localement.');
+    }
+    shop.remoteId = response.shop.id;
+    shop.creationRequestId = payload.request_id;
+    shop.policy = response.policy || null;
+  } catch (error) {
+    toast(error.message || 'Impossible d’enregistrer la boutique sur le serveur');
+    return;
+  }
   const res = upsertMyShop(shop);
   if (!res.ok) { toast(res.error); return; }
-  /* La boutique rejoint aussi le backend (/api/shop/create) pour être
-   * visible dans /api/shops et rattachée au compte connecté. */
-  try {
-    const { shopCreate } = await import('../core/api.js?v=9');
-    shopCreate({
-      name: shop.name,
-      description: shop.about || shop.tagline || '',
-      category: shop.type || 'general',
-      en_ligne: true
-    }).catch(() => {});
-  } catch {}
   state.notifs.unshift({
     id: 'n' + Date.now(), kind: 'shop', title: 'Boutique publiée : ' + shop.name,
     meta: 'Mini-site · visible dans le flux', when: 'à l’instant', unread: true, route: '/s/' + shop.slug

@@ -1,4 +1,4 @@
-import { PROFILE, COVERS } from '../data/seed.js';
+import { COVERS } from '../data/seed.js';
 import { state, allListings, myShops, meCacheGet, meCacheSave } from '../core/store.js?v=2';
 import { meData, loadMe, remoteListings, refresh, loadStats, loadReputation, loadSeries, seriesData, statsData, repData } from '../core/remote.js';
 import { followAdd, followRemove, profileNote } from '../core/api.js?v=9';
@@ -64,8 +64,8 @@ function realProfile() {
     bio: (m && m.description) || stPub.description || '',
     cityPro: ville, cityNow: ville || 'UQ', birthday: '', love: '',
     cover: hash(String(uq)) % COVERS.length,
-    avatar: (st && st.avatar_url) || '🧑🏽',
-    avatarUrl: (st && st.avatar_url) || (mc && mc.avatar_url),
+    avatar: (st && st.avatar_url) || (m && m.photo_url) || (mc && mc.avatar_url) || '🧑🏽',
+    avatarUrl: (st && st.avatar_url) || (m && m.photo_url) || (mc && mc.avatar_url),
     borb: b,
     ventes: s.ventes || 0,
     anciennete: s.anciennete_jours || 0,
@@ -157,7 +157,12 @@ function privateProfile() {
     askOnce('series:' + uq, () => loadSeries(uq, '30j'));
   }
   const rp = realProfile();
-  const p = rp || PROFILE;
+  /* Jamais de profil invente : tant que /api/me n'a pas repondu,
+   * l'ecran affiche un chargement. Les donnees viennent du serveur. */
+  if (!rp) {
+    return '<div class="screen" style="padding-bottom:110px"><div class="empty">Chargement du profil…</div></div>';
+  }
+  const p = rp;
   const mine = [...allListings(), ...remoteListings()].filter((l) => l.mine || (rp && (l.seller === rp.handle || l.seller === rp.id)));
   const totalViews = mine.reduce((n, l) => n + (l.views || 0), 0);
   const trustTotal = Object.values(p.trust).reduce((a, b) => a + b, 0);
@@ -183,8 +188,8 @@ function privateProfile() {
 
     '<div class="phead">' +
       '<div class="avatar">' + avatarHtml + '</div>' +
-      '<div class="pname">' + esc(p.pseudo) + '<span class="verif" style="width:16px;height:16px;color:#4da3ff">' + filled('check') + '</span></div>' +
-      '<div class="pid">' + esc(p.id) + ' · KYC ' + (p.kyc >= 2 ? 'vérifié' : 'niveau ' + p.kyc) + ' · ' + esc(p.cityNow) + '</div>' +
+      '<div class="pname">' + esc(p.pseudo) + (rp && p.kyc >= 2 ? '<span class="verif" style="width:16px;height:16px;color:#4da3ff">' + filled('check') + '</span>' : '') + '</div>' +
+      '<div class="pid">' + esc(p.id) + ' · ' + (rp ? (p.kyc >= 2 ? 'KYC vérifié' : 'KYC non vérifié') : '…') + ' · ' + esc(p.cityNow) + '</div>' +
       (p.note ? '<div style="display:flex;gap:8px;align-items:center;margin-top:6px">' +
         '<span style="color:#ffd166;font-size:13px">' + '★'.repeat(Math.round(p.note)) + '</span>' +
         '<span class="tiny">' + p.note.toFixed(1) + ' · ' + p.nbAvis + ' avis</span></div>' : '') +

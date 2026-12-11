@@ -822,7 +822,7 @@ function avaGradient(pseudo) {
   const s = String(pseudo || '?');
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   const a = AVA_HUES[h % AVA_HUES.length];
-  const b = AVA_HUES[(h >> 3) % AVA_HUES.length];
+  const b = AVA_HUES[(h >>> 3) % AVA_HUES.length];
   return 'linear-gradient(135deg,hsl(' + a + ',70%,45%),hsl(' + b + ',75%,38%))';
 }
 
@@ -870,8 +870,8 @@ function threadRow(c) {
   const prive = (c.categorie || 'prive') === 'prive';
   return '<button class="tg-row" data-thread="' + esc(c.peer) + '" title="' + esc(c.peer) + '">' +
     '<span class="tg-ava">' + avatarOf(c, 54) + (c.online ? '<i class="tg-dot"></i>' : '') + '</span>' +
-    '<span class="tg-main"><span class="tg-top"><b>' + esc(dispPseudo(c.peer, c.pseudo)) + friendTag(c.peer) +
-      ' <span class="verif">' + icon('check') + '</span></b>' +
+    '<span class="tg-main"><span class="tg-top"><b><span class="tg-nm">' + esc(dispPseudo(c.peer, c.pseudo)) + '</span>' + friendTag(c.peer) +
+      '<span class="verif">' + icon('check') + '</span></b>' +
       '<time>' + esc(timeAgo(c.ts)) + '</time></span>' +
       '<span class="tg-prev">' +
         (prive ? '<span style="color:var(--dim);display:inline-flex">' + icon('lock', 'icem') + '</span>' :
@@ -879,7 +879,7 @@ function threadRow(c) {
         (c.muted ? '<span style="display:inline-flex;color:var(--dim)">' + icon('mute', 'icem') + '</span>' : '') +
         '<span class="tg-prev-txt">' + esc(lastTxt) + '</span>' +
       '</span></span>' +
-    (c.unread ? '<span class="tg-un">' + c.unread + '</span>' : '') +
+    (c.unread ? '<span class="tg-un">' + (c.unread > 99 ? '99+' : c.unread) + '</span>' : '') +
   '</button>';
 }
 
@@ -888,6 +888,64 @@ function sectionHeader(emoji, label, count) {
     '<span style="font-size:13px">' + emoji + '</span>' +
     '<b style="font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px">' + esc(label) + '</b>' +
     '<span class="tiny" style="opacity:.55">' + count + '</span></div>';
+}
+
+/* Annuaire UQ dans la barre de recherche principale. */
+let dirHits = [];
+let dirHitsQ = '';
+let dirHitsFailed = false;
+let dirSearchTimer = null;
+
+function memberRow(m) {
+  return '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
+    avatarOf({ peer: m.uq, pseudo: m.display || m.pseudo, photo: m.photo }, 38) +
+    '<button class="thread" data-profile="' + esc(m.uq) + '" style="flex:1;min-width:0;border:0">' +
+      '<span class="in"><span class="nm" style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:#fff">' +
+        esc(m.display || m.pseudo) + friendTag(m.uq) + '</span>' +
+      '<span class="ms" style="font-size:11px">' + esc([m.emploi, m.ville].filter(Boolean).join(' · ')) + '</span></span>' +
+    '</button>' +
+    (m.kyc ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
+    (m.en_ligne ? '<span style="color:#7ee2a1;font-size:10px">●</span>' : '') +
+    '<button class="btn" data-msgto="' + esc(m.uq) + '" title="Discuter" ' +
+      'style="padding:6px 12px;font-size:11px;display:inline-flex;align-items:center;gap:5px">' +
+      icon('chat', 'ic18') + '</button>' +
+  '</div>';
+}
+
+function directoryHtml(q, exclude) {
+  if (q.length < 2) return '';
+  if (dirHitsQ !== q) {
+    return '<div class="tiny" style="padding:12px 16px">Recherche des membres UQ…</div>';
+  }
+  if (dirHitsFailed) {
+    return '<div class="tiny" style="padding:12px 16px;color:#f87171">Recherche des membres impossible.</div>';
+  }
+  const me = myUq();
+  const rows = dirHits.filter((m) => m.uq && m.uq !== me && !exclude.has(m.uq));
+  if (!rows.length) return '';
+  return sectionHeader(icon('users', 'ic15'), 'Membres UQ', rows.length) + rows.map(memberRow).join('');
+}
+
+function scheduleDirectorySearch(paint) {
+  clearTimeout(dirSearchTimer);
+  const q = chatQuery.trim().toLowerCase();
+  if (q.length < 2 || q === dirHitsQ) return;
+  dirSearchTimer = setTimeout(async () => {
+    let hits = [];
+    let failed = false;
+    try {
+      const d = await chatV2Directory(chatQuery.trim());
+      hits = (d && d.membres) || [];
+      hits.forEach((m) => {
+        if (m.chat_key && m.uq) peerKeys.set(m.uq, m.chat_key);
+        if (m.uq) profileSave(m.uq, { pseudo: m.display || m.pseudo, photo: m.photo, chat_key: m.chat_key });
+      });
+    } catch { failed = true; }
+    /* Réponse périmée : l'utilisateur a déjà tapé autre chose. */
+    if (chatQuery.trim().toLowerCase() !== q) return;
+    dirHits = hits; dirHitsFailed = failed; dirHitsQ = q;
+    paint();
+  }, 350);
 }
 
 function threadsHtml(catId) {
@@ -901,14 +959,18 @@ function threadsHtml(catId) {
     if (catId === 'prive') return peerPrivate(c);
     return !peerPrivate(c);
   });
-  if (!all.length) {
-    return q
-      ? '<div class="empty">Aucun contact trouvé pour « ' + esc(chatQuery.trim()) + ' ».</div>'
-      : '<div class="empty">Aucune discussion pour le moment.<br/>Les échanges privés sont masqués — cherche le pseudo d’un contact pour les retrouver.</div>';
-  }
-  // Recherche active : liste plate, tous categories confondues.
+  /* Recherche active : en plus des conversations locales, on interroge
+   * l'annuaire UQ (le serveur applique « Qui peut me trouver »). */
   if (q) {
-    return sortContacts(all).map(threadRow).join('');
+    const local = all.length ? sortContacts(all).map(threadRow).join('') : '';
+    const members = directoryHtml(q, new Set(all.map((c) => c.peer)));
+    if (!local && !members) {
+      return '<div class="empty">Aucun membre trouvé pour « ' + esc(chatQuery.trim()) + ' ».</div>';
+    }
+    return local + members;
+  }
+  if (!all.length) {
+    return '<div class="empty">Aucune discussion pour le moment.<br/>Les échanges privés sont masqués — cherche le pseudo d’un contact pour les retrouver.</div>';
   }
   // Vue « Tous » : sections par categorie, triees par non-lus puis recent.
   if (catId === 'tous') {
@@ -1117,20 +1179,7 @@ function bindDirectory(root) {
           if (m.chat_key && m.uq) peerKeys.set(m.uq, m.chat_key);
           if (m.uq) profileSave(m.uq, { pseudo: m.display || m.pseudo, photo: m.photo, chat_key: m.chat_key });
         });
-        paint(ms.length ? ms.map((m) =>
-          '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
-            avatarOf({ peer: m.uq, pseudo: m.display || m.pseudo, photo: m.photo }, 38) +
-            '<button class="thread" data-profile="' + esc(m.uq) + '" style="flex:1;min-width:0;border:0">' +
-              '<span class="in"><span class="nm" style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:#fff">' +
-                esc(m.display || m.pseudo) + friendTag(m.uq) + '</span>' +
-              '<span class="ms" style="font-size:11px">' + esc([m.emploi, m.ville].filter(Boolean).join(' · ')) + '</span></span>' +
-            '</button>' +
-            (m.kyc ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
-            (m.en_ligne ? '<span style="color:#7ee2a1;font-size:10px">●</span>' : '') +
-            '<button class="btn" data-msgto="' + esc(m.uq) + '" title="Discuter" ' +
-              'style="padding:6px 12px;font-size:11px;display:inline-flex;align-items:center;gap:5px">' +
-              icon('chat', 'ic18') + '</button>' +
-          '</div>').join('')
+        paint(ms.length ? ms.map(memberRow).join('')
         : '<div class="empty">Aucun membre trouvé pour « ' + esc(q) + ' ».</div>');
       } catch {
         paint('<div class="tiny" style="padding:10px 16px;color:#f87171">Recherche impossible.</div>');
@@ -1336,7 +1385,7 @@ function conversation(peer) {
       '<button class="iconbtn tg-ic" data-chatmenu aria-label="Options" title="Options">' + icon('more') + '</button>' +
     '</div>' +
     '<div class="msgs" id="msgs"></div>' +
-    '<div id="invitebar" style="display:none;padding:12px 14px;background:rgba(20,20,28,.96);border-top:1px solid var(--line2)"></div>' +
+    '<div id="invitebar" style="display:none;padding:12px 14px calc(84px + env(safe-area-inset-bottom,0px));background:rgba(20,20,28,.96);border-top:1px solid var(--line2)"></div>' +
     '<div id="recbar" style="display:none;position:absolute;left:0;right:0;bottom:calc(76px + env(safe-area-inset-bottom,0px));padding:10px 14px;background:rgba(20,20,28,.96);border-top:1px solid var(--line2);align-items:center;gap:10px">' +
       '<span style="width:10px;height:10px;border-radius:50%;background:#ef4444;animation:blink 1s infinite"></span>' +
       '<b id="rectime" style="color:#fff;font-size:13px">0:00</b>' +
@@ -1484,6 +1533,7 @@ export function mount(root, ctx) {
       if (currentView === 'contacts') bindDirectory(root);
     };
     loadContacts(true).then(paintList);
+    if (chatQuery.trim() && currentView !== 'contacts' && currentView !== 'notifs') scheduleDirectorySearch(paintList);
     loadKnown().then(() => { if (currentView === 'contacts') paintList(); });
     if (currentView === 'notifs') loadNotifs(true).then(paintList);
     /* Recherche : les conversations « prive » n'apparaissent que si le
@@ -1491,6 +1541,7 @@ export function mount(root, ctx) {
     qs('#chatq', root)?.addEventListener('input', (e) => {
       chatQuery = e.target.value || '';
       paintList();
+      if (currentView !== 'contacts' && currentView !== 'notifs') scheduleDirectorySearch(paintList);
     });
     /* « + » et « Nouveau chat » → ecran dedie de recherche de contact. */
     const openAddContact = () => go('/chat/new');

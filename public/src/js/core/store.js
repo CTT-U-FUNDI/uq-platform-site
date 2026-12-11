@@ -182,10 +182,7 @@ export function upsertMyShop(shop) {
   const list = myShops();
   const i = list.findIndex((s) => s.id === shop.id);
   if (i >= 0) list[i] = shop;
-  else {
-    if (list.length >= 3) return { ok: false, error: '3 boutiques maximum' };
-    list.push(shop);
-  }
+  else list.push(shop);
   save();
   return { ok: true, shop };
 }

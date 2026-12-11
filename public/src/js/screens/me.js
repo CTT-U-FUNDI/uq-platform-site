@@ -23,6 +23,10 @@ export function render() {
   const uq = myUq();
   const st = uq ? statsData(uq) : null;
   const s = (st && st.stats) || {};
+  /* Compteurs REELS du serveur (/api/profile/stats) : le total local
+   * gonfle avec les brouillons des autres ecrans, il ne sert jamais de
+   * compteur quand le serveur a repondu. */
+  const itemsStats = (s.items || {});
 
   void refresh();
   if (uq) void loadStats(uq);
@@ -49,10 +53,10 @@ export function render() {
 
     '<div class="card" style="background:linear-gradient(135deg,rgba(168,85,247,.16),rgba(0,122,255,.1))">' +
       '<div class="row2" style="margin-top:4px;gap:8px">' +
-        '<div class="stat"><b>' + compact(s.total_publications || items.length) + '</b><span>annonces</span></div>' +
-        '<div class="stat"><b>' + compact(totalVues || s.total_vues_recues || 0) + '</b><span>vues</span></div>' +
-        '<div class="stat"><b>' + compact(s.total_likes_recus || 0) + '</b><span>j’aime</span></div>' +
-        '<div class="stat"><b>' + ventes + '</b><span>ventes</span></div>' +
+        '<div class="stat"><b>' + compact(st ? (s.total_publications || 0) : items.length) + '</b><span>annonces</span></div>' +
+        '<div class="stat"><b>' + compact(st ? (itemsStats.vues ?? s.total_vues_recues ?? 0) : totalVues) + '</b><span>vues</span></div>' +
+        '<div class="stat"><b>' + compact(st ? (itemsStats.likes ?? s.total_likes_recus ?? 0) : 0) + '</b><span>j’aime</span></div>' +
+        '<div class="stat"><b>' + (st ? (s.ventes || 0) : ventes) + '</b><span>ventes</span></div>' +
       '</div>' +
       '<div class="tiny" style="margin-top:10px">' + enLigne + ' en ligne · ' +
         (s.anciennete_jours ? Math.floor(s.anciennete_jours) + ' jours d’ancienneté' : 'nouveau membre') + '</div>' +

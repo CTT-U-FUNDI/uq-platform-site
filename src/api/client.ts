@@ -12,14 +12,21 @@ const envUrl = (import.meta as any).env?.VITE_API_URL;
  * direct et se faisait bloquer par CORS (localhost:3000 absent des
  * origines autorisees). On garde '' dans API_BASES pour le failover. */
 const PRIMARY_BASE = envUrl || ((import.meta as any).env?.DEV ? '' : 'https://api.uqplatform.com');
+/* REEL APP - relais meme-domaine : actif SEULEMENT en local (serveur de test
+ * avec relais, port 8893). En ligne, la fonction Firebase n'existe pas encore
+ * (plan Blaze requis) : les appels web partent en direct vers
+ * https://api.uqplatform.com, puis vers le secours Render.
+ * En natif (APK), CapacitorHttp ignore le CORS : bases directes gardees. */
+const RELAY_BASE = (import.meta as any).env?.DEV
+  ? ''
+  : (typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1' && window.location?.port === '8893' ? '/__uq_api' : PRIMARY_BASE);
 /* Fallbacables : -jzhh = service live actuel. L’ancien service suspendu
  * (uq-platform-api.onrender.com, 503 permanent) est RETIRÉ : un 503 HTML
  * y était pris pour une « vraie réponse » et bloquait la bascule, d’où
  * l’écran « Souci côté serveur » à la connexion. */
-const API_BASES: string[] = [...new Set([
-  PRIMARY_BASE,
-  'https://uq-platform-api-jzhh.onrender.com',
-])];
+const API_BASES: string[] = Capacitor.isNativePlatform()
+  ? [...new Set([PRIMARY_BASE, 'https://uq-platform-api-jzhh.onrender.com'])]
+  : [...new Set([RELAY_BASE, PRIMARY_BASE, 'https://uq-platform-api-jzhh.onrender.com'])];
 const API_BASE = PRIMARY_BASE;
 
 const isNative = Capacitor.isNativePlatform();
@@ -69,8 +76,12 @@ async function withFailover<T>(call: (base: string) => Promise<T>): Promise<T> {
 }
 
 export function apiUrl(path: string, base: string = API_BASE): string {
-  const b = base || window.location.origin;
-  return new URL(path, b).toString();
+  const fallback = typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+    ? window.location.origin
+    : 'https://api.uqplatform.com';
+  const b = base || fallback;
+  try { return new URL(path, b).toString(); }
+  catch { return new URL(path, fallback).toString(); }
 }
 
 export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -106,7 +117,7 @@ export function apiFetch(path: string, init: RequestInit = {}): Promise<Response
 }
 
 export const api: AxiosInstance = axios.create({
-  baseURL: API_BASE,
+  baseURL: Capacitor.isNativePlatform() ? API_BASE : RELAY_BASE,
   headers: { 'Content-Type': 'application/json' },
   timeout: 90000, // 90s : cold start Render free tier ~50s
 });

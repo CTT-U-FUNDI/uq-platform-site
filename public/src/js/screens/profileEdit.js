@@ -39,6 +39,12 @@ export function render() {
   const d = meData();
   const m = (d && d.me) || {};
   const st = (window.__uqStats || null);
+  /* Couverture : reglage du compte lu par /api/me (settings.cover_url).
+   * window.__uqStats n'existe plus : ne jamais dependre d'une variable
+   * globale non remplie. */
+  const settingsMap = {};
+  (((d && d.settings) || [])).forEach((x) => { if (x && x.key) settingsMap[x.key] = x.value || ''; });
+  const meCover = settingsMap.cover_url || (m && m.cover_url) || '';
 
   const fields = CHAMPS.map((c) =>
     '<label class="v2-auth-field" style="display:block;margin-bottom:12px">' +
@@ -59,7 +65,7 @@ export function render() {
       '</select>' +
     '</div>').join('');
 
-  const coverUrl = (st && st.cover_url) || '';
+  const coverUrl = meCover || (st && st.cover_url) || '';
 
   return '<div class="screen" style="padding-bottom:110px">' +
     '<div class="shead">' +
@@ -141,21 +147,41 @@ export function mount(root) {
   qs('[data-save]', root)?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
+    const m = (meData() && meData().me) || {};
     const payload = { uq_number: uq };
     root.querySelectorAll('[data-f]').forEach((el) => {
       const v = (el.value || '').trim();
-      if (v) payload[el.dataset.f] = v;
+      const cur = ((m[el.dataset.f] || '') + '').trim();
+      if (el.dataset.f === 'pseudo') {
+        if (v && v !== cur) payload.pseudo = v;
+      } else if (v !== cur) {
+        payload[el.dataset.f] = v;
+      }
     });
     const prefs = {};
     root.querySelectorAll('[data-vis]').forEach((el) => { prefs[el.dataset.vis] = el.value; });
     try {
       if (Object.keys(payload).length > 1) {
-        await profileUpdate(payload);
-        if (payload.pseudo) localStorage.setItem('uq_pseudo', payload.pseudo);
+        try {
+          await profileUpdate(payload);
+          if (payload.pseudo) localStorage.setItem('uq_pseudo', payload.pseudo);
+        } catch (err) {
+          if (payload.pseudo && Object.keys(payload).length > 2) {
+            const rest = { ...payload };
+            delete rest.pseudo;
+            await profileUpdate(rest);
+            toast('Pseudo refusé, autres champs enregistrés');
+          } else {
+            throw err;
+          }
+        }
       }
       if (avatarData) await avatarSet(uq, avatarData);
       if (coverData) await coverSet(uq, coverData);
-      if (Object.keys(prefs).length) await preferencesSet({ uq_number: uq, ...prefs });
+      if (Object.keys(prefs).length) {
+        try { await preferencesSet({ uq_number: uq, ...prefs }); }
+        catch (err) { console.warn('[profil] preferences', err); }
+      }
       await loadMe(true);
       toast('Profil enregistré');
       back();
