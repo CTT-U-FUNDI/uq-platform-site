@@ -6,7 +6,7 @@ import { icon, esc, on, qs } from '../core/dom.js?v=3';
 import { back, go } from '../core/router.js';
 import { toast, sheet, confirmDialog } from '../ui/kit.js';
 import { THEMES, setTheme } from '../core/theme.js';
-import { preferencesGet, preferencesSet, pinSet, chatV2Contacts } from '../core/api.js?v=9';
+import { preferencesGet, preferencesSet, pinSet, pinStatus, chatV2Contacts } from '../core/api.js?v=9';
 import { VISIBILITE, NIVEAUX } from './profileEdit.js';
 
 function accountLine() {
@@ -42,7 +42,7 @@ export function render() {
         '<span class="txt"><b>Vérification d’identité</b><span>KYC · pièce + selfie analysés par UQ</span></span>' +
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
       '<button class="li" data-pin><span class="ico">' + icon('lock') + '</span>' +
-        '<span class="txt"><b>Code du coffre</b><span>4 chiffres · modifiable</span></span>' +
+        '<span class="txt"><b>Code du coffre</b><span>4 ou 6 chiffres · modifiable</span></span>' +
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
       '<button class="li" data-privacy-open><span class="ico">' + icon('shield') + '</span>' +
         '<span class="txt"><b>Confidentialité du profil</b><span>qui voit tes infos sur ton profil public</span></span>' +
@@ -244,26 +244,92 @@ export function mount(root) {
     toast('Devise d’affichage : ' + e.target.value);
   });
 
-  /* Code du coffre RÉEL : POST /api/account/pin/set — le backend exige le
-   * mot de passe du compte (preuve d'identité) + l'ancien PIN si configuré. */
+  /* Code du coffre RÉEL : le statut vient de POST /api/account/pin/status
+   * (pin manager du serveur). L'enregistrement POST /api/account/pin/set
+   * exige le mot de passe du compte + l'ancien PIN s'il est déjà configuré. */
   qs('[data-entreprise]', root)?.addEventListener('click', () => go('/entreprise'));
-  qs('[data-pin]', root)?.addEventListener('click', () => {
+  qs('[data-pin]', root)?.addEventListener('click', async () => {
     const uq = localStorage.getItem('uq_number') || '';
+    /* Le frontend écoute directement le pin manager du serveur
+     * (POST /api/account/pin/status) : il demande au serveur si un
+     * PIN existe déjà sur ce compte.
+     * - Aucun PIN -> écran de création : seul le nouveau code est demandé.
+     * - PIN déjà là -> écran de changement : l'ancien code est demandé
+     *   en plus, et le serveur vérifie tout avant d'enregistrer.
+     * Le serveur reste l'arbitre final dans tous les cas. */
+    let configured = false;
+    let chosenLen = 4;
+    let statusKnown = false;
+    try {
+      const st = await pinStatus(uq);
+      const s = st && st.pin_status;
+      configured = s === 'Ready' || !!(s && typeof s === 'object') || (st && st.pin_configured === true);
+      if (st && (st.pin_length === 4 || st.pin_length === 6)) chosenLen = st.pin_length;
+      statusKnown = true;
+    } catch {}
+    /* PIN trop voyant refusé : chiffres répétés (0000, 1111…) ou suite
+     * directe (1234, 654321…) — le code doit rester difficile à deviner. */
+    const pinEvident = (p) => {
+      if (/^(\d)\1+$/.test(p)) return true;
+      let asc = true, desc = true;
+      for (let i = 1; i < p.length; i++) {
+        if (+p[i] !== +p[i - 1] + 1) asc = false;
+        if (+p[i] !== +p[i - 1] - 1) desc = false;
+      }
+      return asc || desc;
+    };
+    /* Champs bien différents :
+     * - mot de passe du compte : points (type password), comme d'habitude ;
+     * - codes PIN : chiffres visibles pendant la saisie (type text,
+     *   clavier numérique), pas de points. */
+    const pinInput = (id, label) =>
+      '<div class="fld"><label>' + label + '</label>' +
+      '<input class="inp" id="' + id + '" type="text" inputmode="numeric" autocomplete="off" ' +
+      'maxlength="' + chosenLen + '" style="text-align:center;font-size:18px;letter-spacing:8px"/></div>';
     const m = sheet({
-      title: 'Code du coffre',
-      lead: 'Nouveau code 4 chiffres — ton mot de passe compte est requis.',
+      title: configured ? 'Changer le code du coffre' : 'Code du coffre',
+      lead: !statusKnown
+        ? 'Serveur injoignable pour vérifier ton code — le serveur décidera à l’enregistrement.'
+        : configured
+          ? 'Ton code existe déjà. Entre ton mot de passe et l’ancien code pour le changer.'
+          : 'Aucun code sur ce compte pour l’instant — crée ton nouveau code.',
       body:
-        '<div class="fld"><label>Mot de passe du compte</label><input class="inp" id="pwd" type="password" autocomplete="current-password" placeholder="••••••"/></div>' +
-        '<div class="fld"><label>Ancien code (si déjà configuré)</label><input class="inp" id="old" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/></div>' +
-        '<div class="fld"><label>Nouveau code</label><input class="inp" id="new" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••••"/></div>',
-      actions: '<button class="btn" style="width:100%" data-ok>Enregistrer</button>'
+        '<div class="fld"><label>Mot de passe du compte</label>' +
+        '<input class="inp" id="pwd" type="password" autocomplete="current-password" placeholder="••••••"/></div>' +
+        (configured ? pinInput('old', 'Ancien code') : '') +
+        '<div class="fld"><label>Longueur du nouveau code</label>' +
+        '<div class="segs">' +
+        '<button type="button" class="seg' + (chosenLen === 4 ? ' on' : '') + '" data-pinlen="4">4 chiffres</button>' +
+        '<button type="button" class="seg' + (chosenLen === 6 ? ' on' : '') + '" data-pinlen="6">6 chiffres</button>' +
+        '</div></div>' +
+        pinInput('new', 'Nouveau code') +
+        pinInput('conf', 'Confirme le nouveau code'),
+      actions: '<button class="btn" style="width:100%" data-ok>Confirmer</button>'
+    });
+    /* Choix 4 ou 6 chiffres : la limite du champ suit le bouton choisi. */
+    m.card.querySelectorAll('[data-pinlen]').forEach((b) => {
+      b.addEventListener('click', () => {
+        chosenLen = +b.dataset.pinlen;
+        m.card.querySelectorAll('[data-pinlen]').forEach((x) => x.classList.toggle('on', x === b));
+        ['#new', '#conf'].forEach((sel) => {
+          const el = m.card.querySelector(sel);
+          el.maxLength = chosenLen;
+          if (el.value.length > chosenLen) el.value = el.value.slice(0, chosenLen);
+        });
+      });
     });
     m.card.querySelector('[data-ok]').addEventListener('click', async () => {
       const pwd = m.card.querySelector('#pwd').value;
-      const old = m.card.querySelector('#old').value.trim();
+      const oldEl = m.card.querySelector('#old');
+      const old = oldEl ? oldEl.value.trim() : '';
       const nw = m.card.querySelector('#new').value.trim();
+      const conf = m.card.querySelector('#conf').value.trim();
       if (!pwd) { toast('Mot de passe du compte requis'); return; }
-      if (!/^\d{4}$/.test(nw)) { toast('Le nouveau code doit être 4 chiffres'); return; }
+      if (configured && !/^\d{4,6}$/.test(old)) { toast('Entre ton ancien code (4 à 6 chiffres)'); return; }
+      if (!new RegExp('^\\d{' + chosenLen + '}$').test(nw)) { toast('Le nouveau code doit faire exactement ' + chosenLen + ' chiffres'); return; }
+      if (pinEvident(nw)) { toast('Code trop facile à deviner — choisis un autre code'); return; }
+      if (configured && nw === old) { toast('Le nouveau code doit être différent de l’ancien'); return; }
+      if (nw !== conf) { toast('Les deux nouveaux codes ne correspondent pas'); return; }
       const btn = m.card.querySelector('[data-ok]');
       btn.disabled = true;
       try {
@@ -276,7 +342,7 @@ export function mount(root) {
         }
         setPin(nw); /* synchro le coffre local de la sim */
         m.close();
-        toast('Code du coffre modifié');
+        toast(configured ? 'Code du coffre changé' : 'Code du coffre créé');
       } catch (err) {
         btn.disabled = false;
         toast(err && err.message ? err.message : 'Enregistrement impossible');
