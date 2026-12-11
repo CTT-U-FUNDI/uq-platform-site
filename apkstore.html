@@ -217,8 +217,8 @@ footer{border-top:1px solid var(--line);background:var(--panel);padding:44px 22p
     <a href="./chat.html">Chat &amp; Mail</a>
     <a href="./studio.html">Studio</a>
   </nav>
-  <span id="authArea"><a class="hd-login" href="./login.html">Se connecter</a></span>
-  <a class="hd-cta" href="./signup.html">Créer un compte</a>
+  <span id="authArea"><a class="hd-login" href="https://app.uqplatform.com">Se connecter</a></span>
+  <a class="hd-cta" href="https://app.uqplatform.com/?creation=1">Créer un compte</a>
   <button class="burger" id="burger" aria-label="Menu" aria-expanded="false">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
   </button>
@@ -232,9 +232,9 @@ footer{border-top:1px solid var(--line);background:var(--panel);padding:44px 22p
       <li><a href="./chat.html">UQ Chat &amp; Mail</a></li>
       <li><a href="./studio.html">UQ Studio</a></li>
       <li><a href="./trading.html">UQ Trading</a></li>
-      <li><a href="./faq.html">FAQ</a></li><li><a href="./blog.html">Blog</a></li><li><a href="./signup.html">Créer un compte</a></li>
+      <li><a href="./faq.html">FAQ</a></li><li><a href="./blog.html">Blog</a></li><li><a href="https://app.uqplatform.com/?creation=1">Créer un compte</a></li>
       <li><a href="./eliezer-nsarhaza-bulonza.html">Le fondateur</a></li><li><a href="./faq.html">FAQ</a></li><li><a href="./blog.html">Blog</a></li><li><a href="./contact.html">Contact</a></li>
-      <li><a href="./login.html">Se connecter</a></li>
+      <li><a href="https://app.uqplatform.com">Se connecter</a></li>
     </ul>
   </div>
 </header>
@@ -683,7 +683,7 @@ footer{border-top:1px solid var(--line);background:var(--panel);padding:44px 22p
       <button class="ghost-btn" id="lgCancel" type="button">Annuler</button>
       <button class="get" id="lgGo" type="button">Se connecter</button>
     </div>
-    <div class="sub" style="margin-top:14px;text-align:center">Pas de compte ? <a href="./signup.html" style="color:#5aa2ff;font-weight:600">Créer un compte UQ</a></div>
+    <div class="sub" style="margin-top:14px;text-align:center">Pas de compte ? <a href="https://app.uqplatform.com/?creation=1" style="color:#5aa2ff;font-weight:600">Créer un compte UQ</a></div>
   </div>
 </div>
 
@@ -767,7 +767,7 @@ footer{border-top:1px solid var(--line);background:var(--panel);padding:44px 22p
       var b=document.getElementById('connBadge');
       if(b)b.addEventListener('click',function(){if(confirm('Se déconnecter de '+ (w.pseudo||'ce compte') +' ?')){clearAuth();paintAuth();paintForm();}});
     }else{
-      area.innerHTML='<a class="hd-login" href="#" id="loginOpen">Se connecter</a>';
+      area.innerHTML='<a class="hd-login" href="https://app.uqplatform.com" id="loginOpen">Se connecter</a>';
       var o=document.getElementById('loginOpen');
       if(o)o.addEventListener('click',function(e){e.preventDefault();openLogin();});
     }

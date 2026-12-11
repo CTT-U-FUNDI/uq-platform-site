@@ -42,7 +42,7 @@
     <li><a href="./eliezer-nsarhaza-bulonza.html">Fondateur</a></li><li><a href="./apkstore.html">APK Store</a></li>
   </ul></nav>
   <a class="hd-login" href="./login.html">Se connecter</a>
-  <a class="hd-cta" href="./contact.html">Créer un compte</a>
+  <a class="hd-cta" href="https://app.uqplatform.com/?creation=1">Créer un compte</a>
   <button class="burger" onclick="uqMenu(this)" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   <div class="menu"><ul>
     <li><a href="./index.html">Accueil</a></li><li><a href="./zando.html">Zando</a></li>
@@ -113,7 +113,7 @@ async function etapeDefi(){
         const pass=await UQAuth.defiHumainVerifier(jeton,begin.mode==='scene'?parseInt(rep):rep);
         btn.textContent='Création du compte…';
         const res=await UQAuth.creerCompte(donnees,pass);
-        card.innerHTML='<div class="ok-box"><div class="big">&#10003;</div><h1>Compte créé !</h1><p class="wiz-guide">Ton identité UQ est prête'+(res.numero||res.uq||res.id?' — '+(res.numero||res.uq||res.id):'')+'.</p><a class="btn btn-p" href="./index.html">Retour à l\'accueil</a></div>';
+        card.innerHTML='<div class="ok-box"><div class="big">&#10003;</div><h1>Compte créé !</h1><p class="wiz-guide">Ton identité UQ est prête'+(res.numero||res.uq||res.id?' — '+(res.numero||res.uq||res.id):'')+'.</p><a class="btn btn-p" href="./index.html">Retour à l\'accueil</a><a class="btn btn-ghost" href="https://app.uqplatform.com">Ouvrir l\'app UQ</a></div>';
       }catch(e){btn.disabled=false;btn.textContent='Valider';document.getElementById('err').textContent=e.message||'Échec — réessaie'}
     };
   }catch(e){
