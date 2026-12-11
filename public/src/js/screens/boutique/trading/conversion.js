@@ -20,7 +20,7 @@ export function paintConversionTab(root) {
     const b = walletBalances();
     const c = b.currencies.find((x) => x.code === cur);
     balBox.innerHTML =
-      '<span class="cb-chip borb">' + icon('shield') + '<b>' + fmtN(b.borb, 4) + '</b> BORB</span>' +
+      '<span class="cb-chip borb">' + icon('shield') + '<b>' + fmtN(b.borbConvertible != null ? b.borbConvertible : b.borb, 4) + '</b> BORB</span>' +
       '<span class="cb-chip fiat"><b>' + fmtN(c ? c.balance : 0) + '</b> ' + esc(cur) + '</span>';
   };
   const preview = () => {
@@ -79,6 +79,12 @@ export function paintConversionTab(root) {
   qs('#cdogo', root)?.addEventListener('click', () => {
     const amt = Number(amtInp.value || 0);
     if (!(amt > 0)) { toast('Montant invalide'); return; }
+    /* Vente BORB : le montant doit tenir dans le solde que le serveur
+     * débite réellement (plateforme, hors gelés) — pas le total nœud. */
+    if (dir === 'sell') {
+      const dispo = walletBalances().borbConvertible;
+      if (dispo != null && amt > dispo + 1e-9) { toast('Solde BORB convertible insuffisant (' + fmtN(dispo, 4) + ' BORB)'); return; }
+    }
     const from = dir === 'sell' ? 'BORB' : cur;
     const to = dir === 'sell' ? cur : 'BORB';
     const gotTxt = getEl.textContent.replace(/^≈\s*/, '');

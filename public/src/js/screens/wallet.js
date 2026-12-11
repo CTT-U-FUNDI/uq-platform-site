@@ -119,11 +119,32 @@ function fmtDate(ts) {
 
 function borbTotal() {
   /* LE ledger officiel est le nœud BORB (/solde/{uq}) — le même que le
-   * wallet en ligne. La base plateforme n'est qu'un miroir qui diverge. */
+   * wallet en ligne. La base plateforme n'est qu'un miroir qui diverge.
+   * Ce total sert à l'AFFICHAGE (coffre, P2P). Pour la CONVERSION, le
+   * serveur débite la balance plateforme (points - gelés) : voir
+   * borbConvertible() ci-dessous — même source, même montant. */
   if (W.nodeSolde && Number.isFinite(Number(W.nodeSolde.solde_borb))) {
     return Number(W.nodeSolde.solde_borb);
   }
   return (W.borb && W.borb.balance && Number(W.borb.balance.borb_total)) || 0;
+}
+
+/* Montant BORB réellement convertible : balance.points plateforme
+ * moins les points gelés — exactement la condition du débit serveur
+ * (POST /api/account/wallets/convert : points - frozen_points >= montant).
+ * Source : /api/borb/balance (points, frozen_points), sinon
+ * /api/account/wallets (borb_available). Repli affichage si la
+ * plateforme n'a pas répondu : borbTotal(). */
+function borbConvertible() {
+  const bal = W.borb && W.borb.balance;
+  if (bal && Number.isFinite(Number(bal.points))) {
+    const dispo = Number(bal.points) - (Number(bal.frozen_points) || 0);
+    return Math.max(0, dispo) / 100;
+  }
+  if (W.wallets && Number.isFinite(Number(W.wallets.borb_available))) {
+    return Math.max(0, Number(W.wallets.borb_available));
+  }
+  return borbTotal();
 }
 
 function borbDisplay() {
@@ -170,6 +191,14 @@ function borbSet(total) {
   if (W.borb && W.borb.balance) {
     W.borb.balance.borb_total = t;
     W.borb.balance.display = t.toFixed(2) + ' BORB';
+    /* Garde le convertible (points - gelés) cohérent après conversion. */
+    const frozen = Number(W.borb.balance.frozen_points) || 0;
+    W.borb.balance.points = Math.round(t * 100);
+    W.borb.balance.frozen_points = frozen;
+  }
+  if (W.wallets) {
+    W.wallets.borb_reserve = t;
+    W.wallets.borb_available = Math.max(0, t - ((Number(W.borb && W.borb.balance && W.borb.balance.frozen_points) || 0) / 100));
   }
 }
 function fiatEntry(code) {
@@ -218,7 +247,8 @@ function fmtAsset(code, n) {
   return Number(n).toLocaleString('fr-FR', { maximumFractionDigits: assetDecimals(code) });
 }
 function assetBalance(code) {
-  if (code === 'BORB') return borbTotal();
+  /* Conversion : solde débité par le serveur (plateforme, hors gelés). */
+  if (code === 'BORB') return borbConvertible();
   const c = W.currencies.find((x) => x.code === code);
   return c ? (Number(c.balance) || 0) : 0;
 }
@@ -685,6 +715,7 @@ export function walletBalances() {
     ready: W.ready,
     online: W.online,
     borb: borbTotal(),
+    borbConvertible: borbConvertible(),
     frozen: (W.borb && W.borb.balance && Number(W.borb.balance.frozen_points)) || 0,
     currencies: W.currencies.map((c) => ({ code: c.code, balance: Number(c.balance) || 0 }))
   };
@@ -759,7 +790,7 @@ export async function openAllocate() {
     (code === 'BORB' ? icon('shield') + ' BORB' : esc(code)) + '</span>';
   /* Sources = actifs reellement detenus (solde > 0) ; BORB toujours
    * propose en tete — le solde decide si la conversion passe. */
-  const sources = [{ code: 'BORB', bal: borbTotal() }];
+  const sources = [{ code: 'BORB', bal: borbConvertible() }];
   W.currencies.forEach((c) => {
     /* Crypto exclues : elles s'achetent dans la Boutique Trading,
      * pas par conversion — le wallet ne garde que fiat + BORB. */
