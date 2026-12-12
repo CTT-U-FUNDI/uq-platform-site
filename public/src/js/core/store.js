@@ -60,11 +60,11 @@ function emptyWallet() {
 
 function initial() {
   return {
-    pin: '2405',
+    pin: '',
     prefs: { theme: 'auto', devise: 'USD', animations: true },
     wallet: {
       usd: 1050.86, cdf: 3250000, borb: 12481,
-      offline: { actif: false, plafond: 20, code: '1234', queue: [] },
+      offline: { actif: false, plafond: 20, code: '', queue: [] },
       history: [
         { t: 'Séquestre libéré · L-1003', a: '+14,25 $', w: 'il y a 1 h' },
         { t: 'Conversion USD → CDF', a: '−20,00 $', w: 'hier' },

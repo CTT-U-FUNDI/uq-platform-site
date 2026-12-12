@@ -514,7 +514,7 @@ function bindPeerLock(root, peer, onOk, onCancel) {
     let ok = false;
     try {
       const d = await pinVerify(myUq(), tried);
-      ok = !!(d && (d.valid === true || d.pin_configured === false));
+      ok = !!(d && d.valid === true); /* un seul PIN : celui du coffre, jamais de repli */
     } catch { ok = false; }
     lockBusy = false;
     if (lockDone) return;
@@ -688,7 +688,7 @@ function bindNewContact(root) {
     const pin = await askPin({
       title: 'Ajout au réseau',
       lead: 'Ajout au réseau (1 USD) pour débloquer la discussion.',
-      verify: async (p) => { try { const r = await networkRequest({ destinataire: peer, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.pin_configured === false || r.valide === true)); } catch { return false; } },
+      verify: async (p) => { try { const r = await networkRequest({ destinataire: peer, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.valide === true)); } catch { return false; } },
     });
     if (!pin || !pinOk) return;
     netReqs = await loadNetReqs();
@@ -1599,7 +1599,7 @@ export function mount(root, ctx) {
       const pin = await askPin({
         title: 'Ajout au réseau',
         lead: 'Ajout au réseau (1 USD) pour débloquer la discussion.',
-        verify: async (p) => { try { const r = await networkRequest({ destinataire: peer, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.pin_configured === false || r.valide === true)); } catch { return false; } },
+        verify: async (p) => { try { const r = await networkRequest({ destinataire: peer, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.valide === true)); } catch { return false; } },
       });
       if (!pin || !pinOk) return;
       notifsCache = null;

@@ -571,9 +571,9 @@ function mountLock(root) {
       /* pin_source='login' → le backend a vérifié le code de connexion :
        * pin_configured=false mais valid fait foi. Sans aucun PIN côté
        * compte, le backend renvoie juste pin_configured=false → accès. */
-      if (d.valid === true || (d.pin_configured === false && d.pin_source !== 'login')) {
+      if (d.valid === true) {
         unlockVault();
-        toast(d.pin_configured === false ? 'Aucun PIN configuré — accès autorisé' : 'Bienvenue dans ton coffre');
+        toast('Bienvenue dans ton coffre');
         loadWallet(true).then(() => window.__uqRender?.());
         window.__uqRender?.();
         return;
@@ -1049,7 +1049,7 @@ function openVault() {
        * d'abord via pin/verify, puis on demande le split. */
       try {
         const pv = await pinVerify(uq, pin);
-        if (!(pv && (pv.valid === true || pv.pin_configured === false))) {
+        if (!(pv && pv.valid === true)) {
           toast((pv && pv.message) || 'Code PIN incorrect');
           pinShake(pinEl);
           pinEl.value = '';

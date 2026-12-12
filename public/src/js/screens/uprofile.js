@@ -390,7 +390,7 @@ export function mount(root, ctx) {
       const pin = await askPin({
         title: 'Demande d’amitié',
         lead: 'Code PIN pour envoyer la demande d’amitié.',
-      verify: async (p) => { try { const r = await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.pin_configured === false || r.valide === true)); } catch { return false; } },
+      verify: async (p) => { try { const r = await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.valide === true)); } catch { return false; } },
       });
       if (!pin || !pinOk) return;
       d.demande_envoyee_par_moi = true;
@@ -428,7 +428,7 @@ export function mount(root, ctx) {
         const pin = await askPin({
           title: 'Ajout au réseau',
           lead: 'Code PIN pour l’ajout au réseau (1 USD).',
-          verify: async (p) => { try { const r = await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.pin_configured === false || r.valide === true)); } catch { return false; } },
+          verify: async (p) => { try { const r = await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.valide === true)); } catch { return false; } },
         });
         if (!pin || !pinOk) return;
         toast('Demande d’amitié envoyée — le réseau s’ajoute à l’acceptation');

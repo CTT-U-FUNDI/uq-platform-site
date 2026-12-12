@@ -1396,7 +1396,7 @@ async function verifyPublishPin(code) {
   try {
     const uq = localStorage.getItem('uq_number') || '';
     const r = await pinVerify(uq, code);
-    if (r && (r.valid === true || r.pin_configured === false)) return true;
+    if (r && r.valid === true) return true;
     return false;
   } catch {
     return pinOk(code);
