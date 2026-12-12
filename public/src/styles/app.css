@@ -1076,6 +1076,12 @@ button.conv-cur{cursor:pointer;font-family:inherit}
 .feedwrap .feed{flex:1;min-height:0;height:auto}
 .feedwrap .screen{flex:1;min-height:0;height:auto}
 
-.chatcatbar{display:flex;gap:8px;overflow-x:auto;padding:8px 14px 2px;scrollbar-width:none}
-.chatcatbar::-webkit-scrollbar{display:none}
-.chatchip{flex:0 0 auto}
+.chatcatwrap{position:relative;padding:6px 14px 2px;z-index:40}
+.chatcatbtn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:999px;font-size:11.5px;font-weight:700;color:var(--txt);background:transparent;border:1px solid var(--line)}
+.chatcatbtn .chatcatchev{display:inline-flex;color:var(--dim);transition:transform .15s}
+.chatcatwrap>button[aria-expanded="true"] .chatcatchev{transform:rotate(180deg)}
+.chatcatlist{position:absolute;top:calc(100% + 4px);left:14px;min-width:172px;max-width:240px;max-height:46vh;overflow-y:auto;background:transparent;border:0;box-shadow:none}
+.chatcatitem{display:flex;align-items:center;gap:7px;width:100%;padding:7px 8px;font-size:12px;font-weight:600;color:var(--txt);background:transparent;border:0;text-align:left}
+.chatcatitem .c{margin-left:auto;font-size:10px;font-weight:800;color:var(--muted)}
+.chatcatitem.on{color:var(--accent)}
+.chatcatitem:active{transform:scale(.98)}

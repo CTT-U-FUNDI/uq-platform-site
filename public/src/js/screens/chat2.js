@@ -101,8 +101,10 @@ function catIcon(id, cls) {
   return icon(c ? c.icon : 'grid', cls || 'ic16');
 }
 
-/* Barre des categories du chat : toujours visible sous la recherche.
- * Un appui change currentView (meme mecanisme que data-catopen). */
+/* Petit menu des categories du chat, sous la recherche.
+ * Ferme par defaut. Au clic, il ouvre une petite liste sans fond.
+ * Un appui sur une categorie change currentView et referme le menu. */
+let chatCatOpen = false;
 function chatCatCounts() {
   const counts = {};
   contactsCache.forEach((c) => {
@@ -112,14 +114,23 @@ function chatCatCounts() {
   return counts;
 }
 
-function chatCatBar() {
+function chatCatMenu() {
   const counts = chatCatCounts();
-  return '<div class="chatcatbar" id="chatcatbar">' + CATEGORIES.map((c) => {
-    const n = c.id === 'tous' ? contactsCache.length : (counts[c.id] || 0);
-    return '<button class="catchip chatchip' + (currentView === c.id ? ' on' : '') +
-      '" data-chatchip="' + c.id + '" aria-label="' + esc(c.label) + '">' +
-      catIcon(c.id) + esc(c.label) + '<span class="c">' + n + '</span></button>';
-  }).join('') + '</div>';
+  const cur = CATEGORIES.find((c) => c.id === currentView) || CATEGORIES[0];
+  return '<div class="chatcatwrap"><button type="button" class="chatcatbtn" data-chatcatbtn ' +
+    'aria-expanded="' + (chatCatOpen ? 'true' : 'false') + '" aria-label="Catégories">' +
+    catIcon(cur.id) + '<span>' + esc(cur.label) + '</span>' +
+    '<span class="chatcatchev">' + icon('chev', 'ic14') + '</span></button>' +
+    (chatCatOpen
+      ? '<div class="chatcatlist" role="menu">' + CATEGORIES.map((c) => {
+          const n = c.id === 'tous' ? contactsCache.length : (counts[c.id] || 0);
+          return '<button type="button" class="chatcatitem' + (currentView === c.id ? ' on' : '') +
+            '" data-chatchip="' + c.id + '" role="menuitem" aria-label="' + esc(c.label) + '">' +
+            catIcon(c.id) + '<span class="chatcatlbl">' + esc(c.label) + '</span>' +
+            '<span class="c">' + n + '</span></button>';
+        }).join('') + '</div>'
+      : '') +
+    '</div>';
 }
 
 /* ---------- stockage local : contacts + messages ----------
@@ -588,7 +599,7 @@ function list() {
     '<div class="shead tg-shead">' + head + '</div>' +
     (isChatView
       ? '<div class="fld" style="padding:8px 14px 2px">' +
-        '<input class="inp" id="chatq" placeholder="Rechercher un contact…" value="' + esc(chatQuery) + '" autocomplete="off"/></div>' + chatCatBar()
+        '<input class="inp" id="chatq" placeholder="Rechercher un contact…" value="' + esc(chatQuery) + '" autocomplete="off"/></div>' + chatCatMenu()
       : '') +
     '<div id="threads">' + body + '</div>' +
     '<div class="tiny" style="text-align:center;padding:14px">Messages chiffrés de bout en bout.</div>' +
@@ -1573,8 +1584,8 @@ export function mount(root, ctx) {
       box.innerHTML = currentView === 'contacts' ? contactsHtml()
         : currentView === 'notifs' ? notifsHtml()
         : threadsHtml(currentView);
-      const catbar = qs('#chatcatbar', root);
-      if (catbar) catbar.outerHTML = chatCatBar();
+      const catbar = qs('.chatcatwrap', root);
+      if (catbar) catbar.outerHTML = chatCatMenu();
       if (currentView === 'contacts') bindDirectory(root);
     };
     loadContacts(true).then(paintList);
@@ -1595,9 +1606,21 @@ export function mount(root, ctx) {
       currentView = el.dataset.catopen || 'tous';
       window.__uqRender?.();
     });
+    on(root, '[data-chatcatbtn]', 'click', (el) => {
+      chatCatOpen = !chatCatOpen;
+      el.setAttribute('aria-expanded', chatCatOpen ? 'true' : 'false');
+      const wrap = el.closest('.chatcatwrap');
+      if (wrap) wrap.outerHTML = chatCatMenu();
+    });
     on(root, '[data-chatchip]', 'click', (el) => {
-      currentView = el.dataset.chatchip || 'tous';
-      window.__uqRender?.();
+      const picked = el.dataset.chatchip || 'tous';
+      chatCatOpen = false;
+      currentView = picked;
+      paintList();
+      const wrap = qs('.chatcatwrap', root);
+      if (wrap) wrap.outerHTML = chatCatMenu();
+      const btn = qs('[data-chatcatbtn]', root);
+      if (btn) btn.setAttribute('aria-expanded', 'false');
     });
     on(root, '[data-chatview]', 'click', () => { currentView = 'tous'; window.__uqRender?.(); });
     on(root, '[data-contacts]', 'click', () => { currentView = 'contacts'; window.__uqRender?.(); });
