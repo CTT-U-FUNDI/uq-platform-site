@@ -1,4 +1,4 @@
-import { state, save, resetAll, setPin, fmtUsd, RATE } from '../core/store.js?v=2';
+import { state, save, resetAll, fmtUsd, RATE } from '../core/store.js?v=2';
 import { cachedRate, ratesLiveCached, rateValue } from '../core/api.js?v=9';
 import { clearSession, setToken } from '../core/api.js?v=9';
 import { meData, loadMe } from '../core/remote.js';
@@ -505,7 +505,7 @@ export function mount(root) {
           toast((r && r.message) || 'Code refusé par le serveur');
           return;
         }
-        setPin(nw); /* synchro le coffre local de la sim */
+        /* code enregistre cote serveur uniquement : rien n'est garde sur l'appareil */
         m.close();
         toast(configured ? 'Code du coffre changé' : 'Code du coffre créé');
       } catch (err) {

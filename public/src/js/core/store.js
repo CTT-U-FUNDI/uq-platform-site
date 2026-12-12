@@ -60,7 +60,6 @@ function emptyWallet() {
 
 function initial() {
   return {
-    pin: '',
     prefs: { theme: 'auto', devise: 'USD', animations: true },
     wallet: {
       usd: 1050.86, cdf: 3250000, borb: 12481,
@@ -103,6 +102,7 @@ function load() {
     /* Sans JWT : le wallet stocke localement est ignore — le serveur
      * fait foi et le local se re-remplira apres verification. */
     if (!hasSession()) merged.wallet = emptyWallet();
+    delete merged.pin; /* ancien PIN en clair : suppression au chargement */
     return merged;
   } catch {
     return initial();
@@ -211,18 +211,8 @@ export function unlockVault() { vaultUntil = Date.now() + 5 * 60 * 1000; }
 export function lockVault() { vaultUntil = 0; }
 export function vaultOpen() { return Date.now() < vaultUntil; }
 
-export function pinOk(code) {
-  const c = String(code || '');
-  return c.length >= 4 && c.length <= 6 && c === String(state.pin);
-}
-
-export function setPin(next) {
-  const c = String(next || '');
-  if (c.length < 4 || c.length > 6 || !/^\d+$/.test(c)) return { ok: false, error: 'PIN de 4 à 6 chiffres requis' };
-  state.pin = c;
-  save();
-  return { ok: true };
-}
+/* Aucun PIN gardé sur l'appareil. Seul le serveur vérifie le code
+ * du coffre (POST /api/account/pin/verify). Aucun test local. */
 
 /* --- argent ---
  * Taux USD→CDF : UNIQUEMENT la valeur live (/api/rates/live via
