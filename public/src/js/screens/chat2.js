@@ -502,32 +502,41 @@ async function tryUnlockBio(root, onOk) {
 
 function bindPeerLock(root, peer, onOk, onCancel) {
   let pin = '';
+  let lockTimer = null;
+  let lockBusy = false;
+  let lockDone = false;
+  const attemptPin = async () => {
+    lockTimer = null;
+    if (lockBusy || lockDone || pin.length < 4) return;
+    lockBusy = true;
+    const err = qs('#lockerr', root);
+    const tried = pin;
+    let ok = false;
+    try {
+      const d = await pinVerify(myUq(), tried);
+      ok = !!(d && (d.valid === true || d.pin_configured === false));
+    } catch { ok = false; }
+    lockBusy = false;
+    if (lockDone) return;
+    if (ok) { lockDone = true; onOk(); return; }
+    if (pin !== tried) return; /* l'utilisateur a continué à taper (code à 6) */
+    if (err) err.textContent = 'Code incorrect';
+    pin = ''; paintDots(root, 0);
+    pinShake(root);
+  };
   paintDots(root, 0);
   qs('#lockbio', root)?.addEventListener('click', () => tryUnlockBio(root, onOk));
-  qs('#lockcancel', root)?.addEventListener('click', onCancel);
-  on(root, '[data-key]', 'click', async (el) => {
+  qs('#lockcancel', root)?.addEventListener('click', () => { clearTimeout(lockTimer); lockDone = true; onCancel(); });
+  on(root, '[data-key]', 'click', (el) => {
+    if (lockBusy || lockDone) return;
     const k = el.dataset.key;
-    const err = qs('#lockerr', root);
-    if (k === '⌫') { pin = pin.slice(0, -1); paintDots(root, pin.length); return; }
+    if (k === '⌫') { clearTimeout(lockTimer); lockTimer = null; pin = pin.slice(0, -1); paintDots(root, pin.length); return; }
     if (pin.length >= 6) return;
     pin += k;
     paintDots(root, pin.length);
-    if (pin.length >= 4) {
-      // On tente la verification a 4 chiffres ; si le compte exige plus,
-      // l'utilisateur continue jusqu'a 6.
-      try {
-        const d = await pinVerify(myUq(), pin);
-        if ((d && d.valid) || (d && d.pin_configured === false)) {
-          onOk();
-          return;
-        }
-      } catch { /* reessai */ }
-      if (pin.length === 6) {
-        if (err) err.textContent = 'Code incorrect';
-        pin = ''; paintDots(root, 0);
-        pinShake(root);
-      }
-    }
+    clearTimeout(lockTimer);
+    if (pin.length >= 4) lockTimer = setTimeout(() => { void attemptPin(); }, 900);
+    else lockTimer = null;
   });
 }
 

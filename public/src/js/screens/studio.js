@@ -1339,6 +1339,8 @@ function requestPublish() {
 
 function askPublishPin(cb) {
   let code = '';
+  let pinDone = false;
+  const doneOnce = (v) => { if (pinDone) return; pinDone = true; cb(v); };
   const m = sheet({
     title: 'Code de publication',
     lead: 'Saisis ton code PIN pour publier. 4 à 6 chiffres.',
@@ -1370,21 +1372,21 @@ function askPublishPin(cb) {
     pinBusy = true;
     const ok = await verifyPublishPin(code);
     pinBusy = false;
-    if (ok) { m.close(); cb(true); }
+    if (ok) { m.close(); doneOnce(true); }
     else { toast('Code incorrect'); code = ''; paint(); shake(); }
   };
   card.querySelector('#pk').addEventListener('click', (e) => {
     const b = e.target.closest('[data-k]');
-    if (!b) return;
+    if (!b || pinBusy || pinDone) return;
     const k = b.dataset.k;
-    if (k === 'del') { code = code.slice(0, -1); paint(); return; }
+    if (k === 'del') { clearTimeout(pinTimer); code = code.slice(0, -1); paint(); return; }
     if (code.length >= 6) return;
     code += k;
     paint();
     clearTimeout(pinTimer);
     if (code.length >= 4) pinTimer = setTimeout(() => { void attemptPublish(); }, 900);
   });
-  card.querySelector('[data-cancel]')?.addEventListener('click', () => { m.close(); cb(false); });
+  card.querySelector('[data-cancel]')?.addEventListener('click', () => { clearTimeout(pinTimer); m.close(); doneOnce(false); });
 }
 
 async function verifyPublishPin(code) {

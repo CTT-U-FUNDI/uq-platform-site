@@ -550,6 +550,7 @@ export function mount(root) {
  * Si aucun PIN n'est configuré côté compte, on autorise l'accès. */
 function mountLock(root) {
   let code = '';
+  let lockBusy = false;
   /* Rien tant qu'on ne tape pas ; chaque chiffre fait naître une
    * bulle au centre du champ (le groupe reste centré). */
   const paint = () => {
@@ -561,7 +562,8 @@ function mountLock(root) {
   paint();
 
   const submit = async () => {
-    if (code.length < 4) return;
+    if (lockBusy || code.length < 4) return;
+    lockBusy = true;
     const uq = myUq();
     try {
       const r = await pinVerify(uq, code);
@@ -580,6 +582,7 @@ function mountLock(root) {
     } catch (err) {
       toast(err && err.message ? err.message : 'Vérification impossible');
     }
+    lockBusy = false;
     code = '';
     paint();
     pinShake(qs('.lockwrap', root));
@@ -587,9 +590,9 @@ function mountLock(root) {
 
   qs('#keys', root)?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-k]');
-    if (!b) return;
+    if (!b || lockBusy) return;
     const k = b.dataset.k;
-    if (k === 'del') { code = code.slice(0, -1); paint(); return; }
+    if (k === 'del') { clearTimeout(submit._t); code = code.slice(0, -1); paint(); return; }
     if (k === 'bio') {
       /* Biometrie systeme (empreinte/visage/code verrouillage) :
        * si l'appareil confirme, le coffre s'ouvre sans taper le PIN.
