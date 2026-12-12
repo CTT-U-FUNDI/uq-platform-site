@@ -1,4 +1,4 @@
-import { state, save, pinOk, unlockVault, lockVault, vaultOpen, fmtUsd, fmtFc, RATE, setRate } from '../core/store.js?v=2';
+import { state, save, unlockVault, lockVault, vaultOpen, fmtUsd, fmtFc, RATE, setRate } from '../core/store.js?v=2';
 import { meData, loadMe } from '../core/remote.js';
 import {
   borbBalance, accountWallets, walletCurrencies, walletTransfers,
@@ -259,27 +259,6 @@ function assetMove(code, delta) {
   if (code === 'BORB') { borbSet(borbTotal() + delta); return; }
   const e = fiatEntry(code);
   e.balance = roundAsset(code, (Number(e.balance) || 0) + delta);
-}
-
-/* Conversion LOCALE generique actif↔actif (toutes devises + crypto).
- * Pont USD : montant × taux(départ) ÷ taux(arrivée). Retourne
- * {ok, got?, error?} — got = montant credite dans l'actif cible. */
-function localConvert(uq, from, to, amt) {
-  const now = Math.floor(Date.now() / 1000);
-  const rFrom = assetUsdRate(from);
-  const rTo = assetUsdRate(to);
-  if (!(rFrom > 0) || !(rTo > 0)) return { ok: false, error: 'Taux indisponible pour ' + (!(rFrom > 0) ? from : to) };
-  if (amt > assetBalance(from) + 1e-9) return { ok: false, error: 'Solde ' + from + ' insuffisant' };
-  const got = roundAsset(to, (amt * rFrom) / rTo);
-  if (!(got > 0)) return { ok: false, error: 'Montant converti nul' };
-  assetMove(from, -amt);
-  assetMove(to, got);
-  const age = snapshotAgeLabel();
-  const suffix = ' (hors-ligne' + (age ? ' · taux ' + age : '') + ')';
-  W.transfers.unshift({ id: 'loc-' + now, type: 'receive', counterparty: 'Conversion locale',
-    currency: to, amount: got, memo: from + ' → ' + to + suffix, timestamp: now });
-  queuePendingConvert(uq, { kind: 'convert', from, to, amount: amt });
-  return { ok: true, got };
 }
 
 /* ---------------- ecran de chargement ----------------
@@ -771,17 +750,11 @@ export async function convertAssets(uq, from, to, amt, pin) {
   if (!(amt > 0)) return { ok: false, error: 'Montant invalide' };
   if (!/^\d{4,6}$/.test(String(pin || '').trim())) return { ok: false, error: 'Code PIN requis (4 à 6 chiffres)' };
   pin = String(pin).trim();
-  const local = () => {
-    /* Règle : le BORB n'existe qu'en ligne (le nœud est le seul ledger).
-     * Hors-ligne, seules les devises (USD, fiat locaux) bougent. */
-    if (from === 'BORB' || to === 'BORB') {
-      return { ok: false, error: 'Le BORB n’est pas disponible hors-ligne — utilise les devises (USD, fiat) ou reconnecte-toi.' };
-    }
-    if (!pinOk(pin)) return { ok: false, error: 'Code PIN incorrect' };
-    const r = localConvert(uq, from, to, amt);
-    return r.ok ? { ok: true, got: r.got, local: true } : r;
-  };
-  if (W.online === false) return local();
+  /* Aucune conversion hors-ligne, aucun code local : le serveur
+   * vérifie le vrai PIN du coffre. Serveur muet = refus net. */
+  if (W.online === false) {
+    return { ok: false, error: 'Conversion impossible hors-ligne — reconnecte-toi pour vérifier ton code du coffre.' };
+  }
   /* Clé anti-doublon : créée UNE fois par tentative, gardée dans le
    * stockage local tant que le résultat n'est pas certain. Si la
    * réponse se perd puis que l'utilisateur réessaie avec les mêmes

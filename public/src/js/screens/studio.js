@@ -1,5 +1,5 @@
 import { CATEGORIES, subsOf } from '../data/seed.js';
-import { state, save, addListing, pinOk } from '../core/store.js?v=2';
+import { state, save, addListing } from '../core/store.js?v=2';
 import { icon, esc, on, qs, qsa, usd } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
 import { toast, sheet, pinShake } from '../ui/kit.js';
@@ -1390,16 +1390,15 @@ function askPublishPin(cb) {
 }
 
 async function verifyPublishPin(code) {
-  /* En ligne : le serveur vérifie le vrai PIN du compte. Hors ligne :
-   * repli sur le code local du coffre. */
-  if (!navigator.onLine) return pinOk(code);
+  /* Un seul code : celui du coffre, vérifié par le serveur.
+   * Hors-ligne ou erreur serveur = refus. Plus de code local. */
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
   try {
     const uq = localStorage.getItem('uq_number') || '';
     const r = await pinVerify(uq, code);
-    if (r && r.valid === true) return true;
-    return false;
+    return !!(r && r.valid === true);
   } catch {
-    return pinOk(code);
+    return false;
   }
 }
 
