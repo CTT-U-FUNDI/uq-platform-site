@@ -3,7 +3,7 @@ import { state, unreadChats, unreadNotifs } from './core/store.js?v=2';
 import { icon, filled, qs } from './core/dom.js?v=3';
 import { closeAll } from './ui/kit.js';
 import { applyTheme, watchTheme } from './core/theme.js';
-import * as feed from './screens/feed.js?v=3';
+import * as feed from './screens/feed.js?v=4';
 import * as shop from './screens/boutique/index.js?v=1';
 import * as listing from './screens/listing.js';
 import * as explorer from './screens/explorer.js';

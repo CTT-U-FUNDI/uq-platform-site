@@ -134,6 +134,28 @@ function slide(item) {
   }
 }
 
+
+/* ---------------- liste des catégories de l'accueil ---------------- */
+function catCounts() {
+  const counts = {};
+  [...state.listings, ...LISTINGS].forEach((l) => { counts[l.cat] = (counts[l.cat] || 0) + 1; });
+  return counts;
+}
+
+function catbar(currentCat) {
+  const counts = catCounts();
+  const chip = (id, emoji, name, count) =>
+    '<button class="catchip' + (currentCat === id ? ' on' : '') + '" data-catbar="' + id + '" aria-label="' + esc(name) + '">' +
+      '<span class="e">' + emoji + '</span><span>' + esc(name) + '</span>' +
+      (count != null ? '<span class="c">' + count + '</span>' : '') +
+    '</button>';
+  return '<div class="catbar" aria-label="Catégories">' +
+    chip('all', '✨', 'Tout le flux', null) +
+    chip('system-shops', '🛍️', 'Boutiques système', SHOPS.length) +
+    CATEGORIES.map((c) => chip(c.id, c.emoji, c.name, counts[c.id] || 0)).join('') +
+  '</div>';
+}
+
 /* ---------------- rendu ---------------- */
 export function render(ctx) {
   const cat = ctx.params.get('cat') || 'all';
@@ -145,7 +167,7 @@ export function render(ctx) {
         '<div class="empty"><span class="e">🧭</span>Aucune annonce dans « ' + esc(label) + ' ».<br/>' +
         'Le flux revient sur tout, et tu peux publier une demande anonyme.<br/><br/>' +
         '<button class="btn" data-empty-ask>Ce que je cherche</button></div></div>';
-  return topbar() + body;
+  return topbar() + '<div class="feedwrap">' + catbar(cat) + body + '</div>';
 }
 
 /* ---------------- montage ---------------- */
@@ -158,6 +180,7 @@ export function mount(root, ctx) {
   });
 
   qs('[data-act="cats"]', root)?.addEventListener('click', (e) => openCats(e.currentTarget, cat));
+  on(root, '[data-catbar]', 'click', (el) => { const c = el.dataset.catbar; go(c === 'all' ? '/feed' : '/feed?cat=' + c); });
   qs('[data-act="bell"]', root)?.addEventListener('click', (e) => openBell(e.currentTarget));
   qs('[data-act="tune"]', root)?.addEventListener('click', (e) => openRecherche(e.currentTarget));
   qs('[data-empty-ask]', root)?.addEventListener('click', (e) => openRecherche(qs('[data-act="tune"]', root), cat));
@@ -358,8 +381,7 @@ function fmtAgo(v) {
 }
 
 function openCats(anchor, currentCat) {
-  const counts = {};
-  [...state.listings, ...LISTINGS].forEach((l) => { counts[l.cat] = (counts[l.cat] || 0) + 1; });
+  const counts = catCounts();
   const html =
     '<div class="ph"><b>Catégories</b><button class="x" data-close aria-label="Fermer">' + icon('close') + '</button></div>' +
     '<button class="cat ' + (currentCat === 'all' ? 'on' : '') + '" data-cat="all"><span class="e">✨</span><span class="t">Tout le flux</span></button>' +
