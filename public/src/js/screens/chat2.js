@@ -101,6 +101,27 @@ function catIcon(id, cls) {
   return icon(c ? c.icon : 'grid', cls || 'ic16');
 }
 
+/* Barre des categories du chat : toujours visible sous la recherche.
+ * Un appui change currentView (meme mecanisme que data-catopen). */
+function chatCatCounts() {
+  const counts = {};
+  contactsCache.forEach((c) => {
+    const k = c.categorie || 'prive';
+    counts[k] = (counts[k] || 0) + 1;
+  });
+  return counts;
+}
+
+function chatCatBar() {
+  const counts = chatCatCounts();
+  return '<div class="chatcatbar" id="chatcatbar">' + CATEGORIES.map((c) => {
+    const n = c.id === 'tous' ? contactsCache.length : (counts[c.id] || 0);
+    return '<button class="catchip chatchip' + (currentView === c.id ? ' on' : '') +
+      '" data-chatchip="' + c.id + '" aria-label="' + esc(c.label) + '">' +
+      catIcon(c.id) + esc(c.label) + '<span class="c">' + n + '</span></button>';
+  }).join('') + '</div>';
+}
+
 /* ---------- stockage local : contacts + messages ----------
  * Local-first : les conversations et messages vivent sur l'appareil
  * (IndexedDB pour les fils, localStorage pour les contacts). Le
@@ -567,7 +588,7 @@ function list() {
     '<div class="shead tg-shead">' + head + '</div>' +
     (isChatView
       ? '<div class="fld" style="padding:8px 14px 2px">' +
-        '<input class="inp" id="chatq" placeholder="Rechercher un contact…" value="' + esc(chatQuery) + '" autocomplete="off"/></div>'
+        '<input class="inp" id="chatq" placeholder="Rechercher un contact…" value="' + esc(chatQuery) + '" autocomplete="off"/></div>' + chatCatBar()
       : '') +
     '<div id="threads">' + body + '</div>' +
     '<div class="tiny" style="text-align:center;padding:14px">Messages chiffrés de bout en bout.</div>' +
@@ -1552,6 +1573,8 @@ export function mount(root, ctx) {
       box.innerHTML = currentView === 'contacts' ? contactsHtml()
         : currentView === 'notifs' ? notifsHtml()
         : threadsHtml(currentView);
+      const catbar = qs('#chatcatbar', root);
+      if (catbar) catbar.outerHTML = chatCatBar();
       if (currentView === 'contacts') bindDirectory(root);
     };
     loadContacts(true).then(paintList);
@@ -1570,6 +1593,10 @@ export function mount(root, ctx) {
 
     on(root, '[data-catopen]', 'click', (el) => {
       currentView = el.dataset.catopen || 'tous';
+      window.__uqRender?.();
+    });
+    on(root, '[data-chatchip]', 'click', (el) => {
+      currentView = el.dataset.chatchip || 'tous';
       window.__uqRender?.();
     });
     on(root, '[data-chatview]', 'click', () => { currentView = 'tous'; window.__uqRender?.(); });

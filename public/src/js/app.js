@@ -8,7 +8,7 @@ import * as shop from './screens/boutique/index.js?v=1';
 import * as listing from './screens/listing.js';
 import * as explorer from './screens/explorer.js';
 import * as wallet from './screens/wallet.js?v=12';
-import * as chat from './screens/chat2.js';
+import * as chat from './screens/chat2.js?v=2';
 import * as profile from './screens/profile.js';
 import * as studio from './screens/studio.js';
 import * as settings from './screens/settings.js?v=3';

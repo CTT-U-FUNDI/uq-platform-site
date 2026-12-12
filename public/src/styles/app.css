@@ -1075,3 +1075,7 @@ button.conv-cur{cursor:pointer;font-family:inherit}
 [data-theme="light"] .catchip.on .c{color:#e6dcff}
 .feedwrap .feed{flex:1;min-height:0;height:auto}
 .feedwrap .screen{flex:1;min-height:0;height:auto}
+
+.chatcatbar{display:flex;gap:8px;overflow-x:auto;padding:8px 14px 2px;scrollbar-width:none}
+.chatcatbar::-webkit-scrollbar{display:none}
+.chatchip{flex:0 0 auto}
