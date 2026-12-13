@@ -1,4 +1,4 @@
-import { api } from '../core/api.js?v=9';
+import { api } from '../core/api.js?v=10';
 import { icon, esc, qs } from '../core/dom.js?v=3';
 import { back } from '../core/router.js';
 import { toast } from '../ui/kit.js';

@@ -936,6 +936,11 @@ html.still *{animation:none!important;transition:none!important}
 .tg-fab{position:fixed;right:18px;bottom:calc(92px + env(safe-area-inset-bottom,0px));width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,#6d4aff,#a855f7);color:#fff;border:none;display:grid;place-items:center;box-shadow:0 6px 20px rgba(124,58,237,.45);cursor:pointer;z-index:120}
 .tg-fab svg{width:24px;height:24px}
 .tg-row{display:flex;align-items:center;gap:12px;width:100%;padding:9px 14px;border-bottom:1px solid var(--line2);text-align:left;background:none;border-top:0;border-left:0;border-right:0;cursor:pointer;color:inherit;font:inherit}
+.tg-row{min-width:0}
+.tg-row .tg-main{min-width:0;flex:1}
+.tg-row .tg-prev{min-width:0}
+.tg-row .tg-prev-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.tg-row .tg-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .tg-ava{position:relative;flex:0 0 54px;width:54px;height:54px}
 .tg-ava img,.tg-ava .av{width:54px;height:54px;font-size:20px}
 .tg-dot{position:absolute;right:1px;bottom:1px;width:13px;height:13px;border-radius:50%;background:#4ade80;border:2.5px solid #14141c}
@@ -1076,12 +1081,29 @@ button.conv-cur{cursor:pointer;font-family:inherit}
 .feedwrap .feed{flex:1;min-height:0;height:auto}
 .feedwrap .screen{flex:1;min-height:0;height:auto}
 
-.chatcatwrap{position:relative;padding:6px 14px 2px;z-index:40}
+.chatcatwrap{position:relative;flex:0 0 auto;min-width:0}
+.tg-shead .ct-inner{flex:1;min-width:0}
+.ctnav{display:flex;align-items:center;gap:4px;margin-top:10px;width:100%;min-width:0;overflow:hidden}
+.ctnav::-webkit-scrollbar{width:0;height:0}
+.cttab{flex:1 1 0;min-width:0;position:relative;display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0;border-radius:14px;border:1px solid var(--line);background:transparent;color:var(--dim);cursor:pointer}
+.cttab-ic{display:inline-flex;align-items:center;justify-content:center}
+.cttab-ic svg{width:20px;height:20px}
+.cttab.on{color:#fff;background:linear-gradient(135deg,#6d4aff,#a855f7);border-color:transparent}
+.cttab-n{position:absolute;top:2px;right:6px;font-size:9px;font-weight:800;line-height:1.4;padding:0 5px;border-radius:999px;background:rgba(255,255,255,.16);color:inherit}
+[data-theme="light"] .cttab.on{color:#fff}
+#ct-decouvrir,#ct-recues,#ct-envoyees,#ct-amis,#ct-connaissances,#ct-spam{scroll-margin-top:118px}
+.tg-shead .tg-inner{flex:1;min-width:0}
+.tg-shead .tg-headrow{display:flex;align-items:center;gap:10px;min-width:0}
+.tg-shead .tg-searchrow{margin-top:8px}
+.tg-shead .tg-searchrow .fld{margin:0}
 .chatcatbtn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:999px;font-size:11.5px;font-weight:700;color:var(--txt);background:transparent;border:1px solid var(--line)}
 .chatcatbtn .chatcatchev{display:inline-flex;color:var(--dim);transition:transform .15s}
 .chatcatwrap>button[aria-expanded="true"] .chatcatchev{transform:rotate(180deg)}
-.chatcatlist{position:absolute;top:calc(100% + 4px);left:14px;min-width:172px;max-width:240px;max-height:46vh;overflow-y:auto;background:transparent;border:0;box-shadow:none}
+.chatcatlist{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:max-content;min-width:180px;max-width:min(78vw,300px);max-height:min(52vh,420px);overflow-y:auto;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 44px rgba(0,0,0,.45);display:flex;flex-direction:column}
+[data-theme="light"] .chatcatlist{background:#fffdf8;box-shadow:0 18px 44px rgba(60,48,30,.25)}
+.chatcatlist::-webkit-scrollbar{width:0;height:0}
 .chatcatitem{display:flex;align-items:center;gap:7px;width:100%;padding:7px 8px;font-size:12px;font-weight:600;color:var(--txt);background:transparent;border:0;text-align:left}
+.chatcatlbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .chatcatitem .c{margin-left:auto;font-size:10px;font-weight:800;color:var(--muted)}
-.chatcatitem.on{color:var(--accent)}
+.chatcatitem.on{color:var(--accent);background:rgba(168,85,247,.14)}
 .chatcatitem:active{transform:scale(.98)}

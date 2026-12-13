@@ -6,7 +6,7 @@
 import { icon, esc, on, qs, qsa } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
 import { toast, toastErreur, toastSaisie, closeAll } from '../ui/kit.js';
-import { hasSession } from '../core/api.js?v=9';
+import { hasSession } from '../core/api.js?v=10';
 
 const FOLDERS = [
   ['inbox', 'Boîte de réception', 'inbox'],
@@ -25,7 +25,7 @@ function myAddress() {
 
 /* ---------- fetch backend (meme moteur que l'app) ---------- */
 async function apiMail(path, opts = {}) {
-  const { get, post } = await import('../core/api.js?v=9');
+  const { get, post } = await import('../core/api.js?v=10');
   if ((opts.method || 'GET').toUpperCase() === 'POST') return post(path, opts.body || {});
   return get(path);
 }

@@ -323,6 +323,8 @@ export const chatV2Requests = (uq) =>
   get('/api/chat/v2/requests?uq=' + encodeURIComponent(uq));
 export const chatV2Known = (uq) =>
   get('/api/chat/v2/known?uq=' + encodeURIComponent(uq));
+export const chatV2Discover = (uq) =>
+  get('/api/chat/v2/discover?uq=' + encodeURIComponent(uq));
 
 /* Déverrouillage biométrique (WebAuthn platform : empreinte/visage). */
 export const webauthnLoginBegin = (uq) =>

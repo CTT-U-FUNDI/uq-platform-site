@@ -2,11 +2,11 @@ import { state, save, profileSave, profileGet } from '../core/store.js?v=2';
 import {
   chatV2Contacts, chatV2Directory, chatV2Send, chatV2Thread, chatV2SetKey,
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite,
-  chatV2InviteRespond, chatV2Notifs, chatV2Known,
+  chatV2InviteRespond, chatV2Notifs, chatV2Known, chatV2Discover,
   pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
   followAdd, followRemove, networkList, networkAccept, networkReject, networkRequest,
   chatReportReponse,
-} from '../core/api.js?v=9';
+} from '../core/api.js?v=10';
 import { icon, esc, on, qs, qsa } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
 import { toast, pinShake, askPin } from '../ui/kit.js';
@@ -101,9 +101,12 @@ function catIcon(id, cls) {
   return icon(c ? c.icon : 'grid', cls || 'ic16');
 }
 
-/* Petit menu des categories du chat, sous la recherche.
- * Ferme par defaut. Au clic, il ouvre une petite liste sans fond.
- * Un appui sur une categorie change currentView et referme le menu. */
+/* Petit menu des categories du chat, TOUT EN HAUT (dans la barre fixe).
+ * Ferme par defaut. Au clic, il ouvre une petite liste DANS le flux :
+ * elle pousse les conversations vers le bas, elle ne recouvre rien.
+ * Les categories sont triees par nombre de conversations decroissant
+ * (les vides en dernier), pour rester propre meme avec beaucoup de
+ * conversations. Un appui sur une categorie change la vue et referme. */
 let chatCatOpen = false;
 function chatCatCounts() {
   const counts = {};
@@ -114,20 +117,27 @@ function chatCatCounts() {
   return counts;
 }
 
-function chatCatMenu() {
+function chatCatSorted() {
   const counts = chatCatCounts();
+  const base = CATEGORIES.filter((c) => c.id !== 'tous');
+  base.sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0) ||
+    CATEGORIES.indexOf(a) - CATEGORIES.indexOf(b));
+  return [{ id: 'tous', label: 'Tous', icon: 'chat', n: contactsCache.length }]
+    .concat(base.map((c) => ({ id: c.id, label: c.label, icon: c.icon, n: counts[c.id] || 0 })));
+}
+
+function chatCatMenu() {
   const cur = CATEGORIES.find((c) => c.id === currentView) || CATEGORIES[0];
   return '<div class="chatcatwrap"><button type="button" class="chatcatbtn" data-chatcatbtn ' +
     'aria-expanded="' + (chatCatOpen ? 'true' : 'false') + '" aria-label="Catégories">' +
     catIcon(cur.id) + '<span>' + esc(cur.label) + '</span>' +
     '<span class="chatcatchev">' + icon('chev', 'ic14') + '</span></button>' +
     (chatCatOpen
-      ? '<div class="chatcatlist" role="menu">' + CATEGORIES.map((c) => {
-          const n = c.id === 'tous' ? contactsCache.length : (counts[c.id] || 0);
+      ? '<div class="chatcatlist" role="menu">' + chatCatSorted().map((c) => {
           return '<button type="button" class="chatcatitem' + (currentView === c.id ? ' on' : '') +
             '" data-chatchip="' + c.id + '" role="menuitem" aria-label="' + esc(c.label) + '">' +
             catIcon(c.id) + '<span class="chatcatlbl">' + esc(c.label) + '</span>' +
-            '<span class="c">' + n + '</span></button>';
+            '<span class="c">' + c.n + '</span></button>';
         }).join('') + '</div>'
       : '') +
     '</div>';
@@ -263,18 +273,29 @@ async function encPayload(peer, obj) {
   } catch { return null; }
 }
 
+/* Message entrant chiffre : on ne retourne JAMAIS le texte chiffre
+ * ni la cle. Si la cle du contact manque, on recharge les contacts :
+ * l'appel suivant aura alors la cle. Si le dechiffrement echoue,
+ * on signale locked et l'appelant ne garde pas le message chiffre. */
 async function decPayload(peer, content) {
   if (typeof content !== 'string' || !content.startsWith(ENC_PREFIX)) return null;
-  const t = contactsCache.find((c) => c.peer === peer) || {};
-  const key = await convKey(peer, t.chatKey || peerKeys.get(peer));
-  if (!key) return { txt: '🔒 message chiffré', locked: true };
+  let t = contactsCache.find((c) => c.peer === peer) || {};
+  let key = await convKey(peer, t.chatKey || peerKeys.get(peer));
+  if (!key) {
+    try { await loadContacts(true); } catch {}
+    t = contactsCache.find((c) => c.peer === peer) || {};
+    key = await convKey(peer, t.chatKey || peerKeys.get(peer));
+  }
+  if (!key) return { locked: true, reason: 'no_key' };
   try {
-    const raw = base64urlToBytes(content.slice(ENC_PREFIX.length));
-    const iv = raw.slice(0, 12);
-    const ct = raw.slice(12);
+    const bytes = base64urlToBytes(content.slice(ENC_PREFIX.length));
+    if (!bytes || bytes.length <= 12) return { locked: true, reason: 'bad_cipher' };
+    const iv = bytes.slice(0, 12);
+    const ct = bytes.slice(12);
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
-    return JSON.parse(new TextDecoder().decode(pt));
-  } catch { return { txt: '🔒 message illisible', locked: true }; }
+    const obj = JSON.parse(new TextDecoder().decode(pt));
+    return { t: obj && obj.t != null ? String(obj.t) : '', i: (obj && obj.i) || null, a: (obj && obj.a) || null, s: !!(obj && obj.s) };
+  } catch { return { locked: true, reason: 'decrypt_failed' }; }
 }
 
 /* Pubkeys ECDH des pairs, apprises via contacts/annuaire/connaissances. */
@@ -382,6 +403,39 @@ async function loadContacts(force) {
  * la section « connaissances » de l'ecran Contacts. */
 let knownCache = [];
 let knownLoading = null;
+let discoverCache = [];
+let discoverLoading = null;
+async function loadDiscover(force) {
+  const uq = myUq();
+  if (!uq) return discoverCache;
+  if (discoverCache.length && !force) return discoverCache;
+  if (discoverLoading) return discoverLoading;
+  discoverLoading = (async () => {
+    try {
+      const d = await chatV2Discover(uq);
+      discoverCache = ((d && d.membres) || []).map((m) => {
+        if (m.chat_key && m.uq) peerKeys.set(m.uq, m.chat_key);
+        if (m.uq) profileSave(m.uq, { pseudo: m.display || m.pseudo, photo: m.photo, chat_key: m.chat_key });
+        return {
+          uq: m.uq || '',
+          pseudo: m.display || m.pseudo || 'membre',
+          photo: m.photo || '',
+          ville: m.ville || '',
+          emploi: m.emploi || '',
+          kyc: !!m.kyc,
+          en_ligne: !!m.en_ligne,
+          raison: m.raison || '',
+          amis_communs: Number(m.amis_communs || 0),
+          meme_ville: !!m.meme_ville,
+          meme_zone: !!m.meme_zone,
+        };
+      }).filter((m) => m.uq);
+    } catch { /* silencieux : la section reste utilisable via la recherche */ }
+    discoverLoading = null;
+    return discoverCache;
+  })();
+  return discoverLoading;
+}
 async function loadKnown(force) {
   const uq = myUq();
   if (!uq) return knownCache;
@@ -572,6 +626,33 @@ function bindPeerLock(root, peer, onOk, onCancel) {
   });
 }
 
+/* Menu horizontal fixe de l'ecran Contacts : un onglet par section
+ * Facebook, aligne, toujours visible en haut pendant le defilement.
+ * Les sections sans personne sont grisees et ne menent nulle part. */
+let ctNavActive = 'amis';
+function contactsNavHtml() {
+  const notifsC = notifsCache || {};
+  const spamN = (notifsC.mes_signalements || []).length +
+    contactsCache.filter((c) => c.blocked).length;
+  const defs = [
+    ['decouvrir', 'Découvrir', 'search', 0, 'ct-decouvrir'],
+    ['recues', 'Demandes', 'mail', (notifsC.invitations || []).length, 'ct-recues'],
+    ['envoyees', 'Envoyées', 'clock', (notifsC.invitations_envoyees || []).length, 'ct-envoyees'],
+    ['amis', 'Mes amis', 'users', contactsCache.filter((c) => !c.blocked).length, 'ct-amis'],
+    ['connaissances', 'Connaissances', 'contact', 0, 'ct-connaissances'],
+    ['spam', 'Spam', 'shield', spamN, 'ct-spam'],
+  ];
+  const tabs = defs.map(([key, label, icone, n, ancre]) => {
+    const on = ctNavActive === key;
+    return '<button type="button" data-ctnav="' + key + '" data-ctanchor="' + ancre +
+      '" class="cttab' + (on ? ' on' : '') + '" aria-current="' + (on ? 'true' : 'false') +
+      '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' +
+      '<span class="cttab-ic">' + icon(icone, 'ic18') + '</span>' +
+      (n ? '<span class="cttab-n">' + n + '</span>' : '') + '</button>';
+  }).join('');
+  return '<nav class="ctnav" aria-label="Sections des contacts">' + tabs + '</nav>';
+}
+
 function list() {
   void loadContacts();
   const isChatView = currentView !== 'contacts' && currentView !== 'notifs';
@@ -579,30 +660,34 @@ function list() {
     : currentView === 'notifs' ? notifsHtml()
     : threadsHtml(currentView);
   const head = isChatView
-    ? '<div class="tg-brand" style="flex:1;min-width:0;display:flex;align-items:center;gap:10px">' +
-      '<span class="tg-logo">UQ</span>' +
-      '<div style="min-width:0"><b style="font-size:15px;display:block;color:#fff">' +
-        esc(currentView === 'tous' ? 'UQ Chat' : catLabel(currentView)) + '</b>' +
-      '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div></div>' +
-      '<button class="iconbtn" data-notifs aria-label="Notifications" title="Notifications">' + icon('bell') + '</button>' +
-      '<button class="iconbtn" data-contacts aria-label="Contacts et annuaire" title="Contacts">' + icon('contact') + '</button>'
+    ? chatCatMenu() +
+      '<span style="flex:1"></span>' +
+      '<button class="iconbtn" style="align-self:flex-start" data-notifs aria-label="Notifications" title="Notifications">' + icon('bell') + '</button>' +
+      '<button class="iconbtn" style="align-self:flex-start" data-contacts aria-label="Contacts et annuaire" title="Contacts">' + icon('contact') + '</button>'
     : currentView === 'contacts'
-      ? '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
+      ? '<div class="ct-inner">' +
+        '<div style="display:flex;align-items:center;gap:9px">' +
+        '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
         '<div style="flex:1;min-width:0;display:flex;align-items:center;gap:9px"><h1 style="margin:0;display:flex;align-items:center;gap:8px">' +
         '<span style="width:30px;height:30px;border-radius:50%;background:rgba(0,122,255,.18);display:inline-flex;align-items:center;justify-content:center;color:#0a84ff">' +
         icon('contact', 'ic18') + '</span>Contacts</h1>' +
-        '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div>' +
-        '<button class="iconbtn" data-notifs aria-label="Notifications">' + icon('bell') + '</button>'
+        '</div>' +
+        '<button class="iconbtn" data-notifs aria-label="Notifications">' + icon('bell') + '</button></div>' +
+        contactsNavHtml() +
+        '</div>'
       : '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
         '<h1 style="flex:1">Notifications</h1><span style="width:40px"></span>';
   return '<div class="screen">' +
-    '<div class="shead tg-shead">' + head + '</div>' +
+    '<div class="shead tg-shead">' +
     (isChatView
-      ? '<div class="fld" style="padding:8px 14px 2px">' +
-        '<input class="inp" id="chatq" placeholder="Rechercher un contact…" value="' + esc(chatQuery) + '" autocomplete="off"/></div>' + chatCatMenu()
-      : '') +
+      ? '<div class="tg-inner">' +
+        '<div class="tg-headrow">' + head + '</div>' +
+        '<div class="tg-searchrow"><div class="fld">' +
+        '<input class="inp" id="chatq" placeholder="Rechercher un contact…" value="' + esc(chatQuery) + '" autocomplete="off"/></div></div>' +
+        '</div>'
+      : head) +
+    '</div>' +
     '<div id="threads">' + body + '</div>' +
-    '<div class="tiny" style="text-align:center;padding:14px">Messages chiffrés de bout en bout.</div>' +
     (isChatView
       ? '<button class="tg-fab" data-newchat aria-label="Nouveau chat" title="Nouveau chat">' + icon('plus') + '</button>'
       : '') +
@@ -1024,7 +1109,7 @@ function threadsHtml(catId) {
     return local + members;
   }
   if (!all.length) {
-    return '<div class="empty">Aucune discussion pour le moment.<br/>Les échanges privés sont masqués — cherche le pseudo d’un contact pour les retrouver.</div>';
+    return '';
   }
   // Vue « Tous » : sections par categorie, triees par non-lus puis recent.
   if (catId === 'tous') {
@@ -1153,20 +1238,79 @@ function catRow(c) {
 }
 
 function contactsHtml() {
-  // Categories : chaque ligne ouvre la liste de ses conversations.
-  const catRows = CATEGORIES.filter((c) => c.id !== 'tous').map(catRow).join('');
+  /* Ecran contacts facon Facebook : demandes, invitations envoyees,
+   * amis, connaissances, spam. Les categories chat restent sur
+   * l'accueil du chat — jamais ici. */
 
-  // Connaissances : amis/abonnes reels pas encore dans les discussions.
+  /* Etat de chaque personne (serveur fait foi) :
+   * spam = bloquee dans mon carnet OU signalee par moi (motif spam,
+   * frauduleux, illegal, hors sujet) — jamais melangee aux contacts ;
+   * invitation recue / envoyee en attente = sa propre section ;
+   * ami = lien accepte ; sinon connaissance. */
+  const notifsC = notifsCache || {};
+  const motifLabel = (m) => ({ spam: 'Spam détecté', frauduleux: 'Signalé : frauduleux',
+    illegal: 'Signalé : illégal', hors_sujet: 'Signalé : hors sujet' }[m] || 'Signalé');
+  const spamMap = new Map();
+  (notifsC.mes_signalements || []).forEach((s) => { if (s.peer) spamMap.set(s.peer, motifLabel(s.motif)); });
+  contactsCache.forEach((c) => { if (c.blocked) spamMap.set(c.peer, 'Bloqué'); });
+  const invRecues = (notifsC.invitations || []).filter((i) => i.from && !spamMap.has(i.from));
+  const invEnvoyees = (notifsC.invitations_envoyees || []).filter((i) => i.peer && !spamMap.has(i.peer));
+  const invRecuesSet = new Set(invRecues.map((i) => i.from));
+  const invEnvSet = new Set(invEnvoyees.map((i) => i.peer));
+  const horsSections = (p) => !spamMap.has(p) && !invRecuesSet.has(p) && !invEnvSet.has(p);
+
+  const invRecuesHtml = invRecues.length
+    ? '<div id="ct-recues" class="tiny" style="padding:14px 16px 4px;opacity:.6">DEMANDES REÇUES (' + invRecues.length + ')</div>' +
+      invRecues.map((i) =>
+        '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
+          avatarOf({ peer: i.from, pseudo: i.pseudo || i.from }, 38) +
+          '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+            esc(dispPseudo(i.from, i.pseudo || i.from)) + '</b>' +
+            '<span class="tiny">Invitation reçue · en attente de votre réponse · ' + esc(timeAgo((i.created_at || 0) * 1000)) + '</span></div>' +
+          '<button class="btn" data-inv-accept="' + esc(i.from) + '" style="padding:6px 12px;font-size:11px">Accepter</button>' +
+          '<button class="btn ghost" data-inv-decline="' + esc(i.from) + '" style="padding:6px 12px;font-size:11px">Refuser</button>' +
+        '</div>').join('')
+    : '';
+  const invEnvoyeesHtml = invEnvoyees.length
+    ? '<div id="ct-envoyees" class="tiny" style="padding:14px 16px 4px;opacity:.6">INVITATIONS ENVOYÉES (' + invEnvoyees.length + ')</div>' +
+      invEnvoyees.map((i) =>
+        '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2);opacity:.75">' +
+          avatarOf({ peer: i.peer, pseudo: i.pseudo || i.peer }, 38) +
+          '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+            esc(dispPseudo(i.peer, i.pseudo || i.peer)) + '</b>' +
+            '<span class="tiny">Invitation envoyée · en attente de sa réponse · ' + esc(timeAgo((i.created_at || 0) * 1000)) + '</span></div>' +
+          '<span class="tiny" style="color:var(--dim)">⏳</span>' +
+        '</div>').join('')
+    : '';
+  const spamHtml = spamMap.size
+    ? '<div id="ct-spam" class="tiny" style="padding:14px 16px 4px;opacity:.6">SPAM DÉTECTÉ (' + spamMap.size + ')</div>' +
+      [...spamMap.entries()].map(([peer, label]) => {
+        const c = contactsCache.find((x) => x.peer === peer) || {};
+        const sig = (notifsC.mes_signalements || []).find((s) => s.peer === peer) || {};
+        return '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2);opacity:.75">' +
+          avatarOf({ peer, pseudo: sig.pseudo || c.pseudo || peer, photo: c.photo || '' }, 38) +
+          '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+            esc(dispPseudo(peer, sig.pseudo || c.pseudo || peer)) + '</b>' +
+            '<span class="tiny" style="color:#fca5a5">' + esc(label) + ' — hors de vos contacts</span></div>' +
+          '<span style="display:inline-flex;color:#f87171" title="' + esc(label) + '">' + icon('shield', 'ic18') + '</span>' +
+        '</div>';
+      }).join('')
+    : '';
+
+  // Connaissances : amis/abonnes reels pas encore dans les discussions ni les invitations.
   const knownPeers = new Set(contactsCache.map((c) => c.peer));
-  const known = knownCache.filter((k) => !knownPeers.has(k.peer));
+  const known = knownCache.filter((k) => !knownPeers.has(k.peer) && horsSections(k.peer));
+  const relLabel = (k) => (k.relation === 'ami' || k.relation === 'invitation_acceptee')
+    ? 'Ami — prêt à discuter'
+    : k.can_chat ? 'Prêt à discuter' : 'Aucun lien — invitation requise';
   const knownHtml = known.length
-    ? '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">CONNAISSANCES (' + known.length + ')</div>' +
+    ? '<div id="ct-connaissances" class="tiny" style="padding:14px 16px 4px;opacity:.6">CONNAISSANCES (' + known.length + ')</div>' +
       known.map((k) =>
         '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
           avatarOf(k, 38) +
           '<button class="thread" data-thread="' + esc(k.peer) + '" style="flex:1;min-width:0;border:0">' +
             '<span class="in"><span class="nm">' + esc(k.pseudo) + '</span>' +
-            '<span class="ms">' + (k.can_chat ? 'Prêt à discuter' : 'Invitation requise') + '</span></span>' +
+            '<span class="ms">' + relLabel(k) + '</span></span>' +
           '</button>' +
           (k.can_chat
             ? '<button class="btn" data-msgto="' + esc(k.peer) + '" style="padding:6px 12px;font-size:11px;display:inline-flex;align-items:center;gap:5px">' + icon('chat', 'ic18') + '</button>'
@@ -1176,45 +1320,105 @@ function contactsHtml() {
 
   /* Contacts : appui sur le nom → profil public ; badge ami ou
    * bouton « + reseau » a la fin du nom ; bulle → discussion. */
-  const contactRows = sortContacts(contactsCache).slice(0, 80).map((c) =>
+
+  const amisList = sortContacts(contactsCache.filter((c) => horsSections(c.peer)));
+  const contactRowsCount = amisList.length;
+  const contactRows = amisList.slice(0, 80).map((c) =>
     '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
       avatarOf(c, 40) +
       '<button class="thread" data-profile="' + esc(c.peer) + '" style="flex:1;min-width:0;border:0">' +
         '<span class="in"><span class="nm" style="display:flex;align-items:center;gap:6px">' +
           esc(dispPseudo(c.peer, c.pseudo)) + friendTag(c.peer) + '</span>' +
-        '<span class="ms">' + esc(catLabel(c.categorie || 'prive')) + '</span></span>' +
+        '<span class="ms">' + (isFriend(c.peer) ? 'Ami' : 'Discussion ouverte') + '</span></span>' +
       '</button>' +
       '<button class="btn" data-msgto="' + esc(c.peer) + '" title="Discuter" ' +
         'style="padding:6px 12px;font-size:11px;display:inline-flex;align-items:center;gap:5px">' +
         icon('chat', 'ic18') + '</button>' +
     '</div>').join('');
 
+  const decouvrirHtml = discoverCache.length
+    ? '<div id="ct-decouvrir" class="tiny" style="padding:14px 16px 4px;opacity:.6">À DÉCOUVRIR (' + discoverCache.length + ')</div>' +
+      discoverCache.map((m) => {
+        const meta = [m.raison, m.emploi, m.ville].filter(Boolean).join(' · ');
+        return '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)">' +
+          avatarOf({ peer: m.uq, pseudo: m.pseudo, photo: m.photo }, 40) +
+          '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+            esc(m.pseudo) + friendTag(m.uq) + '</b>' +
+            '<span class="tiny">' + esc(meta || 'Nouveau membre') + '</span></div>' +
+          (m.kyc ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
+          (m.en_ligne ? '<span style="color:#7ee2a1;font-size:10px">●</span>' : '') +
+          '<button class="btn" data-addfriend="' + esc(m.uq) + '" style="padding:6px 12px;font-size:11px">Ajouter en ami</button>' +
+        '</div>';
+      }).join('')
+    : '<div class="empty">Aucun nouveau membre à découvrir pour le moment.</div>';
+
+  /* Une seule section visible en bas a la fois : celle de l'icone
+   * choisie. Jamais toutes les categories empilees dans Contacts. */
+  const sectionActiveHtml = ctNavActive === 'decouvrir' ? decouvrirHtml
+    : ctNavActive === 'recues' ? (invRecuesHtml ||
+      '<div class="empty">Aucune demande reçue pour le moment.</div>')
+    : ctNavActive === 'envoyees' ? (invEnvoyeesHtml ||
+      '<div class="empty">Aucune invitation envoyée en attente.</div>')
+    : ctNavActive === 'connaissances' ? (knownHtml ||
+      '<div class="empty">Aucune connaissance pour le moment.</div>')
+    : ctNavActive === 'spam' ? (spamHtml ||
+      '<div class="empty">Aucun spam détecté. Merci !</div>')
+    : (contactRows
+      ? '<div id="ct-amis" class="tiny" style="padding:14px 16px 4px;opacity:.6">MES AMIS (' + contactRowsCount + ')</div>' + contactRows
+      : '<div class="empty">Aucun ami pour le moment.<br/>Cherche un nouveau membre ci-dessus.</div>');
+
   return '<div style="padding:0 0 8px">' +
-    '<button id="newchatbtn" style="' +
-      'display:flex;align-items:center;gap:12px;width:calc(100% - 28px);margin:4px 14px 10px;padding:12px;' +
-      'background:rgba(0,122,255,.12);border:1px dashed rgba(0,122,255,.5);border-radius:14px;' +
-      'color:#fff;cursor:pointer;font-size:13px">' +
-      '<span style="width:38px;height:38px;border-radius:50%;background:rgba(0,122,255,.25);color:#0a84ff;' +
-      'display:flex;align-items:center;justify-content:center">' + icon('contact', 'ic18') + '</span>' +
-      '<span style="flex:1;text-align:left"><b>Nouveau chat</b><br/>' +
-      '<span class="tiny">Ajouter un contact et discuter</span></span>' +
-      '<span style="color:#0a84ff">›</span></button>' +
+    '<div id="ct-recherche" style="scroll-margin-top:118px">' +
     '<div class="fld" style="padding:0 14px 10px">' +
-      '<input class="inp" id="dirq" placeholder="🔍 Rechercher un membre (pseudo)…" autocomplete="off"/>' +
+      '<input class="inp" id="dirq" placeholder="🔍 Rechercher un nouveau membre (pseudo)…" autocomplete="off"/>' +
     '</div>' +
-    '<div id="dirres"></div>' +
-    (contactRows
-      ? '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">CONTACTS (' + contactsCache.length + ')</div>' + contactRows
-      : '') +
-    '<div class="tiny" style="padding:14px 16px 4px;opacity:.6">CATÉGORIES</div>' + catRows +
-    knownHtml +
-    (!contactsCache.length && !known.length
-      ? '<div class="empty">Aucun contact pour le moment.<br/>Cherche un membre ci-dessus pour commencer.</div>'
-      : '') +
+    '<div id="dirres"></div></div>' +
+    sectionActiveHtml +
   '</div>';
 }
 
 let dirTimer = null;
+/* Recherche de NOUVEAUX amis : l'annuaire serveur fait foi
+ * (2 lettres min, visibilite de chaque compte appliquee cote
+ * serveur). Chaque resultat presente son vrai etat et la bonne
+ * action : Ami (discuter), Demande recus (Accepter/Refuser),
+ * Envoyee (en attente), Bloque / Signale (spam, hors contacts),
+ * sinon Ajouter en ami (invitation). */
+function etatMembre(m) {
+  const notifsC = notifsCache || {};
+  const peer = m.uq;
+  const contact = contactsCache.find((c) => c.peer === peer);
+  if (contact && contact.blocked) return 'bloque';
+  if ((notifsC.mes_signalements || []).some((s) => s.peer === peer)) return 'signale';
+  if ((notifsC.invitations || []).some((i) => i.from === peer)) return 'recu';
+  if ((notifsC.invitations_envoyees || []).some((i) => i.peer === peer)) return 'envoye';
+  if (isFriend(peer)) return 'ami';
+  if (contact) return 'ami';
+  return 'nouveau';
+}
+function etatRow(m) {
+  const etat = etatMembre(m);
+  const who = esc(m.display || m.pseudo), peer = esc(m.uq);
+  const head = avatarOf({ peer: m.uq, pseudo: m.display || m.pseudo, photo: m.photo }, 38) +
+    '<div style="flex:1;min-width:0"><b style="font-size:13px;color:#fff;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+      who + friendTag(m.uq) + '</b>' +
+    '<span class="tiny">' + esc([m.emploi, m.ville].filter(Boolean).join(' · ')) + '</span></div>' +
+    (m.kyc ? '<span class="verif" title="KYC vérifié">' + icon('check') + '</span>' : '') +
+    (m.en_ligne ? '<span style="color:#7ee2a1;font-size:10px">●</span>' : '');
+  const wrap = (inner, extra) =>
+    '<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line2)' +
+    (extra || '') + '">' + head + inner + '</div>';
+  if (etat === 'bloque' || etat === 'signale')
+    return wrap('<span style="display:inline-flex;color:#f87171" title="Spam détecté">' + icon('shield', 'ic18') + '</span>', ';opacity:.75');
+  if (etat === 'recu')
+    return wrap('<button class="btn" data-inv-accept="' + peer + '" style="padding:6px 12px;font-size:11px">Accepter</button>' +
+      '<button class="btn ghost" data-inv-decline="' + peer + '" style="padding:6px 12px;font-size:11px">Refuser</button>');
+  if (etat === 'envoye')
+    return wrap('<span class="tiny" style="color:var(--dim)">Invitation envoyée ⏳</span>');
+  if (etat === 'ami')
+    return wrap('<button class="btn" data-msgto="' + peer + '" title="Discuter" style="padding:6px 12px;font-size:11px;display:inline-flex;align-items:center;gap:5px">' + icon('chat', 'ic18') + '</button>');
+  return wrap('<button class="btn" data-addfriend="' + peer + '" style="padding:6px 12px;font-size:11px">Ajouter en ami</button>');
+}
 function bindDirectory(root) {
   const inp = qs('#dirq', root);
   const box = qs('#dirres', root);
@@ -1233,8 +1437,8 @@ function bindDirectory(root) {
           if (m.chat_key && m.uq) peerKeys.set(m.uq, m.chat_key);
           if (m.uq) profileSave(m.uq, { pseudo: m.display || m.pseudo, photo: m.photo, chat_key: m.chat_key });
         });
-        paint(ms.length ? ms.map(memberRow).join('')
-        : '<div class="empty">Aucun membre trouvé pour « ' + esc(q) + ' ».</div>');
+        paint(ms.length ? ms.map(etatRow).join('')
+        : '<div class="empty">Aucun nouveau membre trouvé pour « ' + esc(q) + ' ».<br/>Le serveur applique la visibilité de chaque compte.</div>');
       } catch {
         paint('<div class="tiny" style="padding:10px 16px;color:#f87171">Recherche impossible.</div>');
       }
@@ -1324,6 +1528,7 @@ async function loadThread(peer) {
     const d = await chatV2Thread(peer, me);
     const raw = (d && d.messages) || [];
     const remote = [];
+    const pendingCipher = [];
     for (const m of Array.isArray(raw) ? raw : []) {
       /* Message chiffre E2E : le serveur n'a que du ciphertext — on
        * dechiffre ici, sur l'appareil, avant de fusionner au local. */
@@ -1335,14 +1540,16 @@ async function loadThread(peer) {
           remote.push(mm);
           continue;
         }
-        const base = mapServerMsg({ ...m, content: '', image: null, audio: null }, me);
-        base.txt = (dec && dec.txt) || '🔒 message chiffré';
-        remote.push(base);
+        /* Cle pas encore connue ou dechiffrement impossible : ne pas
+         * sauver le texte chiffre comme « message verrouille ».
+         * On garde le message chiffre pour un essai plus tard. */
+        pendingCipher.push(String(m.content));
         continue;
       }
       remote.push(mapServerMsg(m, me));
     }
     const merged = mergeMsgs(local, remote);
+    pendingCipher.forEach((c) => { try { sessionStorage.setItem('uq.pendingCipher.' + peer, c); } catch {} });
     await saveThread(peer, merged);
     return merged;
   } catch {
@@ -1591,6 +1798,8 @@ export function mount(root, ctx) {
     loadContacts(true).then(paintList);
     if (chatQuery.trim() && currentView !== 'contacts' && currentView !== 'notifs') scheduleDirectorySearch(paintList);
     loadKnown().then(() => { if (currentView === 'contacts') paintList(); });
+    loadDiscover().then(() => { if (currentView === 'contacts') paintList(); });
+    loadNotifs(true).then(() => { if (currentView === 'contacts') paintList(); });
     if (currentView === 'notifs') loadNotifs(true).then(paintList);
     /* Recherche : les conversations « prive » n'apparaissent que si le
      * pseudo correspond — le reste de la liste reste filtre par categorie. */
@@ -1599,8 +1808,8 @@ export function mount(root, ctx) {
       paintList();
       if (currentView !== 'contacts' && currentView !== 'notifs') scheduleDirectorySearch(paintList);
     });
-    /* « + » et « Nouveau chat » → ecran dedie de recherche de contact. */
-    const openAddContact = () => go('/chat/new');
+    /* « + » de l'accueil → ecran Contacts sur « Mes amis » (deja amis). */
+    const openAddContact = () => { ctNavActive='amis'; currentView='contacts'; window.__uqRender?.(); const t=qs('[data-ctnav=amis]',root); if(t){t.classList.add('on');} };
 
     on(root, '[data-catopen]', 'click', (el) => {
       currentView = el.dataset.catopen || 'tous';
@@ -1617,6 +1826,8 @@ export function mount(root, ctx) {
       chatCatOpen = false;
       currentView = picked;
       paintList();
+      const scr = qs('.screen', root);
+      if (scr) scr.scrollTop = 0;
       const wrap = qs('.chatcatwrap', root);
       if (wrap) wrap.outerHTML = chatCatMenu();
       const btn = qs('[data-chatcatbtn]', root);
@@ -1673,7 +1884,7 @@ export function mount(root, ctx) {
         el.disabled = false;
       }
     });
-    on(root, '#newchatbtn', 'click', openAddContact);
+
     on(root, '[data-thread]', 'click', (el, e) => {
       /* Le « + reseau » vit dans la ligne : ne pas ouvrir le chat. */
       if (e.target.closest('[data-addnet]')) return;
@@ -1686,6 +1897,29 @@ export function mount(root, ctx) {
       }
       if (t && t.unread) { t.unread = 0; save(); contactsSave(myUq()); }
       go('/chat/' + encodeURIComponent(peerId));
+    });
+    on(root, '[data-ctnav]', 'click', (el) => {
+      ctNavActive = el.dataset.ctnav || 'amis';
+      const nav = qs('.ctnav', root);
+      if (nav) nav.outerHTML = contactsNavHtml();
+      /* Une seule section en bas : on repeint puis on remonte en haut. */
+      paintList();
+      const scr = qs('.screen', root);
+      if (scr) scr.scrollTop = 0;
+    });
+    on(root, '[data-addfriend]', 'click', async (el) => {
+      const peer = el.dataset.addfriend;
+      if (!peer) return;
+      el.disabled = true; el.textContent = '…';
+      try {
+        await chatV2Invite({ to: peer });
+        toast('Invitation envoyée — en attente de sa réponse');
+        discoverCache = discoverCache.filter((m) => m.uq !== peer);
+        loadNotifs(true).then(() => paintList());
+      } catch (err) {
+        el.disabled = false; el.textContent = 'Ajouter en ami';
+        toast(err && err.message ? err.message : 'Invitation impossible');
+      }
     });
     on(root, '[data-msgto]', 'click', (el) => {
       go('/chat/' + encodeURIComponent(el.dataset.msgto));

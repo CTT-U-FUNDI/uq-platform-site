@@ -4,7 +4,7 @@ import { toast } from '../ui/kit.js';
 import {
   entLireLien, entEnregistrerLien, entOublierLien,
   entDossier, entDepot, entRetrait, entRembourser, entCotiser,
-} from '../core/api.js?v=9';
+} from '../core/api.js?v=10';
 
 /* Espace Entreprise (microfinance / coopec) : routes /ent/client/* du noeud
  * BORB, authentifiees par le jeton client defini par le siege. */
