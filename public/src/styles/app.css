@@ -20,12 +20,6 @@ html,body{margin:0;height:100%}
   --glass:rgba(255,252,246,.74);
 }
 html,body{background:var(--bg)}
-.shop-policy-choice{margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:14px}
-.shop-policy-choice legend{padding:0 6px;font-size:12px;font-weight:700;color:var(--txt)}
-.shop-policy-choice label{display:flex;align-items:flex-start;gap:8px;margin:8px 0;font-size:12px;color:var(--txt)}
-.shop-policy-choice input[type=radio]{accent-color:var(--accent);margin:2px 0 0}
-.shop-policy-schedule{margin-top:8px}
-.shop-policy-note{margin:8px 2px 14px;line-height:1.45}
 dialog.shop-fee-dialog{width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 32px);margin:auto;overflow:auto;
   border:1px solid var(--line);border-radius:20px;padding:20px;background:var(--card);color:var(--txt);
   box-shadow:0 20px 70px rgba(0,0,0,.4)}
@@ -140,8 +134,6 @@ h3{font-size:13.5px}
 .ava svg{width:17px;height:17px}
 .seller .who{display:flex;align-items:center;gap:4px;font-size:12.5px;font-weight:700;max-width:150px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.verif{display:inline-flex;width:13px;height:13px;flex:0 0 13px;color:#4da3ff}
-.verif svg{width:100%;height:100%;display:block}
 .follow{margin-left:2px;font-size:10.5px;font-weight:700;padding:5px 9px;border-radius:999px;
   border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--txt)}
 .follow.on{background:rgba(34,197,94,.16);border-color:rgba(34,197,94,.4);color:#7ee2a1}
@@ -218,8 +210,6 @@ h3{font-size:13.5px}
 .tab{position:relative;flex:1;min-width:0;height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
   border-radius:15px;color:#b3adc4;-webkit-tap-highlight-color:transparent;transition:color .2s}
 [data-theme="light"] .tab{color:#6b6459}
-.tab .tico{width:34px;height:27px;display:grid;place-items:center;border-radius:8px;transition:background .2s,color .2s}
-.tab svg{width:23px;height:23px}
 .tab .tlab{font-size:10px;font-weight:700;letter-spacing:0;line-height:1;white-space:nowrap}
 .tab.on{color:#f3efff}
 .tab.on .tico{background:rgba(168,85,247,.20);color:#c9b0ff}
@@ -601,6 +591,34 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .send{width:40px;height:40px;flex:0 0 40px;border-radius:50%;display:grid;place-items:center;
   background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff}
 .send svg{width:18px;height:18px}
+#mic{background:rgba(255,255,255,.08);border:1px solid var(--line2)}
+#mic.actsend{background:linear-gradient(135deg,#7c3aed,#2563eb);border-color:transparent}
+/* Enregistrement vocal façon WhatsApp : pendant l'enregistrement,
+   .composer.recording pose la classe qui cache la saisie et montre
+   #recbar — poubelle a gauche, pilule compteur au centre, bouton
+   envoyer rond a droite. Les deux boutons reutilisent .send. */
+#recbar{display:none;align-items:center;gap:8px}
+.composer.recording .cbar,.composer.recording .stk{display:none}
+.composer.recording #recbar{display:flex;animation:recIn .16s ease-out}
+@keyframes recIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#recbar .send{width:40px;height:40px;flex-basis:40px}
+#recbar .send svg{width:18px;height:18px}
+#recbar .send:active{transform:scale(.92)}
+#recbar .recdel{background:rgba(255,255,255,.08);border:1px solid var(--line2);color:#f87171}
+#recbar .recdel:active{background:#ef4444;color:#fff;border-color:#ef4444}
+.recpill{flex:1;display:flex;align-items:center;gap:9px;height:40px;padding:0 12px;
+  border-radius:999px;background:rgba(20,20,28,.96);border:1px solid var(--line2)}
+.recpill b{color:#fff;font-size:14px;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.recdot{width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#ef4444;animation:blink 1s infinite}
+.recwaves{flex:1;display:flex;align-items:center;justify-content:center;gap:3px;height:16px;min-width:44px}
+.recwaves i{display:block;width:3px;height:var(--h,9px);border-radius:2px;background:rgba(255,255,255,.7);opacity:.55;transform:scaleY(.55);transition:transform .12s linear}
+.recwaves.fake i{animation:vwave 1s ease-in-out infinite}
+.recwaves.fake i:nth-child(2n){animation-delay:.18s}
+.recwaves.fake i:nth-child(3n){animation-delay:.36s}
+.composer.recording.paused #recbar .recdel{opacity:.45}
+.composer.recording.paused .recdot{animation:none;opacity:.45}
+.composer.recording.paused .recwaves i{animation:none!important;opacity:.35}
+.composer.recording.paused .recpill{border-color:rgba(239,68,68,.5)}
 
 /* studio */
 .studio{height:100%;display:flex;flex-direction:column}
@@ -680,14 +698,6 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .sheet .sbody{flex:none;min-height:0;overflow:visible;padding:0}
 /* Écran « Code du coffre » : compact, tout visible sans descendre. */
 .sheet.pin-compact{padding:14px 16px 16px}
-.pin-compact .shead2{margin-bottom:4px}
-.pin-compact .slead{font-size:11px;line-height:1.4;margin-bottom:8px}
-.pin-compact .fld{margin-bottom:7px;gap:3px}
-.pin-compact .fld label{font-size:9.5px}
-.pin-compact .inp{padding:8px 10px;font-size:13px}
-.pin-compact .segs{margin:2px 0 0;padding:3px;border-radius:11px}
-.pin-compact .seg{padding:6px 4px 5px;min-width:0}
-.pin-compact .btn{height:38px}
 .pop{position:fixed;z-index:70;width:min(338px,calc(100vw - 20px));max-height:72vh;overflow-y:auto;
   background:rgba(10,9,20,.82);backdrop-filter:blur(22px);border:1px solid var(--line);border-radius:18px;
   padding:12px;box-shadow:0 24px 60px rgba(0,0,0,.6);color:var(--txt);animation:rise .18s ease}
@@ -921,7 +931,43 @@ html.still *{animation:none!important;transition:none!important}
 .ed-canvas.anim-slide{animation:edSlide .45s ease both}
 
 .msgimg{display:block;max-width:230px;max-height:230px;border-radius:12px;margin-bottom:5px;cursor:pointer}
+/* Lecteur vocal maison facon WhatsApp : pose sur le fond de la bulle
+   (.tg-msg.in / .out), aucune boite derriere le lecteur. */
 .msgaudio{display:block;max-width:230px;height:36px;margin-bottom:4px}
+.msgaudio-h{display:none}
+.vplayer{display:flex;align-items:center;gap:7px;min-width:188px;max-width:242px;padding:0}
+.vplay{width:32px;height:32px;flex:0 0 32px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;padding:0;
+  background:rgba(255,255,255,.22);color:#fff}
+.vplay svg{width:15px;height:15px}
+.vplay:active{transform:scale(.93)}
+.tg-msg.in .vplay{background:rgba(255,255,255,.16);color:#fff}
+.vwaves{flex:1;display:flex;align-items:center;gap:2.5px;height:14px;min-width:62px}
+.vwaves i{display:block;width:3px;height:var(--h,10px);border-radius:2px;background:currentColor;opacity:.55}
+.tg-msg.in .vwaves i{background:rgba(255,255,255,.65)}
+.vplayer.playing .vwaves i{opacity:1;animation:vwave 1s ease-in-out infinite}
+.vplayer.playing .vwaves i:nth-child(2n){animation-delay:.18s}
+.vplayer.playing .vwaves i:nth-child(3n){animation-delay:.36s}
+@keyframes vwave{0%,100%{transform:scaleY(.6)}50%{transform:scaleY(1.25)}}
+.vdur{flex:0 0 auto;font-size:10px;font-variant-numeric:tabular-nums;opacity:.85}
+.vspeed{flex:0 0 auto;min-width:27px;height:19px;padding:0 6px;border-radius:999px;border:0;cursor:pointer;
+  background:rgba(255,255,255,.20);color:#fff;font-size:10px;font-weight:700;line-height:1}
+.vspeed:active{transform:scale(.92)}
+.tg-msg.voice{padding:6px 10px 4px}
+/* Barre de progression d'ecoute : ligne fine sous le lecteur, remplie
+   selon --prog (% pose par le JS), avec un repere rond a la tete. */
+.vplayer{flex-wrap:wrap}
+.vprog{position:relative;flex:1 1 100%;order:5;display:block;height:4px;margin-top:1px;border-radius:999px;background:rgba(255,255,255,.30)}
+.vprog i{display:block;height:100%;width:var(--prog,0%);border-radius:999px;background:#fff}
+.tg-msg.in .vprog{background:rgba(255,255,255,.28)}
+.vplayer .vprog i::after{content:"";position:absolute;top:50%;right:0;width:13px;height:13px;border-radius:50%;background:#00a2ff;border:2px solid #fff;transform:translate(4px,-50%);box-shadow:0 1px 5px rgba(0,0,0,.45)}
+
+/* Barre de progression d'envoi d'un vocal decoupe : fine, dans la
+   bulle vocale, pilotee par upPct (0 a 100). */
+.upbar{display:block;height:4px;border-radius:999px;background:rgba(255,255,255,.28);margin-top:5px;overflow:hidden}
+.upbar i{display:block;height:100%;border-radius:999px;background:#fff;transition:width .25s ease}
+.up-attente{font-size:10px;opacity:.9}
+
+.tg-msg.voice .tg-meta{margin-top:1px}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
 .ic14{width:13px;height:13px;flex:0 0 13px}
 .ic16{width:16px;height:16px;flex:0 0 16px}
@@ -961,6 +1007,12 @@ html.still *{animation:none!important;transition:none!important}
 .tg-checks{font-size:12px;letter-spacing:-3px;margin-left:2px}
 .tg-msg.out .tg-checks{color:#bfe3ff}
 .tg-msg.sticker{background:transparent;box-shadow:none;font-size:32px;padding:0 6px}
+.tg-msg.deleted{background:rgba(255,255,255,.05);color:var(--dim)}
+.tg-msg.in.deleted{background:rgba(255,255,255,.05)}
+.tg-msg.out.deleted{background:rgba(255,255,255,.08)}
+.msg-deleted{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-style:italic}
+.msg-deleted svg{width:14px;height:14px}
+.msg-edited{display:inline-block;margin-left:6px;font-size:10px;font-style:italic;opacity:.65;font-weight:400}
 .tg-msg img.msgimg{max-width:100%}
 .msgs{background:radial-gradient(1200px 500px at 80% -10%,rgba(124,58,237,.10),transparent),radial-gradient(900px 500px at -10% 110%,rgba(168,85,247,.08),transparent)}
 .composer .cbar .inp{border-radius:999px}
@@ -1034,46 +1086,10 @@ html.still *{animation:none!important;transition:none!important}
 button.conv-cur{cursor:pointer;font-family:inherit}
 
 /* ---------- UQMail (façon Gmail, thème UQ) ---------- */
-.mail-screen{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
-.mail-idcard{display:flex;align-items:center;gap:10px;margin:2px 14px 10px;padding:10px 12px;border-radius:16px;background:var(--card2);border:1px solid var(--line2)}
-.mail-idtxt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
-.mail-idtxt b{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mail-search{padding:2px 14px 10px}
-.mail-searchbox{width:100%}
-.mail-folders{padding-bottom:8px}
-.mail-folders .chip{display:inline-flex;align-items:center;gap:6px}
-.mail-folders .chip svg{width:14px;height:14px}
-#maillist{margin:0 14px 12px;border-radius:16px;background:var(--card2);border:1px solid var(--line2);overflow:hidden}
-.mailrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 12px;border-bottom:1px solid var(--line2);min-height:62px}
-.mailrow:last-child{border-bottom:0}
-.mailrow:active{background:rgba(168,85,247,.10)}
-.mailava{width:36px;height:36px;flex:0 0 36px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:800}
-.mailava.big{width:40px;height:40px;flex-basis:40px;font-size:13px}
-.mailtxt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
-.mailhead{display:flex;align-items:baseline;gap:8px}
-.mailfrom{font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
-.maildate{font-size:10.5px;color:var(--dim);flex:0 0 auto}
-.mailsubj{font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mailprev{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.maildot{width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#ff453a}
-.mailrow.unread .mailfrom,.mailrow.unread .mailsubj{font-weight:800}
-.mail-fab{position:absolute;right:16px;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:30;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#7c3aed,#2563eb);box-shadow:0 10px 24px rgba(88,60,220,.45)}
-.mail-fab svg{width:22px;height:22px}
-.mail-open{margin-top:4px}
-.mail-opensubj{font-size:16px;line-height:1.3;margin-bottom:12px}
-.mail-openhead{display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line2)}
-.mail-body{padding:14px 2px 6px;font-size:13.5px;line-height:1.6;white-space:normal;word-break:break-word}
-.mail-openacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line2)}
-.mail-compose .sbody .fld{margin-bottom:12px}
 
 /* ---------- accueil : liste des catégories toujours visible ---------- */
 .feedwrap{height:100%;display:flex;flex-direction:column;padding-top:56px;min-height:0}
 .catbar{display:flex;gap:6px;overflow-x:auto;padding:2px 12px 8px;scrollbar-width:none;flex:0 0 auto}
-.catchip{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 11px;border-radius:999px;font-size:11.5px;font-weight:700;color:#e6e9f5;background:rgba(14,12,24,.55);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(14px);white-space:nowrap;transition:.15s}
-.catchip .c{font-size:9.5px;font-weight:800;color:#b9c2d8}
-.catchip.on{background:linear-gradient(135deg,#7c3aed,#2563eb);border-color:transparent;color:#fff}
-.catchip.on .c{color:#e6dcff}
-.catchip:active{transform:scale(.96)}
 [data-theme="light"] .catchip{background:rgba(255,252,246,.92);border-color:var(--line);color:var(--txt)}
 [data-theme="light"] .catchip .c{color:var(--dim)}
 [data-theme="light"] .catchip.on{color:#fff}
@@ -1081,29 +1097,9 @@ button.conv-cur{cursor:pointer;font-family:inherit}
 .feedwrap .feed{flex:1;min-height:0;height:auto}
 .feedwrap .screen{flex:1;min-height:0;height:auto}
 
-.chatcatwrap{position:relative;flex:0 0 auto;min-width:0}
 .tg-shead .ct-inner{flex:1;min-width:0}
-.ctnav{display:flex;align-items:center;gap:4px;margin-top:10px;width:100%;min-width:0;overflow:hidden}
-.ctnav::-webkit-scrollbar{width:0;height:0}
-.cttab{flex:1 1 0;min-width:0;position:relative;display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0;border-radius:14px;border:1px solid var(--line);background:transparent;color:var(--dim);cursor:pointer}
-.cttab-ic{display:inline-flex;align-items:center;justify-content:center}
-.cttab-ic svg{width:20px;height:20px}
-.cttab.on{color:#fff;background:linear-gradient(135deg,#6d4aff,#a855f7);border-color:transparent}
-.cttab-n{position:absolute;top:2px;right:6px;font-size:9px;font-weight:800;line-height:1.4;padding:0 5px;border-radius:999px;background:rgba(255,255,255,.16);color:inherit}
 [data-theme="light"] .cttab.on{color:#fff}
-#ct-decouvrir,#ct-recues,#ct-envoyees,#ct-amis,#ct-connaissances,#ct-spam{scroll-margin-top:118px}
 .tg-shead .tg-inner{flex:1;min-width:0}
 .tg-shead .tg-headrow{display:flex;align-items:center;gap:10px;min-width:0}
 .tg-shead .tg-searchrow{margin-top:8px}
 .tg-shead .tg-searchrow .fld{margin:0}
-.chatcatbtn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:999px;font-size:11.5px;font-weight:700;color:var(--txt);background:transparent;border:1px solid var(--line)}
-.chatcatbtn .chatcatchev{display:inline-flex;color:var(--dim);transition:transform .15s}
-.chatcatwrap>button[aria-expanded="true"] .chatcatchev{transform:rotate(180deg)}
-.chatcatlist{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:max-content;min-width:180px;max-width:min(78vw,300px);max-height:min(52vh,420px);overflow-y:auto;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 44px rgba(0,0,0,.45);display:flex;flex-direction:column}
-[data-theme="light"] .chatcatlist{background:#fffdf8;box-shadow:0 18px 44px rgba(60,48,30,.25)}
-.chatcatlist::-webkit-scrollbar{width:0;height:0}
-.chatcatitem{display:flex;align-items:center;gap:7px;width:100%;padding:7px 8px;font-size:12px;font-weight:600;color:var(--txt);background:transparent;border:0;text-align:left}
-.chatcatlbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.chatcatitem .c{margin-left:auto;font-size:10px;font-weight:800;color:var(--muted)}
-.chatcatitem.on{color:var(--accent);background:rgba(168,85,247,.14)}
-.chatcatitem:active{transform:scale(.98)}

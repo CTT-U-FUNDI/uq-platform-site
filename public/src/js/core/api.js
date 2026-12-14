@@ -16,11 +16,13 @@ const NATIVE_APP = (() => {
 })();
 const IS_LOCAL_WEB = !NATIVE_APP && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const BASES = IS_LOCAL_WEB ? [''] : [
-  /* Lien principal : domaine officiel. Secours : service Render direct.
-   * L'ancien service suspendu (morte, 503 HTML permanent) n'est jamais
-   * utilisé : il bloquait la bascule automatique. */
-  'https://api.uqplatform.com',
+  /* Service live actuel (srv-dc4uems9v7es738f08fg recréé → URL -jzhh).
+   * api.uqplatform.com et uq-platform-api.onrender.com pointent encore
+   * vers l'ancien service suspendu — gardés en fallback le temps que le
+   * domaine custom soit re-pointé dans le dashboard Render. */
   'https://uq-platform-api-jzhh.onrender.com',
+  'https://api.uqplatform.com',
+  'https://uq-platform-api.onrender.com',
 ];
 
 const TOKEN_KEY = 'uq.api.token';
@@ -133,8 +135,16 @@ export async function api(path, opts = {}) {
   }
   /* lastErr peut être un objet {status:0} (plugin natif en échec) — on
    * normalise en Error pour que les écrans affichent un vrai message. */
-  if (lastErr instanceof Error) throw lastErr;
-  throw new Error('Connexion impossible. Vérifie tes données mobiles ou ton Wi-Fi, puis réessaie.');
+  if (lastErr instanceof Error) {
+    /* Panne reseau brute du navigateur (« Failed to fetch ») ->
+     * message francais clair. Le timeout (AbortError) garde son
+     * nom : l'appelant le classe en « delai depasse ». */
+    if (/failed to fetch|networkerror|load failed/i.test(lastErr.message || '')) {
+      throw new Error('Serveur injoignable — vérifie ta connexion.');
+    }
+    throw lastErr;
+  }
+  throw new Error('Serveur injoignable — vérifie ta connexion.');
 }
 
 export const get = (p) => api(p);
@@ -309,12 +319,16 @@ export const chatV2Directory = (q) =>
   get('/api/chat/v2/directory?q=' + encodeURIComponent(q || '') + '&limite=30');
 /* payload : { recipient, content?, image?, audio? } — sender = JWT */
 export const chatV2Send = (payload) => post('/api/chat/v2/send', payload);
+/* Partie d'un vocal decoupe : { recipient, envoi_id, part, total, data } */
+export const chatV2SendPart = (payload) => post('/api/chat/v2/vocal-part', payload);
 /* Cle publique ECDH P-256 (base64url) — chiffrement de bout en bout. */
 export const chatV2SetKey = (payload) => post('/api/chat/v2/key', payload);
 export const chatV2Thread = (peer, me) =>
   get('/api/chat/v2/thread/' + encodeURIComponent(peer) + '?me=' + encodeURIComponent(me) + '&relais=1');
 /* Acquittement : l'appareil a recu et sauvegarde — le serveur peut purger sa copie. */
 export const chatV2Ack = (payload) => post('/api/chat/v2/ack', payload);
+/* Action sur un message envoye : suppression pour tous / modification. */
+export const chatV2Action = (payload) => post('/api/chat/v2/action', payload);
 export const chatV2Read = (payload) => post('/api/chat/v2/lire', payload);
 export const chatV2Categorie = (payload) => post('/api/chat/v2/categorie', payload);
 export const chatV2Relation = (me, peer) =>
@@ -375,10 +389,10 @@ export const notificationsRead = (payload) => post('/api/notifications/read', pa
 export const analyticsWallet = (uq, periode) =>
   get('/api/analytics/wallet/' + encodeURIComponent(uq) + (periode ? '?periode=' + encodeURIComponent(periode) : ''));
 export const zandoAnalytics = (shopId) => get('/api/zando/analytics/' + encodeURIComponent(shopId));
-/* Boutiques : GET /api/shops · création et mise à jour côté compte. */
+/* Boutiques : GET /api/shops → {shops:[…]} (inclut la boutique système
+ * en tête) · POST /api/shop/create pour en créer une côté compte. */
 export const shopsList = () => get('/api/shops');
 export const shopCreate = (payload) => post('/api/shop/create', payload);
-export const shopUpdate = (id, payload) => post('/api/shop/' + encodeURIComponent(id) + '/update', payload);
 export const playerStart = (payload) => post('/api/player/start', payload);
 export const playerTick = () => post('/api/player/tick', {});
 export const playerStop = (contentUrl) => post('/api/player/stop', { content_url: contentUrl });
@@ -399,39 +413,6 @@ async function nodeGet(path) {
 export const borbNodeSolde = (uq) =>
   nodeGet('/solde/' + encodeURIComponent(uq) + '?device=uq-sim');
 export const borbNodeTaux = () => nodeGet('/taux/live');
-
-/* Espace Entreprise : /ent/client/* — auth par X-Client-Token (jeton du siege). */
-const ENT_KEY = (uq) => 'borb_ent_lien_' + uq;
-export function entLireLien(uq) {
-  try {
-    const v = JSON.parse(localStorage.getItem(ENT_KEY(uq)) || 'null');
-    return v && v.entreprise && v.client && v.jeton ? v : null;
-  } catch { return null; }
-}
-export const entEnregistrerLien = (uq, lien) =>
-  localStorage.setItem(ENT_KEY(uq), JSON.stringify(lien));
-export const entOublierLien = (uq) => localStorage.removeItem(ENT_KEY(uq));
-async function entCall(lien, method, path, body) {
-  const res = await fetch(BORB_NODE + path, {
-    method,
-    headers: { 'Content-Type': 'application/json', 'X-Client-Token': lien.jeton },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error((data && (data.message || data.erreur)) || ('HTTP ' + res.status));
-  return data;
-}
-const seg = encodeURIComponent;
-export const entDossier = (l) =>
-  entCall(l, 'GET', '/ent/client/' + seg(l.entreprise) + '/' + seg(l.client));
-export const entDepot = (l, montant) =>
-  entCall(l, 'POST', '/ent/client/depot', { entreprise: l.entreprise, client: l.client, montant });
-export const entRetrait = (l, montant) =>
-  entCall(l, 'POST', '/ent/client/retrait', { entreprise: l.entreprise, client: l.client, montant });
-export const entRembourser = (l, id, montant) =>
-  entCall(l, 'POST', '/ent/pret/' + seg(id) + '/rembourser', { montant });
-export const entCotiser = (l, id) =>
-  entCall(l, 'POST', '/ent/tontine/' + seg(id) + '/cotiser', { client: l.client });
 export const borbNodeCompte = (uq) =>
   nodeGet('/compte/' + encodeURIComponent(uq));
 

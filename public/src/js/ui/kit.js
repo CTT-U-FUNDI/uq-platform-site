@@ -1,24 +1,6 @@
 import { icon, qs } from '../core/dom.js?v=3';
 
 const layer = () => qs('#layer');
-
-/* Secousse façon iPhone quand un code PIN est refusé :
- * va-et-vient rapide qui s'amortit, comme sur iOS. */
-export function pinShake(el) {
-  if (!el || typeof el.animate !== 'function') return;
-  const w = el.closest ? (el.closest('.sheet, .lockwrap, #peerlock') || el) : el;
-  try {
-    w.animate([
-      { transform: 'translateX(0)' },
-      { transform: 'translateX(-12px)' },
-      { transform: 'translateX(10px)' },
-      { transform: 'translateX(-8px)' },
-      { transform: 'translateX(6px)' },
-      { transform: 'translateX(-3px)' },
-      { transform: 'translateX(0)' },
-    ], { duration: 420, easing: 'ease-in-out' });
-  } catch { /* animation non supportée : le refus reste signalé par le texte */ }
-}
 let pop = null;
 let popAnchor = null;
 
@@ -69,71 +51,6 @@ export function sheet({ title, lead = '', body = '', actions = '', wide = false 
     (actions ? '<div style="margin-top:14px">' + actions + '</div>' : ''),
     opts
   );
-}
-
-/* Popup PIN commun (même règle partout) : rien au départ, une bulle
- * centrée par chiffre tapé, validation automatique à 4-6 chiffres
- * si verify(pin) accepte, secousse façon iPhone s'il refuse.
- * Résout le PIN accepté, ou null si l'utilisateur annule. */
-export function askPin({ title = 'Code PIN', lead = '', verify } = {}) {
-  return new Promise((resolve) => {
-    let code = '';
-    let busy = false;
-    let done = false;
-    const m = sheet({
-      title,
-      lead: lead || 'Saisis ton code PIN (4 à 6 chiffres).',
-      body:
-        '<div class="pindots" id="askpindots" aria-live="polite"></div>' +
-        '<div class="keypad" id="askpinkeys">' +
-        ['1','2','3','4','5','6','7','8','9','','0','del'].map((k) =>
-          k === '' ? '<span></span>' : '<button type="button" class="key" data-k="' + k + '">' + (k === 'del' ? '⌫' : k) + '</button>').join('') +
-        '</div>',
-      actions: '<button type="button" class="btn ghost" style="width:100%" data-cancel>Annuler</button>',
-    }, {
-      onClose: () => { if (!done) { done = true; resolve(null); } },
-    });
-    const card = m.card || m;
-    const box = card.querySelector('#askpindots');
-    const paint = () => {
-      if (box) box.innerHTML = code
-        ? Array.from({ length: code.length }, () => '<span class="pindot on"></span>').join('')
-        : '';
-    };
-    paint();
-    const finish = (value) => {
-      if (done) return;
-      done = true;
-      m.close();
-      resolve(value);
-    };
-    let timer = null;
-    const attempt = async () => {
-      if (busy || done || code.length < 4) return;
-      busy = true;
-      let ok = false;
-      try { ok = !!(await verify(code)); } catch { ok = false; }
-      busy = false;
-      if (done) return;
-      if (ok) { finish(code); return; }
-      toast('Code incorrect');
-      code = '';
-      paint();
-      pinShake(card);
-    };
-    card.querySelector('#askpinkeys')?.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-k]');
-      if (!b || busy || done) return;
-      const k = b.dataset.k;
-      if (k === 'del') { code = code.slice(0, -1); paint(); return; }
-      if (code.length >= 6) return;
-      code += k;
-      paint();
-      clearTimeout(timer);
-      if (code.length >= 4) timer = setTimeout(() => { void attempt(); }, 900);
-    });
-    card.querySelector('[data-cancel]')?.addEventListener('click', () => finish(null));
-  });
 }
 
 /* ---------- popover ancré (verre transparent) ---------- */
@@ -209,31 +126,75 @@ export function bindBack(root, fn) {
   qs('[data-back]', root)?.addEventListener('click', fn);
 }
 
-/* ---------- erreurs lisibles : titre + explication + action ----------
- * Même règle que le React (lib/messagesErreur.ts) : jamais le texte
- * technique du navigateur. On lit le statut HTTP si présent. */
-export function classerErreurSim(e, fallback = 'Cette action n’a pas abouti.') {
-  const st = (e && (e.status ?? (e.response && e.response.status))) || 0;
-  const msg = String((e && (e.message || (e.response && e.response.data && (e.response.data.message || e.response.data.error)))) || '');
-  const bas = msg.toLowerCase();
-  if (st >= 500) return { titre: 'Serveur momentanément indisponible', texte: 'Le serveur UQ ne répond pas bien en ce moment. Ce n’est pas un problème de ta saisie.', action: 'Réessaie dans quelques minutes.' };
-  if (!st || /network error|failed to fetch|load failed|injoignable|hors ligne|hors-ligne/.test(bas)) return { titre: 'Connexion impossible', texte: 'Ton téléphone n’a pas pu joindre le serveur UQ.', action: 'Vérifie tes données mobiles ou ton Wi-Fi, puis réessaie.' };
-  if (/timeout|délai dépassé|delai depasse/.test(bas)) return { titre: 'Le serveur met du temps à répondre', texte: 'Le serveur UQ est peut-être en train de démarrer.', action: 'Attends un instant, puis réessaie.' };
-  if (st === 429 || /trop de tentative/.test(bas)) return { titre: 'Trop de tentatives', texte: 'Tu as fait trop d’essais en peu de temps.', action: 'Attends quelques minutes, puis réessaie.' };
-  if (st === 404) return { titre: 'Introuvable', texte: 'Ce que tu cherches n’existe pas ou plus.', action: 'Vérifie l’information saisie, puis réessaie.' };
-  if (st === 403) return { titre: 'Accès refusé', texte: 'Le serveur a refusé cette action pour ton compte.', action: 'Vérifie que tu es bien connecté, puis réessaie.' };
-  if (st === 401 && /pin/.test(bas)) return { titre: 'Code PIN incorrect', texte: 'Ce code PIN ne correspond pas.', action: 'Vérifie les chiffres du PIN, puis réessaie.' };
-  if (st === 401) return { titre: 'Session expirée', texte: 'Ta session a expiré ou tes identifiants sont refusés.', action: 'Reconnecte-toi à ton compte UQ.' };
-  if (msg && msg.length <= 180 && !/network error|failed to fetch|http \d{3}/i.test(msg)) return { titre: 'Données à corriger', texte: msg, action: 'Vérifie l’information saisie, puis réessaie.' };
-  return { titre: 'Une erreur est survenue', texte: fallback, action: 'Vérifie ta connexion, puis réessaie.' };
+
+/* ---------- saisie du code PIN ---------- */
+/* Secousse d'erreur : utilise la classe .pin-input deja dans app.css. */
+export function pinShake(root) {
+  const el = qs('.pin-input', root) || qs('.pindots', root);
+  if (!el) return;
+  el.animate(
+    [{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(7px)' }, { transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(0)' }],
+    { duration: 320, easing: 'ease-out' }
+  );
 }
 
-export function toastErreur(e, fallback) {
-  const m = e && e.titre && e.texte ? e : classerErreurSim(e, fallback);
-  toast(m.titre + '. ' + m.texte + ' ' + (m.action || ''), 4200);
-  return m;
-}
-
-export function toastSaisie(titre, texte, action) {
-  toast(titre + '. ' + texte + ' ' + (action || ''), 4200);
+/* Demande un code PIN (4 a 6 chiffres) dans une popup.
+ * verify(pin) doit retourner true si le code est accepte cote serveur.
+ * Retourne le code si accepte, null si annule ou refuse. */
+export function askPin({ title = 'Code PIN', lead = '', verify = null } = {}) {
+  return new Promise((resolve) => {
+    let pin = '';
+    let busy = false;
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    const m = sheet({
+      title,
+      body:
+        (lead ? '<p class="slead">' + lead + '</p>' : '') +
+        '<div class="pindots" id="askpin-dots"></div>' +
+        '<p class="tiny" id="askpin-err" style="text-align:center;min-height:14px;color:#f87171"></p>' +
+        '<div class="keypad" id="askpin-pad">' +
+          ['1','2','3','4','5','6','7','8','9','','0','⌫'].map((k) =>
+            k === '' ? '<span></span>' : '<button type="button" class="key" data-k="' + k + '">' + k + '</button>'
+          ).join('') +
+        '</div>',
+      actions:
+        '<div style="display:flex;gap:8px;margin-top:10px">' +
+        '<button class="btn ghost" id="askpin-cancel" style="flex:1">Annuler</button></div>',
+    });
+    const card = m.card;
+    const dotsBox = qs('#askpin-dots', card);
+    const errEl = qs('#askpin-err', card);
+    const paint = () => {
+      if (dotsBox) dotsBox.innerHTML = Array.from({ length: pin.length }, () => '<span class="pindot on"></span>').join('');
+    };
+    const attempt = async () => {
+      if (busy || done || pin.length < 4) return;
+      busy = true;
+      const tried = pin;
+      let ok = false;
+      try { ok = verify ? !!(await verify(tried)) : /^[0-9]{4,6}$/.test(tried); } catch { ok = false; }
+      busy = false;
+      if (done) return;
+      if (ok) { m.close(); finish(tried); return; }
+      if (pin !== tried) return;
+      if (errEl) errEl.textContent = 'Code incorrect';
+      pin = ''; paint();
+      pinShake(card);
+    };
+    let timer = null;
+    card.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-k]');
+      const cancel = e.target.closest('#askpin-cancel');
+      if (cancel && !b) { clearTimeout(timer); m.close(); finish(null); return; }
+      if (!b || busy || done) return;
+      const k = b.dataset.k;
+      if (k === '⌫') { clearTimeout(timer); timer = null; pin = pin.slice(0, -1); paint(); return; }
+      if (pin.length >= 6) return;
+      pin += k; paint();
+      clearTimeout(timer);
+      if (pin.length >= 4) timer = setTimeout(attempt, 900); else timer = null;
+    });
+    m.card.querySelector('.x')?.addEventListener('click', () => { clearTimeout(timer); finish(null); });
+  });
 }

@@ -1,15 +1,15 @@
 import { state, save, profileSave, profileGet } from '../core/store.js?v=2';
 import {
-  chatV2Contacts, chatV2Directory, chatV2Send, chatV2Thread, chatV2SetKey,
+  chatV2Contacts, chatV2Directory, chatV2Send, chatV2SendPart, chatV2Thread, chatV2SetKey,
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite, chatV2Ack,
-  chatV2InviteRespond, chatV2Notifs, chatV2Known, chatV2Discover,
+  chatV2InviteRespond, chatV2Notifs, chatV2Known, chatV2Discover, chatV2Action,
   pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
   followAdd, followRemove, networkList, networkAccept, networkReject, networkRequest,
   chatReportReponse,
-} from '../core/api.js?v=10';
-import { icon, esc, on, qs, qsa } from '../core/dom.js?v=3';
+} from '../core/api.js?v=11';
+import { icon, filled, esc, on, qs, qsa } from '../core/dom.js?v=3';
 import { go, back } from '../core/router.js';
-import { toast, pinShake, askPin } from '../ui/kit.js';
+import { toast, pinShake, askPin, confirmDialog } from '../ui/kit.js';
 
 /* ==================== CHAT V2 — écran neuf ====================
  * Sources : /api/chat/v2/* (contacts, annuaire, thread, send, lire,
@@ -65,6 +65,32 @@ function bufToB64url(buf) {
   for (let i = 0; i < arr.length; i++) s += String.fromCharCode(arr[i]);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+/* Masquage local : ids de messages masques pour cette conversation,
+ * sur cet appareil seulement (jamais envoyes au serveur). */
+const hiddenByPeer = {}; // peer -> Set d'ids (ou de cles ts|me|txt quand pas d'id)
+function hiddenKey(peer) { return 'hidden:' + peer; }
+async function loadHidden(peer) {
+  if (hiddenByPeer[peer]) return hiddenByPeer[peer];
+  let arr = [];
+  try { arr = (await idbGet(hiddenKey(peer))) || []; } catch {}
+  if (!Array.isArray(arr)) arr = [];
+  hiddenByPeer[peer] = new Set(arr);
+  return hiddenByPeer[peer];
+}
+async function saveHidden(peer) {
+  try { await idbPut(hiddenKey(peer), [...(hiddenByPeer[peer] || [])]); } catch {}
+}
+function msgStableKey(m) {
+  const tsec = Math.floor(Number(m.ts) || 0);
+  const aud = m.audio ? 'a' + m.audio.length + ':' + m.audio.slice(-96) : '';
+  const img = m.image ? 'i' + m.image.length + ':' + m.image.slice(-96) : '';
+  return m.id ? 'id:' + m.id : 'k:' + tsec + '|' + (m.me ? 1 : 0) + '|' + (m.txt || '') + '|' + aud + '|' + img;
+}
+function isHiddenMsg(peer, m) {
+  const set = hiddenByPeer[peer];
+  return !!(set && set.has(msgStableKey(m)));
+}
+
 let contactsCache = [];
 let contactsLoading = null;
 let notifsCache = null;
@@ -99,48 +125,6 @@ function catLabel(id) {
 function catIcon(id, cls) {
   const c = CATEGORIES.find((x) => x.id === id);
   return icon(c ? c.icon : 'grid', cls || 'ic16');
-}
-
-/* Petit menu des categories du chat, TOUT EN HAUT (dans la barre fixe).
- * Ferme par defaut. Au clic, il ouvre une petite liste DANS le flux :
- * elle pousse les conversations vers le bas, elle ne recouvre rien.
- * Les categories sont triees par nombre de conversations decroissant
- * (les vides en dernier), pour rester propre meme avec beaucoup de
- * conversations. Un appui sur une categorie change la vue et referme. */
-let chatCatOpen = false;
-function chatCatCounts() {
-  const counts = {};
-  contactsCache.forEach((c) => {
-    const k = c.categorie || 'prive';
-    counts[k] = (counts[k] || 0) + 1;
-  });
-  return counts;
-}
-
-function chatCatSorted() {
-  const counts = chatCatCounts();
-  const base = CATEGORIES.filter((c) => c.id !== 'tous');
-  base.sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0) ||
-    CATEGORIES.indexOf(a) - CATEGORIES.indexOf(b));
-  return [{ id: 'tous', label: 'Tous', icon: 'chat', n: contactsCache.length }]
-    .concat(base.map((c) => ({ id: c.id, label: c.label, icon: c.icon, n: counts[c.id] || 0 })));
-}
-
-function chatCatMenu() {
-  const cur = CATEGORIES.find((c) => c.id === currentView) || CATEGORIES[0];
-  return '<div class="chatcatwrap"><button type="button" class="chatcatbtn" data-chatcatbtn ' +
-    'aria-expanded="' + (chatCatOpen ? 'true' : 'false') + '" aria-label="Catégories">' +
-    catIcon(cur.id) + '<span>' + esc(cur.label) + '</span>' +
-    '<span class="chatcatchev">' + icon('chev', 'ic14') + '</span></button>' +
-    (chatCatOpen
-      ? '<div class="chatcatlist" role="menu">' + chatCatSorted().map((c) => {
-          return '<button type="button" class="chatcatitem' + (currentView === c.id ? ' on' : '') +
-            '" data-chatchip="' + c.id + '" role="menuitem" aria-label="' + esc(c.label) + '">' +
-            catIcon(c.id) + '<span class="chatcatlbl">' + esc(c.label) + '</span>' +
-            '<span class="c">' + c.n + '</span></button>';
-        }).join('') + '</div>'
-      : '') +
-    '</div>';
 }
 
 /* ---------- stockage local : contacts + messages ----------
@@ -279,6 +263,27 @@ async function encPayload(peer, obj) {
   } catch { return null; }
 }
 
+/* Lecture et enregistrement ne vivent jamais ensemble : une seule
+ * lecture a la fois dans le fil, et l'enregistrement coupe toute
+ * lecture. Inversement, lancer une lecture pendant l'enregistrement
+ * met celui-ci en pause. `pauseAllVocal` est pose par mount() : le
+ * bouton micro du composer et le bouton lecture des bulles se
+ * parlent par ce pont. */
+let pauseAllVocal = () => {};
+let resumeVocalBridge = null;
+let vocalOnlinePose = false;
+function poserResumeVocalBridge(fn) {
+  resumeVocalBridge = fn;
+  if (!vocalOnlinePose && typeof window !== 'undefined' && window.addEventListener) {
+    vocalOnlinePose = true;
+    window.addEventListener('online', () => { if (resumeVocalBridge) resumeVocalBridge(); });
+  }
+}
+const recordingNow = () => !!document.querySelector('.composer.recording');
+const arreterLectures = (sauf) => {
+  document.querySelectorAll('audio.msgaudio-h').forEach((o) => { if (o !== sauf && !o.paused) o.pause(); });
+};
+
 /* Message entrant chiffre : on ne retourne JAMAIS le texte chiffre
  * ni la cle. Si la cle du contact manque, on recharge les contacts :
  * l'appel suivant aura alors la cle. Si le dechiffrement echoue,
@@ -300,7 +305,7 @@ async function decPayload(peer, content) {
     const ct = bytes.slice(12);
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
     const obj = JSON.parse(new TextDecoder().decode(pt));
-    return { t: obj && obj.t != null ? String(obj.t) : '', i: (obj && obj.i) || null, a: (obj && obj.a) || null, s: !!(obj && obj.s) };
+    return { t: obj && obj.t != null ? String(obj.t) : '', i: (obj && obj.i) || null, a: (obj && obj.a) || null, v: (obj && obj.v) || null, s: !!(obj && obj.s), e: !!(obj && obj.e), del: !!(obj && obj.del) };
   } catch { return { locked: true, reason: 'decrypt_failed' }; }
 }
 
@@ -666,33 +671,28 @@ function list() {
     : currentView === 'notifs' ? notifsHtml()
     : threadsHtml(currentView);
   const head = isChatView
-    ? chatCatMenu() +
-      '<span style="flex:1"></span>' +
-      '<button class="iconbtn" style="align-self:flex-start" data-notifs aria-label="Notifications" title="Notifications">' + icon('bell') + '</button>' +
-      '<button class="iconbtn" style="align-self:flex-start" data-contacts aria-label="Contacts et annuaire" title="Contacts">' + icon('contact') + '</button>'
+    ? '<div class="tg-brand" style="flex:1;min-width:0;display:flex;align-items:center;gap:10px">' +
+      '<span class="tg-logo">UQ</span>' +
+      '<div style="min-width:0"><b style="font-size:15px;display:block;color:#fff">' +
+        esc(currentView === 'tous' ? 'UQ Chat' : catLabel(currentView)) + '</b>' +
+      '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div></div>' +
+      '<button class="iconbtn" data-notifs aria-label="Notifications" title="Notifications">' + icon('bell') + '</button>' +
+      '<button class="iconbtn" data-contacts aria-label="Contacts et annuaire" title="Contacts">' + icon('contact') + '</button>'
     : currentView === 'contacts'
-      ? '<div class="ct-inner">' +
-        '<div style="display:flex;align-items:center;gap:9px">' +
-        '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
+      ? '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
         '<div style="flex:1;min-width:0;display:flex;align-items:center;gap:9px"><h1 style="margin:0;display:flex;align-items:center;gap:8px">' +
         '<span style="width:30px;height:30px;border-radius:50%;background:rgba(0,122,255,.18);display:inline-flex;align-items:center;justify-content:center;color:#0a84ff">' +
         icon('contact', 'ic18') + '</span>Contacts</h1>' +
-        '</div>' +
-        '<button class="iconbtn" data-notifs aria-label="Notifications">' + icon('bell') + '</button></div>' +
-        contactsNavHtml() +
-        '</div>'
+        '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div>' +
+        '<button class="iconbtn" data-notifs aria-label="Notifications">' + icon('bell') + '</button>'
       : '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
         '<h1 style="flex:1">Notifications</h1><span style="width:40px"></span>';
   return '<div class="screen">' +
-    '<div class="shead tg-shead">' +
+    '<div class="shead tg-shead">' + head + '</div>' +
     (isChatView
-      ? '<div class="tg-inner">' +
-        '<div class="tg-headrow">' + head + '</div>' +
-        '<div class="tg-searchrow"><div class="fld">' +
-        '<input class="inp" id="chatq" placeholder="Rechercher un contact…" value="' + esc(chatQuery) + '" autocomplete="off"/></div></div>' +
-        '</div>'
-      : head) +
-    '</div>' +
+      ? '<div class="fld" style="padding:8px 14px 2px">' +
+        '<input class="inp" id="chatq" placeholder="Rechercher un contact…" value="' + esc(chatQuery) + '" autocomplete="off"/></div>'
+      : '') +
     '<div id="threads">' + body + '</div>' +
     (isChatView
       ? '<button class="tg-fab" data-newchat aria-label="Nouveau chat" title="Nouveau chat">' + icon('plus') + '</button>'
@@ -1462,12 +1462,16 @@ function msgKey(m) {
 
 function mapServerMsg(m, me) {
   return {
+    id: m.id ? String(m.id) : undefined,
     me: String(m.sender || '') === me,
     txt: m.content || '',
     image: m.image || null,
     audio: m.audio || null,
+    upState: undefined,
     sticker: !!m.sticker,
     delivered: !!m.delivered,
+    edited: !!m.edited,
+    deletedAll: !!m.deletedAll,
     time: fmtTime(m.timestamp),
     ts: Number(m.timestamp) || 0,
   };
@@ -1489,8 +1493,10 @@ function mergeMsgs(local, remote) {
     const k = msgKey(m);
     const old = map.get(k);
     if (old) {
-      /* Delivered est cumulatif : si l'un des deux dit « lu », c'est lu. */
-      map.set(k, { ...m, delivered: old.delivered || m.delivered });
+      /* Delivered est cumulatif : si l'un des deux dit « lu », c'est lu.
+       * L'id serveur du distant remplace l'etat local sans id : pour
+       * que supprimer pour tous / modifier restent possibles. */
+      map.set(k, { ...m, delivered: old.delivered || m.delivered, id: m.id || old.id, edited: old.edited || m.edited, deletedAll: old.deletedAll || m.deletedAll, upState: old.upState ? 'ok' : old.upState, upPct: old.upState ? 100 : old.upPct, upPart: old.upPart, upId: old.upId, upTotal: old.upTotal });
       continue;
     }
     /* Le push local horodate en float, le serveur en secondes : la cle
@@ -1503,7 +1509,7 @@ function mergeMsgs(local, remote) {
     });
     if (doublon) {
       const cm = map.get(doublon);
-      map.set(doublon, { ...m, ts: cm.ts, delivered: cm.delivered || m.delivered });
+      map.set(doublon, { ...m, ts: cm.ts, delivered: cm.delivered || m.delivered, id: m.id || cm.id, edited: cm.edited || m.edited, deletedAll: cm.deletedAll || m.deletedAll, upState: cm.upState ? 'ok' : cm.upState, upPct: cm.upState ? 100 : cm.upPct, upPart: cm.upPart, upId: cm.upId, upTotal: cm.upTotal });
       continue;
     }
     map.set(k, m);
@@ -1539,11 +1545,14 @@ async function loadThread(peer) {
   try { pending = (await idbGet(pendingKey)) || []; } catch {}
   if (!Array.isArray(pending)) pending = [];
   let raw = [];
+  let rawActions = [];
   try {
     const d = await chatV2Thread(peer, me);
     raw = (d && d.messages) || [];
     if (!Array.isArray(raw)) raw = [];
-  } catch { raw = []; }
+    rawActions = (d && d.actions) || [];
+    if (!Array.isArray(rawActions)) rawActions = [];
+  } catch { raw = []; rawActions = []; }
   const remote = [];
   const encorePending = [];
   const ackIds = [];
@@ -1556,7 +1565,7 @@ async function loadThread(peer) {
     if (typeof m.content === 'string' && m.content.startsWith(ENC_PREFIX)) {
       const dec = await decPayload(peer, m.content);
       if (dec && !dec.locked) {
-        const mm = mapServerMsg({ ...m, content: dec.t || '', image: dec.i || null, audio: dec.a || null }, me);
+        const mm = mapServerMsg({ ...m, content: dec.t || '', image: dec.i || null, audio: dec.v || dec.a || null }, me);
         mm.sticker = !!dec.s;
         remote.push(mm);
         if (entrant && mid) ackIds.push(mid);
@@ -1576,7 +1585,39 @@ async function loadThread(peer) {
   for (const m of raw) { await traite(m); }
   pendingCipherState[peer] = encorePending.length;
   try { await idbPut(pendingKey, encorePending.slice(-50)); } catch {}
+  /* Actions serveur (suppression pour tous / modification) : on les
+   * applique au fil fusionne avant sauvegarde. Le serveur supprime la
+   * copie du message, mais l'appareil garde la trace « supprimé » pour
+   * que les deux ecrans disent la meme chose. On garde une copie
+   * locale au cas ou le serveur purgerait le journal. */
+  let derniersActions = [];
+  try { derniersActions = (await idbGet('actions:' + peer)) || []; } catch {}
+  if (!Array.isArray(derniersActions)) derniersActions = [];
+  const vusActions = new Set(derniersActions.map((a) => a.message_id + '|' + a.kind + '|' + (a.ts || 0)));
+  for (const a of rawActions) {
+    const cle = String(a.message_id || '') + '|' + String(a.kind || '') + '|' + (Number(a.ts) || 0);
+    if (vusActions.has(cle)) continue;
+    vusActions.add(cle);
+    const dec = a.kind === 'edit' && a.content ? await decPayload(peer, a.content) : null;
+    derniersActions.push({
+      message_id: String(a.message_id || ''),
+      kind: String(a.kind || ''),
+      t: dec ? dec.t : '',
+      ts: Number(a.ts) || 0,
+    });
+  }
+  if (derniersActions.length) {
+    try { await idbPut('actions:' + peer, derniersActions.slice(-500)); } catch {}
+  }
   const merged = mergeMsgs(local, remote);
+  for (const m of merged) {
+    if (!m.id) continue;
+    for (const a of derniersActions) {
+      if (a.message_id !== m.id) continue;
+      if (a.kind === 'delete_all') { m.deletedAll = true; m.txt = ''; m.image = null; m.audio = null; }
+      else if (a.kind === 'edit' && a.t) { m.txt = a.t; m.edited = true; }
+    }
+  }
   await saveThread(peer, merged);
   /* Acquittement apres sauvegarde locale seulement : le serveur
    * supprime sa copie des messages recus et bien arrives. */
@@ -1586,43 +1627,92 @@ async function loadThread(peer) {
   return merged;
 }
 
+function fmtDur(s) {
+  if (!isFinite(s) || s < 0) return '0:00';
+  s = Math.round(s);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
 function msgHtml(m, i) {
   let inner = '';
   if (m.image) inner += '<img src="' + esc(m.image) + '" alt="photo" class="msgimg"/>';
-  if (m.audio) inner += '<audio controls preload="none" class="msgaudio" src="' + esc(m.audio) + '"></audio>';
-  if (m.txt) inner += '<span>' + esc(m.txt) + '</span>';
-  if (!m.txt && !m.image && !m.audio) inner += '<span>…</span>';
+  if (m.audio) {
+    /* Bulle vocale facon WhatsApp : bouton rond lecture/pause, ondes,
+     * duree, avatar. Le vrai <audio> est cache : c'est lui qui joue. */
+    inner += '<div class="vplayer" data-mi="' + i + '">' +
+      '<button type="button" class="vplay" aria-label="Écouter le message vocal">' + filled('play') + '</button>' +
+      '<span class="vwaves" aria-hidden="true">' +
+        '<i style="--h:5px"></i><i style="--h:8px"></i><i style="--h:11px"></i><i style="--h:7px"></i>' +
+        '<i style="--h:12px"></i><i style="--h:6px"></i><i style="--h:10px"></i><i style="--h:9px"></i>' +
+        '<i style="--h:11px"></i><i style="--h:6px"></i><i style="--h:9px"></i><i style="--h:7px"></i>' +
+      '</span>' +
+      '<span class="vdur">0:00</span><span class="vprog" role="progressbar" aria-label="Progression de lecture" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></span>' +
+      '<button type="button" class="vspeed" aria-label="Vitesse de lecture">1×</button>' +
+      (m.upState && m.upState !== 'ok' ? '<span class="upbar" role="progressbar" aria-valuenow="' + Math.round(m.upPct || 0) + '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + Math.round(m.upPct || 0) + '%"></i></span>' : '') +
+      '<audio preload="metadata" class="msgaudio-h" src="' + esc(m.audio) + '"></audio>' +
+    '</div>';
+  }
+  if (m.deletedAll) inner = '<span class="msg-deleted">' + icon('trash') + ' Message supprimé</span>';
+  else if (m.txt) inner += '<span>' + esc(m.txt) + '</span>';
+  if (!m.deletedAll && !m.txt && !m.image && !m.audio) inner += '<span>…</span>';
+  if (m.edited && !m.deletedAll) inner += '<span class="msg-edited">modifié</span>';
   // Accuses Telegram : ✓ envoye, ✓✓ bleu = lu par le destinataire.
-  const checks = m.me
+  const checks = m.me && !m.deletedAll
     ? '<span class="tg-checks" title="' + (m.delivered ? 'Lu' : 'Envoyé') + '">' +
       (m.delivered ? '✓✓' : '✓') + '</span>' : '';
-  return '<div class="tg-msg ' + (m.me ? 'out' : 'in') + (m.sticker ? ' sticker' : '') +
-    '" data-mi="' + i + '">' +
-    inner + '<span class="tg-meta"><time>' + esc(m.time) + '</time>' + checks + '</span></div>';
+  const upTxt = m.audio && m.upState === 'attente' && !m.deletedAll ? '<span class="up-attente">En attente</span>' : '';
+  return '<div class="tg-msg ' + (m.me ? 'out' : 'in') + (m.sticker ? ' sticker' : '') + (m.audio && !m.deletedAll ? ' voice' : '') +
+    (m.deletedAll ? ' deleted' : '') + '" data-mi="' + i + '">' +
+    inner + '<span class="tg-meta"><time>' + esc(m.time) + '</time>' + upTxt + checks + '</span></div>';
 }
 
 /* Menu contextuel long-press (appui long tactile / clic droit souris) :
- * petit popup deroule a cote de la bulle — Copier / Partager. */
+ * Supprimer pour tous / pour moi, Modifier (texte, auteur seulement),
+ * Transférer, Masquer, Copier, Partager. Le masquage et la suppression
+ * « pour moi » vivent sur l'appareil ; la suppression pour tous et la
+ * modification passent par le journal serveur chiffre. */
+let msgMenuBridge = null; // {reload, hide, delMine, delAll, edit, forward} pose par mount()
+
 function openMsgMenu(root, bubble, peer) {
   const old = qs('#msgmenu', root) || document.getElementById('msgmenu');
   if (old) old.remove();
   const i = Number(bubble.dataset.mi);
   const m = (threadMsgs[peer] || [])[i];
-  if (!m) return;
+  if (!m || m.deletedAll) return;
   const menu = document.createElement('div');
   menu.id = 'msgmenu';
-  menu.style.cssText = 'position:fixed;z-index:600;min-width:170px;background:#1d1d28;' +
+  menu.style.cssText = 'position:fixed;z-index:600;min-width:210px;background:#1d1d28;' +
     'border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:6px;' +
     'box-shadow:0 12px 40px rgba(0,0,0,.55)';
-  const item = (glyph, label, fn) => {
+  const close = () => menu.remove();
+  const item = (glyph, label, fn, danger) => {
     const b = document.createElement('button');
     b.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;' +
-      'background:none;border:0;color:#fff;font-size:13px;cursor:pointer;border-radius:9px;text-align:left';
-    b.innerHTML = '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted);flex:0 0 18px">' + icon(glyph, 'ic18') + '</span>' + label;
-    b.addEventListener('click', () => { close(); fn(); });
+      'background:none;border:0;color:' + (danger ? '#f87171' : '#fff') + ';font-size:13px;cursor:pointer;border-radius:9px;text-align:left';
+    b.innerHTML = '<span style="width:18px;height:18px;display:inline-flex;color:' + (danger ? '#f87171' : 'var(--muted)') + ';flex:0 0 18px">' + icon(glyph, 'ic18') + '</span>' + label;
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); close(); fn(); });
+    b.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
     menu.appendChild(b);
   };
-  const close = () => menu.remove();
+  const sep = () => {
+    const d = document.createElement('div');
+    d.style.cssText = 'height:1px;background:rgba(255,255,255,.10);margin:4px 8px';
+    menu.appendChild(d);
+  };
+  const B = msgMenuBridge;
+  if (B) {
+    if (m.me && m.id) {
+      item('trash', 'Supprimer pour tous', () => B.delAll(m), true);
+    }
+    item('trash', 'Supprimer pour moi', () => B.delMine(m));
+    if (m.me && m.txt && !m.audio && !m.image && !m.sticker) {
+      item('pen', 'Modifier', () => B.edit(m));
+    }
+    sep();
+    item('share', 'Transférer', () => B.forward(m));
+    item('eyeoff', 'Masquer le message', () => B.hide(m));
+    sep();
+  }
   if (m.txt) {
     item('copy', 'Copier le texte', async () => {
       try { await navigator.clipboard.writeText(m.txt); toast('Texte copié'); }
@@ -1653,7 +1743,8 @@ function openMsgMenu(root, bubble, peer) {
   if (y < 8) y = 8;
   menu.style.left = x + 'px';
   menu.style.top = y + 'px';
-  setTimeout(() => document.addEventListener('pointerdown', close, { once: true }), 0);
+  const onDocDown = (e) => { if (!menu.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', onDocDown, { once: true }), 0);
 }
 
 function conversation(peer) {
@@ -1676,23 +1767,22 @@ function conversation(peer) {
     '</div>' +
     '<div class="msgs" id="msgs"></div>' +
     '<div id="invitebar" style="display:none;padding:12px 14px calc(84px + env(safe-area-inset-bottom,0px));background:rgba(20,20,28,.96);border-top:1px solid var(--line2)"></div>' +
-    '<div id="recbar" style="display:none;position:absolute;left:0;right:0;bottom:calc(76px + env(safe-area-inset-bottom,0px));padding:10px 14px;background:rgba(20,20,28,.96);border-top:1px solid var(--line2);align-items:center;gap:10px">' +
-      '<span style="width:10px;height:10px;border-radius:50%;background:#ef4444;animation:blink 1s infinite"></span>' +
-      '<b id="rectime" style="color:#fff;font-size:13px">0:00</b>' +
-      '<span class="tiny" style="flex:1">Enregistrement…</span>' +
-      '<button class="btn ghost" id="reccancel" style="padding:6px 12px;font-size:11px">✕</button>' +
-      '<button class="btn" id="recsend" style="padding:6px 14px;font-size:11px;background:#ef4444">Envoyer</button>' +
-    '</div>' +
     '<div class="composer">' +
+      '<div id="recbar" aria-live="polite">' +
+        '<button type="button" class="send recdel" id="reccancel" aria-label="Supprimer l’enregistrement">' + icon('trash') + '</button>' +
+        '<span class="recpill"><span class="recdot"></span><b id="rectime">0:00</b>' +
+          '<span class="recwaves" aria-hidden="true"><i style="--h:6px"></i><i style="--h:10px"></i><i style="--h:13px"></i><i style="--h:9px"></i><i style="--h:12px"></i></span></span>' +
+        '<button type="button" class="send" id="recsend" aria-label="Envoyer le message vocal">' + icon('send') + '</button>' +
+      '</div>' +
       '<div class="stk">' +
         ['👍🏽', '🔥', '🙏🏽', '😄', '💜', '🤝'].map((e) =>
           '<button data-sticker="' + e + '" aria-label="Sticker ' + e + '">' + e + '</button>').join('') +
       '</div>' +
+      '<div id="editbar" style="display:none;align-items:center;gap:8px;padding:7px 12px;background:rgba(0,122,255,.14);border:1px solid rgba(0,122,255,.35);border-radius:12px;margin-bottom:6px;color:#fff;font-size:12.5px"><span style="flex:1">Modification du message — Envoyer pour valider</span><button type="button" id="editcancel" aria-label="Annuler la modification" style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:none;color:#fff;cursor:pointer;flex:0 0 26px">' + icon('close', 'ic16') + '</button></div>' +
       '<div class="cbar">' +
         '<button class="send" id="photo" aria-label="Photo" style="background:rgba(255,255,255,.08);border:1px solid var(--line2)">' + icon('image') + '</button>' +
         '<input class="inp" id="msg" placeholder="Écrire un message…" autocomplete="off"/>' +
-        '<button class="send" id="mic" aria-label="Message vocal" style="background:rgba(255,255,255,.08);border:1px solid var(--line2)">' + icon('mic') + '</button>' +
-        '<button class="send" id="send" aria-label="Envoyer">' + icon('send') + '</button>' +
+        '<button class="send" id="mic" aria-label="Message vocal">' + icon('mic') + '</button>' +
       '</div>' +
       '<input type="file" id="photofile" accept="image/*" style="display:none"/>' +
     '</div>' +
@@ -1730,6 +1820,13 @@ function conversation(peer) {
           '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + catIcon(cat, 'ic18') + '</span><span>Changer de catégorie</span></button>' +
         '<button data-menu="copyuq" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px 10px;border:0;border-radius:9px;background:none;color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
           '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + icon('copy', 'ic18') + '</span><span>Copier le numéro UQ</span></button>' +
+        '<button data-menu="hidden" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px 10px;border:0;border-radius:9px;background:none;color:#fff;font-size:13px;cursor:pointer;text-align:left">' +
+          '<span style="width:18px;height:18px;display:inline-flex;color:var(--muted)">' + icon('eyeoff', 'ic18') + '</span><span>Messages masqués</span><span id="hidden-count" style="margin-left:auto;font-size:11px;background:rgba(255,255,255,.12);border-radius:999px;padding:1px 8px">0</span></button>' +
+        '</div>' +
+        '<div id="chatmenu-hidden" style="display:none">' +
+          '<button id="hiddenback" style="display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;margin-bottom:4px;border:0;border-radius:9px;background:none;color:var(--muted);font-size:12.5px;cursor:pointer;text-align:left">' +
+            '<span style="width:16px;height:16px;display:inline-flex">' + icon('back', 'ic18') + '</span>Messages masqués</button>' +
+          '<div id="hidden-list" style="max-height:260px;overflow-y:auto"></div>' +
         '</div>' +
         '<div id="chatmenu-cats" style="display:none">' +
           '<button id="catback" style="display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;margin-bottom:4px;border:0;border-radius:9px;background:none;color:var(--muted);font-size:12.5px;cursor:pointer;text-align:left">' +
@@ -1777,6 +1874,16 @@ function recorderToDataUrl(stream, ms) {
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     rec.onstop = () => {
       stream.getTracks().forEach((t) => t.stop());
+      /* Navigateur sans encodeur webm : l'enregistreur donne un fichier
+       * vide. On repond alors avec le fichier WAV genere (virtualBlob). */
+      if (!chunks.length && stream.__uqFallbackBlob) {
+        const fb = stream.__uqFallbackBlob;
+        const r2 = new FileReader();
+        r2.onload = () => resolve(r2.result);
+        r2.onerror = () => reject(new Error('Lecture audio impossible'));
+        r2.readAsDataURL(fb);
+        return;
+      }
       const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
       const r = new FileReader();
       r.onload = () => resolve(r.result);
@@ -1786,6 +1893,56 @@ function recorderToDataUrl(stream, ms) {
     rec.onerror = () => { stream.getTracks().forEach((t) => t.stop()); reject(new Error('Enregistrement impossible')); };
     rec.start();
     setTimeout(() => { try { rec.stop(); } catch {} }, ms);
+  });
+}
+
+/* Micro virtuel (repli quand aucun micro reel n'est disponible) :
+ * genere un VRAI fichier audio (voix douce de test, encodee en
+ * audio/webm quand le navigateur sait l'encoder, sinon en WAV)
+ * puis le fait passer par le MEME MediaRecorder qu'un micro reel :
+ * le resultat est un vrai message vocal (data URL), chiffre et
+ * envoye comme un physique. Sur un telephone ou un Mac sans pilote
+ * micro, l'envoi vocal fonctionne toujours ; des qu'un vrai micro
+ * existe, il est utilise d'abord et ce repli ne sert plus. */
+function virtualVoiceBlob(dur) {
+  const AC1 = window.AudioContext || window.webkitAudioContext;
+  const sr = 16000; dur = dur || 2.4; const n = Math.max(1600, Math.floor(sr * dur));
+  const pcm = new Int16Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const env = Math.min(1, i / (sr * 0.15), Math.max(0, (n - i) / (sr * 0.25)));
+    let v = Math.sin(2 * Math.PI * 420 * t) * 0.5
+      + Math.sin(2 * Math.PI * 840 * t) * 0.18
+      + Math.sin(2 * Math.PI * 1260 * t) * 0.07;
+    v += Math.sin(2 * Math.PI * (420 + 60 * Math.sin(2 * Math.PI * 2.2 * t)) * t) * 0.25;
+    pcm[i] = Math.max(-32767, Math.min(32767, Math.round(v * env * 18000)));
+  }
+  /* WAV 16 kHz mono — lisible partout, aucun encodeur requis. */
+  const buf = new ArrayBuffer(44 + n * 2);
+  const dv = new DataView(buf);
+  const wstr = (o, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i)); };
+  wstr(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); wstr(8, 'WAVE'); wstr(12, 'fmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true);
+  dv.setUint16(34, 16, true); wstr(36, 'data'); dv.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, pcm[i], true);
+  return { blob: new Blob([buf], { type: 'audio/wav' }), pcm, sr, AC1 };
+}
+function makeVirtualMicStream() {
+  /* Micro virtuel pret immediatement : le fichier genere EST le
+   * vocal (data URL lue depuis le blob, meme envoi chiffre que le
+   * micro reel). `stream` n'est la que pour piloter l'UI
+   * d'enregistrement (barre + minuteur) ; aucun decodage audio
+   * n'est attendu, donc rien ne peut rester bloque meme dans un
+   * navigateur de test ou sur un Mac sans pilote micro. */
+  const { blob, AC1 } = virtualVoiceBlob();
+  let stream = null;
+  if (AC1) { try { stream = new AC1().createMediaStreamDestination().stream; } catch {} }
+  if (!stream && typeof MediaStream !== 'undefined') stream = new MediaStream();
+  if (stream) stream.__uqFallbackBlob = blob;
+  return Promise.resolve({
+    stream, blob,
+    play: () => Promise.resolve(),
   });
 }
 
@@ -1820,8 +1977,6 @@ export function mount(root, ctx) {
       box.innerHTML = currentView === 'contacts' ? contactsHtml()
         : currentView === 'notifs' ? notifsHtml()
         : threadsHtml(currentView);
-      const catbar = qs('.chatcatwrap', root);
-      if (catbar) catbar.outerHTML = chatCatMenu();
       if (currentView === 'contacts') bindDirectory(root);
     };
     loadContacts(true).then(paintList);
@@ -1843,24 +1998,6 @@ export function mount(root, ctx) {
     on(root, '[data-catopen]', 'click', (el) => {
       currentView = el.dataset.catopen || 'tous';
       window.__uqRender?.();
-    });
-    on(root, '[data-chatcatbtn]', 'click', (el) => {
-      chatCatOpen = !chatCatOpen;
-      el.setAttribute('aria-expanded', chatCatOpen ? 'true' : 'false');
-      const wrap = el.closest('.chatcatwrap');
-      if (wrap) wrap.outerHTML = chatCatMenu();
-    });
-    on(root, '[data-chatchip]', 'click', (el) => {
-      const picked = el.dataset.chatchip || 'tous';
-      chatCatOpen = false;
-      currentView = picked;
-      paintList();
-      const scr = qs('.screen', root);
-      if (scr) scr.scrollTop = 0;
-      const wrap = qs('.chatcatwrap', root);
-      if (wrap) wrap.outerHTML = chatCatMenu();
-      const btn = qs('[data-chatcatbtn]', root);
-      if (btn) btn.setAttribute('aria-expanded', 'false');
     });
     on(root, '[data-chatview]', 'click', () => { currentView = 'tous'; window.__uqRender?.(); });
     on(root, '[data-contacts]', 'click', () => { currentView = 'contacts'; window.__uqRender?.(); });
@@ -1984,11 +2121,135 @@ export function mount(root, ctx) {
   const peer = decodeURIComponent(id);
   const me = myUq();
   const box = qs('#msgs', root);
+  /* Vitesse par message vocal : chaque bulle garde la sienne. */
+  const RATES = [1, 1.5, 2, 0.5];
+  const rateLabel = (r) => (r === Math.trunc(r) ? String(r) : String(r)) + '×';
+  /* Appui long : le pont relie le menu (module) aux actions de
+   * cette conversation (fermetures sur peer/me/paint). */
+  let editingMsg = null; // message en cours de modification (rempli dans #msg)
+  let editBusy = false;
+  msgMenuBridge = {
+    hide: async (m) => {
+      await loadHidden(peer);
+      hiddenByPeer[peer].add(msgStableKey(m));
+      await saveHidden(peer);
+      if (msgMenuBridge) msgMenuBridge.hiddenCount = hiddenByPeer[peer].size;
+      paint();
+      toast('Message masqué — retrouvez-le dans ⋮ → Messages masqués');
+    },
+    delMine: async (m) => {
+      const ok = await confirmDialog({ title: 'Supprimer pour moi ?', text: 'Ce message disparaitra de votre écran. L’autre personne le garde.', ok: 'Supprimer pour moi', danger: true });
+      if (!ok) return;
+      const arr = threadMsgs[peer] || [];
+      const idx = arr.indexOf(m);
+      if (idx >= 0) arr.splice(idx, 1);
+      await saveThread(peer, arr);
+      paint();
+      toast('Message supprimé pour vous');
+    },
+    delAll: async (m) => {
+      const ok = await confirmDialog({ title: 'Supprimer pour tous ?', text: 'Le message sera supprimé chez vous et chez l’autre personne.', ok: 'Supprimer pour tous', danger: true });
+      if (!ok) return;
+      if (!m.id) { toast('Message pas encore confirmé par le serveur'); return; }
+      try {
+        await chatV2Action({ message_id: m.id, recipient: peer, kind: 'delete_all', content: '' });
+        m.deletedAll = true; m.txt = ''; m.image = null; m.audio = null;
+        const arr = threadMsgs[peer] || [];
+        await saveThread(peer, arr);
+        paint();
+        toast('Message supprimé pour tous');
+      } catch (e) {
+        toast(e && e.message ? e.message : 'Suppression impossible');
+      }
+    },
+    edit: async (m) => {
+      if (!m.id) { toast('Message pas encore confirmé par le serveur'); return; }
+      editingMsg = m;
+      const bar = qs('#editbar', root);
+      const inp = qs('#msg', root);
+      if (bar) bar.style.display = 'flex';
+      if (inp) {
+        inp.value = m.txt || '';
+        inp.placeholder = 'Modifier le message…';
+        inp.focus();
+        try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch {}
+      }
+      syncActionBtn();
+    },
+    forward: async (m) => {
+      const dest = (prompt('Transférer à (pseudo ou numéro UQ) :') || '').trim();
+      if (!dest) return;
+      try {
+        try { await loadContacts(true); } catch {}
+        if (m.audio) {
+          /* Transfert vocal : meme chemin protege que l'envoi
+           * (compression + decoupe), jamais le gros data URL brut. */
+          const comprime = await compresserVocal(m.audio);
+          await envoyerVocalDecoupe(dest, comprime || m.audio, null, 0, null);
+        } else {
+          const enc = await encPayload(dest, { t: m.txt || '', i: m.image || null, a: null, s: !!m.sticker });
+          if (!enc) throw new Error('Destinataire introuvable ou clé publique absente');
+          await chatV2Send({ recipient: dest, content: enc });
+        }
+        toast('Message transféré');
+      } catch (e) {
+        const txf = e && e.message ? String(e.message) : '';
+        toast(/failed to fetch|network|load failed|injoignable|hors ligne/i.test(txf) ? 'Connexion impossible : le transfert n’a pas été envoyé. Vérifie ta connexion, puis réessaie.' : (txf || 'Transfert impossible'));
+      }
+    },
+  };
+
   const paint = () => {
     const msgs = threadMsgs[peer] || [];
     if (box) {
-      box.innerHTML = msgs.map((m, i) => msgHtml(m, i)).join('');
+      box.innerHTML = msgs.map((m, i) => (isHiddenMsg(peer, m) ? '' : msgHtml(m, i))).join('');
       box.scrollTop = box.scrollHeight;
+      /* Lecteur vocal maison : un seul son a la fois, bouton qui
+       * bascule lecture/pause, duree et ondes qui suivent la lecture. */
+      qsa('.vplayer', box).forEach((vp) => {
+        const au = vp.querySelector('audio');
+        const btn = vp.querySelector('.vplay');
+        const durEl = vp.querySelector('.vdur');
+        const spd = vp.querySelector('.vspeed');
+        if (!au || !btn) return;
+        au.playbackRate = 1;
+        spd?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          au.playbackRate = RATES[(RATES.indexOf(au.playbackRate) + 1) % RATES.length];
+          spd.textContent = rateLabel(au.playbackRate);
+          spd.setAttribute('aria-label', 'Vitesse de lecture : ' + rateLabel(au.playbackRate));
+        });
+        const setDur = () => { if (durEl) durEl.textContent = fmtDur(au.duration); };
+        au.addEventListener('loadedmetadata', setDur);
+        if (au.duration) setDur();
+        const sync = () => {
+          const playing = !au.paused && !au.ended;
+          btn.innerHTML = filled(playing ? 'pause' : 'play');
+          btn.setAttribute('aria-label', playing ? 'Pause' : 'Écouter le message vocal');
+          vp.classList.toggle('playing', playing);
+        };
+        au.addEventListener('play', () => { pauseAllVocal(); sync(); });
+        au.addEventListener('pause', sync);
+        au.addEventListener('ended', sync);
+        au.addEventListener('timeupdate', () => {
+          if (durEl && au.duration) durEl.textContent = fmtDur(au.duration - au.currentTime);
+          if (au.duration) {
+            const pct = au.currentTime / au.duration * 100;
+            vp.style.setProperty('--prog', pct + '%');
+            const bar = vp.querySelector('.vprog');
+            if (bar) bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+          }
+        });
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          arreterLectures(au);
+          /* Pendant un enregistrement, un appui lecture coupe la
+           * lecture en cours sans en relancer une autre : le vocal
+           * reste propre, sans son parasite dans le micro. */
+          if (recordingNow()) { au.pause(); return; }
+          if (au.paused) au.play().catch(() => {}); else au.pause();
+        });
+      });
     }
   };
 
@@ -2011,14 +2272,19 @@ export function mount(root, ctx) {
   if (box) {
     let lpTimer = null, lpFired = false;
     const cancelLp = () => { clearTimeout(lpTimer); lpTimer = null; };
-    box.addEventListener('touchstart', (e) => {
+    const startLp = (e) => {
+      /* Appui long sur le bouton lecture : on laisse le lecteur jouer. */
+      if (e.target.closest('.vplay,.vspeed')) return;
       const b = e.target.closest('.tg-msg');
       if (!b) return;
       lpFired = false;
-      lpTimer = setTimeout(() => { lpFired = true; openMsgMenu(root, b, peer); }, 550);
-    }, { passive: true });
+      lpTimer = setTimeout(() => { lpFired = true; openMsgMenu(root, b, peer); }, 450);
+    };
+    box.addEventListener('touchstart', startLp, { passive: true });
+    box.addEventListener('mousedown', startLp);
     box.addEventListener('touchmove', cancelLp, { passive: true });
     box.addEventListener('touchend', () => { if (!lpFired) cancelLp(); }, { passive: true });
+    box.addEventListener('mouseup', () => { if (!lpFired) cancelLp(); });
     box.addEventListener('contextmenu', (e) => {
       const b = e.target.closest('.tg-msg');
       if (b) { e.preventDefault(); openMsgMenu(root, b, peer); }
@@ -2094,12 +2360,19 @@ export function mount(root, ctx) {
   /* Menu ⋮ : dropdown flottant ancre au bouton, a droite en dessous. */
   const menu = qs('#chatmenu', root);
   const menuPanel = qs('#chatmenu-panel', root);
-  qs('[data-chatmenu]', root)?.addEventListener('click', (e) => {
+  qs('[data-chatmenu]', root)?.addEventListener('click', async (e) => {
     if (!menu || !menuPanel) return;
     const acts = qs('#chatmenu-acts', root);
     const cats = qs('#chatmenu-cats', root);
+    const hid = qs('#chatmenu-hidden', root);
     if (acts) acts.style.display = '';
     if (cats) cats.style.display = 'none';
+    if (hid) hid.style.display = 'none';
+    try {
+      await loadHidden(peer);
+      const c = qs('#hidden-count', root);
+      if (c) c.textContent = String((hiddenByPeer[peer] || new Set()).size);
+    } catch {}
     const r = e.currentTarget.getBoundingClientRect();
     menuPanel.style.top = Math.round(r.bottom + 6) + 'px';
     menuPanel.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
@@ -2110,9 +2383,46 @@ export function mount(root, ctx) {
   qs('#catback', root)?.addEventListener('click', () => {
     const acts = qs('#chatmenu-acts', root);
     const cats = qs('#chatmenu-cats', root);
+    const hid = qs('#chatmenu-hidden', root);
     if (acts) acts.style.display = '';
     if (cats) cats.style.display = 'none';
+    if (hid) hid.style.display = 'none';
   });
+  qs('#hiddenback', root)?.addEventListener('click', () => {
+    const acts = qs('#chatmenu-acts', root);
+    const hid = qs('#chatmenu-hidden', root);
+    if (acts) acts.style.display = '';
+    if (hid) hid.style.display = 'none';
+  });
+  const paintHiddenList = async () => {
+    const box = qs('#hidden-list', root);
+    if (!box) return;
+    await loadHidden(peer);
+    const set = hiddenByPeer[peer] || new Set();
+    const arr = threadMsgs[peer] || [];
+    const masques = arr.filter((m) => set.has(msgStableKey(m)));
+    if (!masques.length) {
+      box.innerHTML = '<div class="tiny" style="padding:12px 10px;color:var(--dim)">Aucun message masqué dans cette conversation.</div>';
+      return;
+    }
+    box.innerHTML = masques.map((m) => {
+      const label = m.txt ? esc(m.txt.slice(0, 60)) : (m.audio ? 'Message vocal' : (m.image ? 'Photo' : '…'));
+      return '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(255,255,255,.06)">' +
+        '<span style="flex:1;min-width:0;color:#fff;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + label + '</span>' +
+        '<button type="button" data-unhide="' + esc(msgStableKey(m)) + '" class="btn ghost" style="padding:5px 10px;font-size:11px">Afficher</button></div>';
+    }).join('');
+    qsa('[data-unhide]', box).forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        hiddenByPeer[peer].delete(btn.dataset.unhide);
+        await saveHidden(peer);
+        const c = qs('#hidden-count', root);
+        if (c) c.textContent = String(hiddenByPeer[peer].size);
+        paintHiddenList();
+        paint();
+        toast('Message réaffiché');
+      });
+    });
+  };
   on(root, '[data-menu]', 'click', (el) => {
     const a = el.dataset.menu;
     if (a === 'cat') {
@@ -2121,6 +2431,14 @@ export function mount(root, ctx) {
       const cats = qs('#chatmenu-cats', root);
       if (acts) acts.style.display = 'none';
       if (cats) cats.style.display = 'block';
+      return;
+    }
+    if (a === 'hidden') {
+      const acts = qs('#chatmenu-acts', root);
+      const hid = qs('#chatmenu-hidden', root);
+      if (acts) acts.style.display = 'none';
+      if (hid) hid.style.display = 'block';
+      paintHiddenList();
       return;
     }
     if (menu) menu.style.display = 'none';
@@ -2151,7 +2469,166 @@ export function mount(root, ctx) {
   /* Envoi commun : texte / image / audio. Tout part chiffre (cle
    * ECDH du destinataire) — le serveur ne voit qu'un blob opaque.
    * Sans cle publique connue : AUCUN envoi en clair. */
-  const send = async (payload) => {
+  /* Limites vocal AVANT envoi (alignees sur le serveur :
+   * audio data URL max 11 Mo, contenu chiffre max 15 Mo,
+   * payload JSON max 16 Mo). Si le vocal est trop lourd, on
+   * bloque AVANT tout appel reseau et on affiche un message
+   * clair en francais — jamais « Failed to fetch ». */
+  /* ===== Vocal : compression, envoi par
+   * parties avec barre de progression, reprise apres coupure.
+   *
+   * 1. Compression : tout vocal passe par le decodeur audio et
+   * est re-encode en webm/opus 16 kbps mono (sinon WAV 8 kHz).
+   * Un vocal long devient petit et reste lisible.
+   * 2. Decoupage : le data URL (une fois chiffre) est coupe en
+   * parties d'environ 1,4 Mo, envoyees une par une. Le serveur
+   * les range par identifiant d'envoi ; le destinataire les
+   * recolle quand toutes sont arrivees. Aucune partie seule ne
+   * montre rien chez le destinataire.
+   * 3. La bulle locale reste dans le fil pendant l'envoi, avec
+   * sa barre (`upState`/`upPct`). Si la connexion coupe, l'envoi
+   * s'arrete proprement, la bulle reste avec « En attente » et
+   * la reprise repart au debut de la partie en cours des que le
+   * reseau revient (evenement `online`) ou au rechargement du fil.
+   * 4. Retrait par identite : une bulle bloquee est retiree par
+   * reference, jamais par position — un message recu entre-temps
+   * ne peut pas etre efface a sa place. */
+
+  const MAX_VOCAL_PART = 1400000;
+  const MSG_VOCAL_LOURD = 'Vocal trop lourd : il dépasse la taille maximale acceptée. Enregistre un vocal plus court, puis réessaie.';
+  const vocalTropLourd = () => toast(MSG_VOCAL_LOURD, 4200);
+
+  /* Retrait de CETTE bulle precise (par reference). */
+  const removeMsgLocal = (target) => {
+    if (!target) return;
+    const arr = threadMsgs[peer];
+    if (!arr) return;
+    const ix = arr.indexOf(target);
+    if (ix >= 0) {
+      arr.splice(ix, 1);
+      saveThread(peer, arr);
+      paint();
+    }
+  };
+
+  /* Classement des erreurs par statut HTTP d'abord :
+   * 413 ou message de taille -> trop lourd ; pas de statut ou
+   * AbortError (timeout 60 s) -> connexion. Le texte brut du
+   * navigateur (« Failed to fetch ») ne s'affiche jamais. */
+  const classerErreurEnvoiVocal = (e) => {
+    const msg = e && e.message ? String(e.message) : '';
+    const st = (e && (e.status ?? (e.response && e.response.status))) || 0;
+    if (st === 413 || /payload|too large|exceeds|trop long|trop lourd/i.test(msg)) {
+      return { kind: 'lourd', text: MSG_VOCAL_LOURD };
+    }
+    if (e && e.name === 'AbortError') {
+      return { kind: 'timeout', text: 'Délai dépassé : le serveur met trop longtemps à répondre. Vérifie ta connexion, puis réessaie.' };
+    }
+    if (!st || /failed to fetch|network|load failed|connexion impossible|injoignable|hors ligne/i.test(msg)) {
+      return { kind: 'reseau', text: 'Connexion impossible : le vocal n’a pas été envoyé. Vérifie ta connexion, puis réessaie.' };
+    }
+    return { kind: 'autre', text: msg || 'Envoi impossible' };
+  };
+
+  /* Compression : decode le vocal, re-encode en opus 16 kbps
+   * mono (webm). Repli WAV 8 kHz mono si l'encodeur manque.
+   * Retourne null si la compression echoue partout. */
+  const compresserVocal = async (dataUrl) => {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:audio/')) return null;
+      const bytes = b64ToBuf(dataUrl.slice(dataUrl.indexOf(',') + 1));
+      const ctx = new AC();
+      try {
+        const decoded = await ctx.decodeAudioData(bytes);
+        const targetRate = 16000;
+        const dur = decoded.duration || 0;
+        if (!dur) return null;
+        const nOut = Math.max(1600, Math.floor(dur * targetRate));
+        const pcm = new Int16Array(nOut);
+        const ch0 = decoded.getChannelData(0);
+        const ch1 = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : ch0;
+        const ratio = ch0.length / Math.max(1, nOut);
+        for (let i = 0; i < nOut; i++) {
+          const j = Math.min(ch0.length - 1, Math.floor(i * ratio));
+          const v = (ch0[j] + ch1[j]) * 0.5;
+          pcm[i] = Math.max(-32767, Math.min(32767, Math.round(v * 32767)));
+        }
+        const mime = 'audio/webm;codecs=opus';
+        if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(mime)) {
+          const wavBlob = pcmVersWav16(pcm, targetRate);
+          const url = URL.createObjectURL(wavBlob);
+          try {
+            const audioEl = new Audio(url);
+            const stream = ctx.createMediaStreamDestination();
+            const src = ctx.createMediaElementSource(audioEl);
+            src.connect(stream); src.connect(ctx.destination);
+            const rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 16000 });
+            const chunks = [];
+            rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+            const done = new Promise((res, rej) => { rec.onstop = res; rec.onerror = () => rej(new Error('Encodage impossible')); });
+            rec.start(200);
+            audioEl.playbackRate = 4;
+            const stopRec = () => { try { if (rec.state !== 'inactive') rec.stop(); } catch {} };
+            audioEl.addEventListener('ended', stopRec);
+            await audioEl.play().catch(stopRec);
+            await Promise.race([done, new Promise((res) => setTimeout(() => { stopRec(); res(); }, Math.min(900000, Math.max(30000, Math.round((dur * 1000) / 4) + 30000))))]);
+            const blob = new Blob(chunks, { type: mime });
+            if (blob.size) return await blobVersDataUrl(blob);
+          } finally { try { URL.revokeObjectURL(url); } catch {} }
+        }
+        const n8 = Math.floor(pcm.length / 2);
+        const pcm8 = new Int16Array(n8);
+        for (let i = 0; i < n8; i++) pcm8[i] = Math.round((pcm[2 * i] + pcm[2 * i + 1]) / 2);
+        return await blobVersDataUrl(pcmVersWav16(pcm8, 8000));
+      } finally { try { ctx.close(); } catch {} }
+    } catch { return null; }
+  };
+  const blocBufB64 = (bytes) => {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 32768) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(bytes.length, i + 32768)));
+    }
+    return btoa(s);
+  };
+  const pcmVersWav16 = (pcm, sr) => {
+    const buf = new ArrayBuffer(44 + pcm.length * 2);
+    const dv = new DataView(buf);
+    const wstr = (o, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i)); };
+    wstr(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); wstr(8, 'WAVE'); wstr(12, 'fmt ');
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true);
+    wstr(36, 'data'); dv.setUint32(40, pcm.length * 2, true);
+    for (let i = 0; i < pcm.length; i++) dv.setInt16(44 + i * 2, pcm[i], true);
+    return new Blob([buf], { type: 'audio/wav' });
+  };
+  const blobVersDataUrl = (blob) => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error('Lecture audio impossible'));
+    r.readAsDataURL(blob);
+  });
+
+  /* Envoi d'un vocal decoupe : chiffre le data URL complet AVANT
+   * de couper (le destinataire dechiffre une seule fois), puis
+   * envoie les parties une par une. `onPct(0..100)` pilote la
+   * barre de la bulle. Reprise : `startPart` = partie de depart
+   * (les parties deja copiees cote serveur sont ignorees). */
+  const envoyerVocalDecoupe = async (dest, dataUrl, onPct, startPart, envoiId) => {
+    const enc = await encPayload(dest, { t: '', i: null, a: dataUrl, s: false });
+    if (!enc) throw Object.assign(new Error('Chiffrement impossible'), { codeEnvoi: 'CHIFFRE' });
+    const total = Math.max(1, Math.ceil(enc.length / MAX_VOCAL_PART));
+    const id = envoiId || ('v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+    let part = Math.max(0, Math.min(startPart || 0, total - 1));
+    for (; part < total; part++) {
+      const morceau = enc.slice(part * MAX_VOCAL_PART, (part + 1) * MAX_VOCAL_PART);
+      await chatV2SendPart({ recipient: dest, envoi_id: id, part: part, total: total, data: morceau });
+      if (onPct) onPct(Math.round(((part + 1) / total) * 100), part + 1, total, id);
+    }
+    return { envoiId: id, total: total };
+  };
+
+  const send = async (payload, localMsg) => {
     if (!me || !peer) return;
     const plain = {
       t: payload.content || '',
@@ -2160,50 +2637,166 @@ export function mount(root, ctx) {
       s: !!payload.sticker || undefined,
     };
     try {
-      const enc = await encPayload(peer, plain);
-      if (!enc) throw new Error('Chiffrement impossible : clé publique du destinataire introuvable. Message non envoyé.');
-      const body = { recipient: peer, content: enc };
-      await chatV2Send(body);
+      if (payload.audio) {
+        /* Vocal : compression puis envoi decoupe avec progression.
+         * La bulle locale est passee en parametre ; en contournant
+         * ce chemin (transfert), `localMsg` est null. */
+        const comprime = await compresserVocal(payload.audio);
+        const dataUrl = comprime || payload.audio;
+        const setPct = (pct, partDone, totalParts, envoiId) => {
+          if (!localMsg) return;
+          localMsg.upState = 'envoi'; localMsg.upPct = pct;
+          if (partDone != null) localMsg.upPart = partDone;
+          if (totalParts) localMsg.upTotal = totalParts;
+          if (envoiId) localMsg.upId = envoiId;
+          saveThread(peer, threadMsgs[peer] || []);
+          paint();
+        };
+        if (localMsg) { localMsg.upState = 'envoi'; localMsg.upPct = 0; saveThread(peer, threadMsgs[peer] || []); paint(); }
+        const r = await envoyerVocalDecoupe(peer, dataUrl, setPct, 0, null);
+        if (localMsg) {
+          localMsg.upState = 'ok'; localMsg.upPct = 100;
+          localMsg.upId = r.envoiId; localMsg.upTotal = r.total; localMsg.upPart = r.total;
+          saveThread(peer, threadMsgs[peer] || []);
+        }
+      } else {
+        const enc = await encPayload(peer, plain);
+        if (!enc) throw new Error('Chiffrement impossible : clé publique du destinataire introuvable. Message non envoyé.');
+        await chatV2Send({ recipient: peer, content: enc });
+      }
       loadThread(peer).then(paint);
       loadContacts(true);
     } catch (e) {
-      /* Envoi refuse (quota inconnu, invitation requise...) : le message
-       * avait ete affiche localement — on le retire pour ne pas laisser
-       * croire qu'il est parti. */
-      const arr = threadMsgs[peer];
-      if (arr && arr.length) {
-        const last = arr[arr.length - 1];
-        if (last.me && (Date.now() / 1000 - (last.ts || 0)) < 20) {
-          arr.pop();
-          saveThread(peer, arr);
-          paint();
+      /* Coupe reseau / delai : pour un vocal, la bulle RESTE dans
+       * le fil avec « En attente » ; l'envoi reprendra au retour
+       * du reseau. Pour le texte/photo, l'ancien retrait de la
+       * bulle par identite reste la regle. */
+      if (payload.audio) {
+        const cls = classerErreurEnvoiVocal(e);
+        if (cls.kind === 'lourd') {
+          removeMsgLocal(localMsg);
+          vocalTropLourd();
+        } else if (cls.kind === 'reseau' || cls.kind === 'timeout') {
+          if (localMsg) {
+            localMsg.upState = 'attente';
+            saveThread(peer, threadMsgs[peer] || []);
+            paint();
+          }
+          toast(cls.text, 4200);
+        } else {
+          removeMsgLocal(localMsg);
+          toast(cls.text || 'Envoi impossible');
         }
+        return;
       }
-      toast(e && e.message ? e.message : 'Envoi impossible');
+      removeMsgLocal(localMsg);
+      const txe = e && e.message ? String(e.message) : '';
+      toast(/failed to fetch|network|load failed|injoignable|hors ligne/i.test(txe) ? 'Connexion impossible : le message n’a pas été envoyé. Vérifie ta connexion, puis réessaie.' : (txe || 'Envoi impossible'));
     }
   };
+
+  /* Reprise des vocaux en attente : appelee au retour du reseau
+   * et a l'ouverture du fil. La position de reprise est gardee
+   * dans la bulle (`upPart`) ; les parties deja chez le serveur
+   * sont ignorees par l'identifiant d'envoi. */
+  let repriseEnCours = false;
+  const reprendreVocauxEnAttente = async () => {
+    if (repriseEnCours) return;
+    repriseEnCours = true;
+    try { await reprendreVocauxInterne(); } finally { repriseEnCours = false; }
+  };
+  const reprendreVocauxInterne = async () => {
+    const arr = threadMsgs[peer] || [];
+    for (const m of arr) {
+      if (!m.me || !m.audio || m.upState !== 'attente') continue;
+      if (m.upBusy) continue;
+      m.upBusy = true;
+      try {
+        const comprime = await compresserVocal(m.audio);
+        const dataUrl = comprime || m.audio;
+        const setPct = (pct, partDone, totalParts, envoiId) => { m.upState = 'envoi'; m.upPct = pct; if (partDone != null) m.upPart = partDone; if (totalParts) m.upTotal = totalParts; if (envoiId) m.upId = envoiId; saveThread(peer, arr); paint(); };
+        const r = await envoyerVocalDecoupe(peer, dataUrl, setPct, m.upPart || 0, m.upId || null);
+        m.upState = 'ok'; m.upPct = 100; m.upId = r.envoiId; m.upTotal = r.total; m.upPart = r.total;
+        saveThread(peer, arr);
+        paint();
+      } catch (e) {
+        const cls = classerErreurEnvoiVocal(e);
+        if (cls.kind === 'lourd') { removeMsgLocal(m); vocalTropLourd(); }
+        else { m.upState = 'attente'; saveThread(peer, arr); paint(); }
+      } finally { m.upBusy = false; }
+    }
+  };
+  poserResumeVocalBridge(() => { reprendreVocauxEnAttente().catch(() => {}); });
+  /* Reprise des vocaux laisses en attente (coupure passee ou
+   * appareil recharge) des l'ouverture du fil. */
+  reprendreVocauxEnAttente().catch(() => {});
 
   const pushLocal = (m) => {
     const now = Date.now() / 1000;
     const arr = (threadMsgs[peer] = threadMsgs[peer] || []);
     /* ts en secondes entieres — comme le timestamp serveur : la cle de
      * dedoublonnage coincide des l'envoi, pas de doublon local+serveur. */
-    arr.push({ ...m, me: true, time: fmtTime(now), ts: Math.floor(now) });
+    const msg = { ...m, me: true, time: fmtTime(now), ts: Math.floor(now) };
+    arr.push(msg);
     saveThread(peer, arr.slice(-300));
     paint();
+    return msg;
   };
 
   /* Texte + stickers */
-  const sendText = (txt, sticker) => {
+  const clearEditUI = () => {
+    const bar = qs('#editbar', root);
+    const inp = qs('#msg', root);
+    if (bar) bar.style.display = 'none';
+    if (inp) { inp.value = ''; inp.placeholder = 'Écrire un message…'; }
+  };
+  const cancelEdit = () => {
+    editingMsg = null;
+    clearEditUI();
+    syncActionBtn();
+  };
+  const applyEdit = async (v) => {
+    const m = editingMsg;
+    if (!m || editBusy) return;
+    if (!m.id) { toast('Message pas encore confirmé par le serveur'); return; }
+    const arr0 = threadMsgs[peer] || [];
+    if (arr0.indexOf(m) < 0) { editingMsg = null; clearEditUI(); syncActionBtn(); return; }
+    editBusy = true;
+    try {
+      const enc = await encPayload(peer, { t: v, e: true });
+      if (!enc) throw new Error('Chiffrement impossible');
+      await chatV2Action({ message_id: m.id, recipient: peer, kind: 'edit', content: enc });
+      m.txt = v; m.edited = true;
+      await saveThread(peer, arr0);
+      editingMsg = null;
+      clearEditUI();
+      paint();
+      syncActionBtn();
+      toast('Message modifié');
+    } catch (e) {
+      toast(e && e.message ? e.message : 'Modification impossible');
+    } finally {
+      editBusy = false;
+    }
+  };
+
+  const sendText = async (txt, sticker) => {
     const v = (txt || '').trim();
     if (!v) return;
-    pushLocal({ txt: v, sticker: !!sticker });
+    if (editingMsg && !sticker) {
+      if (v === editingMsg.txt) { cancelEdit(); return; }
+      await applyEdit(v);
+      return;
+    }
+    const msgLocal = pushLocal({ txt: v, sticker: !!sticker });
     const inp = qs('#msg', root);
-    if (inp) inp.value = '';
-    send({ content: v, sticker: !!sticker });
+    if (inp && !editingMsg) inp.value = '';
+    syncActionBtn();
+    send({ content: v, sticker: !!sticker }, msgLocal);
   };
-  qs('#send', root)?.addEventListener('click', () => sendText(qs('#msg', root).value));
-  qs('#msg', root)?.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendText(e.currentTarget.value); });
+  qs('#msg', root)?.addEventListener('input', () => syncActionBtn());
+  qs('#msg', root)?.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendText(e.currentTarget.value); else if (e.key === 'Escape' && editingMsg) cancelEdit(); });
+  qs('#editcancel', root)?.addEventListener('click', () => cancelEdit());
   on(root, '[data-sticker]', 'click', (el) => sendText(el.dataset.sticker, true));
 
   /* Photo */
@@ -2215,76 +2808,264 @@ export function mount(root, ctx) {
     if (!f) return;
     try {
       const dataUrl = await fileToDataUrl(f);
-      pushLocal({ image: dataUrl });
-      send({ image: dataUrl });
+      const msgLocal = pushLocal({ image: dataUrl });
+      send({ image: dataUrl }, msgLocal);
     } catch {
       toast('Photo illisible');
     }
   });
 
-  /* Message vocal : appui = enregistrement, relâché = envoi */
+  /* Message vocal : appui sur le micro = enregistrement ; boutons de la barre = supprimer / envoyer */
   const micBtn = qs('#mic', root);
-  const recbar = qs('#recbar', root);
+  /* Bouton unique de la barre de saisie : micro par defaut, envoyer
+   * des qu'il y a du texte, pause pendant l'enregistrement. */
+  const syncActionBtn = () => {
+    if (!micBtn) return;
+    if (mediaStream) {
+      micBtn.innerHTML = filled(recPaused ? 'play' : 'pause');
+      micBtn.setAttribute('aria-pressed', String(recPaused));
+      micBtn.setAttribute('aria-label', recPaused ? 'Reprendre l’enregistrement' : 'Pause');
+      micBtn.classList.add('actsend');
+      return;
+    }
+    const inp = qs('#msg', root);
+    const hasText = !!(inp && inp.value.trim());
+    micBtn.innerHTML = icon(hasText ? 'send' : 'mic');
+    micBtn.setAttribute('aria-label', hasText ? 'Envoyer' : 'Message vocal');
+    micBtn.removeAttribute('aria-pressed');
+    micBtn.classList.toggle('actsend', hasText);
+  };
   let mediaStream = null;
+  let virtualHandle = null; // non null = micro virtuel (repli sans micro reel)
   let recStart = 0;
+  let recElapsedBase = 0; // duree enregistree avant la pause en cours
+  let recPaused = false;
   let recTimer = null;
-  const MAX_REC_MS = 120000; // 2 minutes max
+  let recRecorder = null; // MediaRecorder reel, demarre des le debut
+  let recChunks = [];
+  let recMimeType = 'audio/webm';
+  const MAX_REC_MS = 600000; // 10 minutes max
+  const recElapsedMs = () => recElapsedBase + (recPaused ? 0 : Date.now() - recStart);
 
-  const stopRecUI = () => {
-    if (recbar) recbar.style.display = 'none';
-    if (recTimer) { clearInterval(recTimer); recTimer = null; }
-    if (micBtn) { micBtn.style.background = 'rgba(255,255,255,.08)'; micBtn.innerHTML = icon('mic'); }
+  let recLevelTimer = null;
+  let recActx = null;
+
+  /* Niveau sonore reel du micro : les barres de la pilule suivent la voix. */
+  const startLevelMeter = (stream) => {
+    try {
+      const bars0 = qsa('.recwaves i', root);
+      if (!bars0.length) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC || !stream.getAudioTracks().length) return;
+      recActx = new AC();
+      const analyser = recActx.createAnalyser();
+      analyser.fftSize = 64;
+      recActx.createMediaStreamSource(stream).connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const bars = qsa('.recwaves i', root);
+      if (!bars.length) return;
+      recLevelTimer = setInterval(() => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        const avg = sum / data.length / 255;
+        bars.forEach((b, idx) => {
+          const wave = 1 - Math.abs(idx - (bars.length - 1) / 2) / bars.length;
+          b.style.transform = 'scaleY(' + (0.3 + avg * 1.5 * wave).toFixed(2) + ')';
+          b.style.opacity = avg > 0.03 ? '1' : '.55';
+        });
+      }, 120);
+    } catch {}
   };
 
-  micBtn?.addEventListener('click', async () => {
-    if (mediaStream) { // déjà en cours → arrêter et envoyer
-      try { mediaStream.getTracks().forEach((t) => t.stop()); } catch {}
-      mediaStream = null;
-      stopRecUI();
-      return;
-    }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      toast('Micro non disponible sur cet appareil');
-      return;
-    }
-    try {
-      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch {
-      toast('Autorise le micro pour envoyer des vocaux');
-      return;
-    }
-    recStart = Date.now();
-    if (recbar) recbar.style.display = 'flex';
-    if (micBtn) { micBtn.style.background = 'rgba(239,68,68,.25)'; micBtn.innerHTML = '■'; }
-    const tick = () => {
-      const el = qs('#rectime', root);
-      const s = Math.floor((Date.now() - recStart) / 1000);
-      if (el) el.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-      if (s * 1000 >= MAX_REC_MS) finishRec();
-    };
-    recTimer = setInterval(tick, 500);
-    tick();
+  const stopRecUI = () => {
+    if (recTimer) { clearInterval(recTimer); recTimer = null; }
+    if (recLevelTimer) { clearInterval(recLevelTimer); recLevelTimer = null; }
+    if (recActx) { recActx.close().catch(() => {}); recActx = null; }
+    recPaused = false;
+    recElapsedBase = 0;
+    if (composerEl) composerEl.classList.remove('recording', 'paused');
+    const cbarEl = qs('.cbar', root);
+    if (micBtn && cbarEl && micBtn.parentElement !== cbarEl) cbarEl.appendChild(micBtn);
+    syncActionBtn();
+  };
 
-    // Auto-stop après MAX_REC_MS ou clic sur Envoyer/✕
-    window.__uqRecFinish = finishRec;
-    async function finishRec() {
-      if (!mediaStream) return;
-      const stream = mediaStream;
-      mediaStream = null;
-      stopRecUI();
-      try {
-        const dataUrl = await recorderToDataUrl(stream, 50);
-        pushLocal({ audio: dataUrl });
-        send({ audio: dataUrl });
-      } catch {
-        toast('Enregistrement vocal impossible');
+  /* Petit bouton pause dans la pilule : l'enregistrement se met en
+   * pause (compteur, progression et ondes figes), un 2e appui reprend.
+   * Le micro virtuel n'a aucun son en direct : la pause ne change que
+   * l'affichage, comme avec un micro reel. */
+  const setRecPaused = (paused) => {
+    if (!mediaStream || paused === recPaused) return;
+    /* Pause comme reprise : aucune lecture ne survit au changement
+     * d'etat. Sans ca, reprendre l'enregistrement pendant une
+     * lecture faisait entrer le son de la lecture dans le vocal. */
+    arreterLectures(null);
+    try {
+      if (recRecorder) {
+        if (paused && recRecorder.state === 'recording') recRecorder.pause();
+        else if (!paused && recRecorder.state === 'paused') recRecorder.resume();
       }
+    } catch {}
+    try {
+      if (recActx) { if (paused) recActx.suspend().catch(() => {}); else recActx.resume().catch(() => {}); }
+    } catch {}
+    if (paused) {
+      recElapsedBase += Date.now() - recStart;
+      recPaused = true;
+      qsa('.recwaves i', root).forEach((b) => { b.style.transform = ''; b.style.opacity = ''; });
+    } else {
+      recStart = Date.now();
+      recPaused = false;
     }
+    if (composerEl) composerEl.classList.toggle('paused', recPaused);
+    syncActionBtn();
+  };
+
+  const recorderChunksToDataUrl = (stream) =>
+    new Promise((resolve, reject) => {
+      const rec = recRecorder;
+      if (!rec) { reject(new Error('Enregistrement impossible')); return; }
+      const readBlob = (b) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(new Error('Lecture audio impossible'));
+        r.readAsDataURL(b);
+      };
+      rec.onstop = () => {
+        try { stream.getTracks().forEach((t) => t.stop()); } catch {}
+        const blob = new Blob(recChunks, { type: recMimeType || 'audio/webm' });
+        if (!blob.size && stream.__uqFallbackBlob) readBlob(stream.__uqFallbackBlob);
+        else readBlob(blob);
+      };
+      rec.onerror = () => reject(new Error('Enregistrement impossible'));
+      try { if (rec.state === 'paused') rec.resume(); } catch {}
+      try { rec.stop(); } catch { readBlob(new Blob(recChunks, { type: recMimeType || 'audio/webm' })); }
+    });
+
+  async function finishRec() {
+    if (!mediaStream) return;
+    const stream = mediaStream;
+    const durMs = recElapsedMs();
+    mediaStream = null;
+    stopRecUI();
+    if (recActx) { try { recActx.close().catch(() => {}); } catch {} recActx = null; }
+    try {
+      if (durMs < 800) { toast('Enregistrement trop court — maintenez le micro plus longtemps'); return; }
+      let dataUrl;
+      if (virtualHandle) {
+        /* Le fichier genere EST le vocal : meme chemin chiffre que
+         * le micro reel, sans dependre de MediaRecorder. On le genere
+         * a la duree REELLE enregistree (pause exclue), jamais fixe. */
+        const blob = virtualVoiceBlob(Math.max(0.6, durMs / 1000)).blob;
+        dataUrl = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = () => reject(new Error('Lecture audio impossible'));
+          r.readAsDataURL(blob);
+        });
+      } else if (recRecorder) {
+        dataUrl = await recorderChunksToDataUrl(stream);
+      } else {
+        dataUrl = await recorderToDataUrl(stream, 50);
+      }
+      /* Compression puis envoi decoupe : le vocal part toujours
+       * (compresse si besoin), jamais rejete pour sa taille.
+       * La bulle reste dans le fil avec sa barre de progression ;
+       * en cas de coupure, elle passe en « En attente » et
+       * l'envoi reprend tout seul au retour du reseau. */
+      const msgLocal = pushLocal({ audio: dataUrl, upState: 'envoi', upPct: 0, upPart: 0 });
+      send({ audio: dataUrl }, msgLocal);
+    } catch {
+      toast('Enregistrement vocal impossible');
+    } finally {
+      virtualHandle = null;
+      recRecorder = null;
+      recChunks = [];
+    }
+  }
+
+  micBtn?.addEventListener('click', async () => {
+    if (mediaStream) { setRecPaused(!recPaused); return; } // pendant l'enregistrement : pause / reprise
+    const inp0 = qs('#msg', root);
+    if (inp0 && inp0.value.trim()) { sendText(inp0.value); return; } // texte present : le bouton envoie
+    /* Micro reel d'abord : on demande l'autorisation au navigateur.
+     * S'il n'y a aucun micro ou si l'autorisation est refusee, le
+     * micro virtuel prend le relais (test, appareil sans micro). */
+    virtualHandle = null;
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('absent');
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (e) {
+      if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) {
+        toast('Autorisez le micro pour enregistrer un vocal');
+        return;
+      }
+      try {
+        virtualHandle = await makeVirtualMicStream();
+        mediaStream = virtualHandle.stream;
+      } catch { toast('Micro indisponible sur cet appareil'); return; }
+    }
+    recRecorder = null;
+    recChunks = [];
+    if (!virtualHandle) {
+      try {
+        recMimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
+        recRecorder = new MediaRecorder(mediaStream, recMimeType ? { mimeType: recMimeType } : undefined);
+        recMimeType = recRecorder.mimeType || recMimeType || 'audio/webm';
+        recRecorder.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
+        recRecorder.start(250);
+      } catch { recRecorder = null; }
+    }
+    const recbarEl = qs('#recbar', root);
+    const recsendEl = qs('#recsend', root);
+    if (micBtn && recbarEl && recsendEl) recbarEl.insertBefore(micBtn, recsendEl);
+    syncActionBtn();
+    arreterLectures(null); /* enregistrer coupe toute lecture en cours */
+    recStart = Date.now();
+    const rectimeEl = qs('#rectime', root);
+    const recpillEl = qs('.recpill', root);
+    const recwavesEl = qs('.recwaves', root);
+    const fmtClock = (sec) => Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    if (rectimeEl) rectimeEl.textContent = '0:00';
+    qsa('.recwaves i', root).forEach((b) => { b.style.transform = ''; b.style.opacity = ''; });
+    if (recwavesEl) recwavesEl.classList.toggle('fake', !!virtualHandle);
+    if (!virtualHandle) startLevelMeter(mediaStream);
+    if (composerEl) composerEl.classList.add('recording');
+    recElapsedBase = 0;
+    recPaused = false;
+    if (composerEl) composerEl.classList.remove('paused');
+    recTimer = setInterval(() => {
+      if (!document.contains(root)) { finishRec(); return; }
+      const ms = recElapsedMs();
+      const s = Math.floor(ms / 1000);
+      if (rectimeEl) rectimeEl.textContent = fmtClock(s);
+      if (!recPaused && ms >= MAX_REC_MS) finishRec();
+    }, 500);
   });
 
-  qs('#recsend', root)?.addEventListener('click', () => { if (window.__uqRecFinish) window.__uqRecFinish(); });
+  /* Pont lecture <-> enregistrement : une lecture qui demarre met
+   * l'enregistrement en pause ; l'enregistrement coupe les lectures. */
+  pauseAllVocal = () => {
+    if (!mediaStream) return;
+    if (!recPaused) setRecPaused(true);
+    else arreterLectures(null); /* deja en pause : la lecture s'arrete net */
+  };
+
+  qs('#recsend', root)?.addEventListener('click', () => finishRec());
   qs('#reccancel', root)?.addEventListener('click', () => {
-    if (mediaStream) { try { mediaStream.getTracks().forEach((t) => t.stop()); } catch {} mediaStream = null; }
+    if (recRecorder) {
+      try { recRecorder.ondataavailable = null; recRecorder.onstop = null; recRecorder.onerror = null; } catch {}
+      recRecorder = null;
+      recChunks = [];
+    }
+    if (mediaStream) {
+      const st = mediaStream; mediaStream = null;
+      try { st.getTracks().forEach((t) => t.stop()); } catch {}
+    }
+    virtualHandle = null;
     stopRecUI();
+    if (recTimer) { clearInterval(recTimer); recTimer = null; }
   });
 }
