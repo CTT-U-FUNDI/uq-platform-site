@@ -1,7 +1,7 @@
 import { state, save, profileSave, profileGet } from '../core/store.js?v=2';
 import {
   chatV2Contacts, chatV2Directory, chatV2Send, chatV2Thread, chatV2SetKey,
-  chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite,
+  chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite, chatV2Ack,
   chatV2InviteRespond, chatV2Notifs, chatV2Known, chatV2Discover,
   pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
   followAdd, followRemove, networkList, networkAccept, networkReject, networkRequest,
@@ -237,7 +237,8 @@ function b64urlInto(s, out, off) {
 
 /* Cle AES-GAC partagee pour une conversation (mise en cache). */
 async function convKey(peer, peerPubB64) {
-  const k = convKeys.get(peer);
+  const cacheKey = peer + '|' + (peerPubB64 || '');
+  const k = convKeys.get(cacheKey);
   if (k) return k;
   const p = (async () => {
     const me = await e2ePair();
@@ -251,17 +252,22 @@ async function convKey(peer, peerPubB64) {
       return crypto.subtle.importKey('raw', ikm, 'AES-GCM', false, ['encrypt', 'decrypt']);
     } catch { return null; }
   })();
-  convKeys.set(peer, p);
+  convKeys.set(cacheKey, p);
   const key = await p;
   /* Pas de cle au premier essai ? On ne cache pas l'echec — la pubkey
    * du pair peut arriver plus tard via contacts/annuaire. */
-  if (!key) convKeys.delete(peer);
+  if (!key) convKeys.delete(cacheKey);
   return key;
 }
 
 async function encPayload(peer, obj) {
-  const t = contactsCache.find((c) => c.peer === peer) || {};
-  const key = await convKey(peer, t.chatKey || peerKeys.get(peer));
+  let t = contactsCache.find((c) => c.peer === peer) || {};
+  let key = await convKey(peer, t.chatKey || peerKeys.get(peer));
+  if (!key) {
+    try { await loadContacts(true); } catch {}
+    t = contactsCache.find((c) => c.peer === peer) || {};
+    key = await convKey(peer, t.chatKey || peerKeys.get(peer));
+  }
   if (!key) return null;
   try {
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -1513,6 +1519,8 @@ async function saveThread(peer, msgs) {
   await idbPut(MSG_KEY(peer), msgs);
 }
 
+const pendingCipherState = {}; // peer -> nb de messages chiffrés non encore déchiffrés
+
 async function loadThread(peer) {
   const me = myUq();
   if (!me || !peer) return [];
@@ -1522,39 +1530,60 @@ async function loadThread(peer) {
   if (local.length) {
     threadMsgs[peer] = local;
   }
-  /* 2. Le serveur relaie ce qu'il reste a livrer puis purge : on
-   *    fusionne dans le local et on purge cote appareil. */
+  /* 2. Le serveur relaie (relais=1 : il ne purge rien tant que
+   *    l'appareil n'a pas acquitte). Les messages chiffrés qui ne
+   *    se déchiffrent pas encore restent SUR L'APPAREIL (IndexedDB)
+   *    et sont re-essayes a chaque ouverture — jamais supprimes. */
+  const pendingKey = 'pendingCipher:' + peer;
+  let pending = [];
+  try { pending = (await idbGet(pendingKey)) || []; } catch {}
+  if (!Array.isArray(pending)) pending = [];
+  let raw = [];
   try {
     const d = await chatV2Thread(peer, me);
-    const raw = (d && d.messages) || [];
-    const remote = [];
-    const pendingCipher = [];
-    for (const m of Array.isArray(raw) ? raw : []) {
-      /* Message chiffre E2E : le serveur n'a que du ciphertext — on
-       * dechiffre ici, sur l'appareil, avant de fusionner au local. */
-      if (typeof m.content === 'string' && m.content.startsWith(ENC_PREFIX)) {
-        const dec = await decPayload(peer, m.content);
-        if (dec && !dec.locked) {
-          const mm = mapServerMsg({ ...m, content: dec.t || '', image: dec.i || null, audio: dec.a || null }, me);
-          mm.sticker = !!dec.s;
-          remote.push(mm);
-          continue;
-        }
-        /* Cle pas encore connue ou dechiffrement impossible : ne pas
-         * sauver le texte chiffre comme « message verrouille ».
-         * On garde le message chiffre pour un essai plus tard. */
-        pendingCipher.push(String(m.content));
-        continue;
+    raw = (d && d.messages) || [];
+    if (!Array.isArray(raw)) raw = [];
+  } catch { raw = []; }
+  const remote = [];
+  const encorePending = [];
+  const ackIds = [];
+  const vu = new Set();
+  const traite = async (m) => {
+    const mid = String((m && m.id) || '');
+    if (mid && vu.has(mid)) return;
+    if (mid) vu.add(mid);
+    const entrant = String(m.sender || '') !== me;
+    if (typeof m.content === 'string' && m.content.startsWith(ENC_PREFIX)) {
+      const dec = await decPayload(peer, m.content);
+      if (dec && !dec.locked) {
+        const mm = mapServerMsg({ ...m, content: dec.t || '', image: dec.i || null, audio: dec.a || null }, me);
+        mm.sticker = !!dec.s;
+        remote.push(mm);
+        if (entrant && mid) ackIds.push(mid);
+        return;
       }
-      remote.push(mapServerMsg(m, me));
+      if (entrant) {
+        encorePending.push({ id: mid, sender: String(m.sender || peer), content: String(m.content), ts: Number(m.timestamp) || 0 });
+      }
+      return;
     }
-    const merged = mergeMsgs(local, remote);
-    pendingCipher.forEach((c) => { try { sessionStorage.setItem('uq.pendingCipher.' + peer, c); } catch {} });
-    await saveThread(peer, merged);
-    return merged;
-  } catch {
-    return threadMsgs[peer] || local;
+    remote.push(mapServerMsg(m, me));
+    if (entrant && mid) ackIds.push(mid);
+  };
+  for (const p of pending) {
+    await traite({ id: p.id, sender: p.sender || peer, content: p.content, timestamp: p.ts, image: null, audio: null, delivered: false });
   }
+  for (const m of raw) { await traite(m); }
+  pendingCipherState[peer] = encorePending.length;
+  try { await idbPut(pendingKey, encorePending.slice(-50)); } catch {}
+  const merged = mergeMsgs(local, remote);
+  await saveThread(peer, merged);
+  /* Acquittement apres sauvegarde locale seulement : le serveur
+   * supprime sa copie des messages recus et bien arrives. */
+  if (ackIds.length) {
+    try { await chatV2Ack({ user_id: me, ids: ackIds }); } catch {}
+  }
+  return merged;
 }
 
 function msgHtml(m, i) {
@@ -1973,7 +2002,7 @@ export function mount(root, ctx) {
     }
     loadThread(peer).then(() => {
       paint();
-      chatV2Read({ user_id: me, peer_id: peer }).catch(() => {});
+      if (!pendingCipherState[peer]) chatV2Read({ user_id: me, peer_id: peer }).catch(() => {});
     });
   });
 
@@ -2119,9 +2148,9 @@ export function mount(root, ctx) {
     }
   });
 
-  /* Envoi commun : texte / image / audio. Si le pair a publie sa cle
-   * ECDH, tout le contenu part chiffre — le serveur ne voit qu'un
-   * blob opaque. Sinon repli en clair (compatibilite). */
+  /* Envoi commun : texte / image / audio. Tout part chiffre (cle
+   * ECDH du destinataire) — le serveur ne voit qu'un blob opaque.
+   * Sans cle publique connue : AUCUN envoi en clair. */
   const send = async (payload) => {
     if (!me || !peer) return;
     const plain = {
@@ -2132,14 +2161,8 @@ export function mount(root, ctx) {
     };
     try {
       const enc = await encPayload(peer, plain);
-      const body = enc
-        ? { recipient: peer, content: enc }
-        : {
-            recipient: peer,
-            ...(plain.t ? { content: plain.t } : {}),
-            ...(plain.i ? { image: plain.i } : {}),
-            ...(plain.a ? { audio: plain.a } : {}),
-          };
+      if (!enc) throw new Error('Chiffrement impossible : clé publique du destinataire introuvable. Message non envoyé.');
+      const body = { recipient: peer, content: enc };
       await chatV2Send(body);
       loadThread(peer).then(paint);
       loadContacts(true);

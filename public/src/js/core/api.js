@@ -312,7 +312,9 @@ export const chatV2Send = (payload) => post('/api/chat/v2/send', payload);
 /* Cle publique ECDH P-256 (base64url) — chiffrement de bout en bout. */
 export const chatV2SetKey = (payload) => post('/api/chat/v2/key', payload);
 export const chatV2Thread = (peer, me) =>
-  get('/api/chat/v2/thread/' + encodeURIComponent(peer) + '?me=' + encodeURIComponent(me));
+  get('/api/chat/v2/thread/' + encodeURIComponent(peer) + '?me=' + encodeURIComponent(me) + '&relais=1');
+/* Acquittement : l'appareil a recu et sauvegarde — le serveur peut purger sa copie. */
+export const chatV2Ack = (payload) => post('/api/chat/v2/ack', payload);
 export const chatV2Read = (payload) => post('/api/chat/v2/lire', payload);
 export const chatV2Categorie = (payload) => post('/api/chat/v2/categorie', payload);
 export const chatV2Relation = (me, peer) =>

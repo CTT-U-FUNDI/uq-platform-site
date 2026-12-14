@@ -1,6 +1,6 @@
 import apiClient, { apiFetch, apiUrl } from '../../api/client';
 import { pinnedRequest } from '../../lib/uqPinned';
-import { attendreAuth, chatIdEntre, lireMessages, envoyerMessage } from '../../services/firestore';
+
 import type { SeriesPeriod } from './charts';
 import type { MiniSite as VitrineSite } from './site-model';
 import { classerErreur } from '../../lib/messagesErreur';
@@ -2515,41 +2515,285 @@ export interface ChatThreadResponse {
   ttl_seconds?: number;
 }
 
-export const getChatMessages = async (peer: string, me: string) => {
-  // Messages directs : Firestore est le relais (boîte aux lettres chiffrée).
-  // Groupes / annonces / actualités restent sur Render.
+/* ==================== Chat direct chiffre (chemin v2 corrige) ====================
+ * ChatScreen passe par getChatMessages/sendChatMessage ci-dessous.
+ * Le texte et la photo partent chiffres de bout en bout (meme algo
+ * que l'ecran chat2.js : ECDH P-256 + AES-256-GCM, format UQENC1.),
+ * le serveur ne relaie qu'un blob opaque via /api/chat/v2/*.
+ * Lecture en relais (relais=1) : le serveur ne purge rien tant que
+ * l'appareil n'a pas acquitte (POST /api/chat/v2/ack) apres sa
+ * sauvegarde locale IndexedDB. Sans cle publique du destinataire :
+ * AUCUN envoi en clair. Les groupes gardent leurs routes v1.
+ * Cles privees : IndexedDB du navigateur, base 'uqchat2' (meme
+ * magasin que chat2.js, autre prefixe de fil pour ne pas melanger
+ * les formats locaux des deux interfaces). */
+
+const CHAT_ENC_PREFIX = 'UQENC1.';
+
+function chatIdbOpen(): Promise<IDBDatabase> {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('uqchat2', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('kv'); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function chatIdbGet(k: string): Promise<any> {
   try {
-    const msgs = await lireMessages(chatIdEntre(me, peer));
-    return {
-      messages: msgs.map((m) => ({
-        id: m.id,
-        sender: m.senderName || m.sender,
-        recipient: m.senderName === me ? peer : me,
-        content: m.text,
-        timestamp: m.createdAt?.seconds || Math.floor(Date.now() / 1000),
-      })),
-      ephemere: false,
-    } as unknown as ChatThreadResponse;
-  } catch {
-    return apiClient
-      .get<ChatThreadResponse>(
-        `/api/chat/messages/${encodeURIComponent(peer)}?me=${encodeURIComponent(me)}`,
-      )
-      .then(unwrap);
-  }
+    const db = await chatIdbOpen();
+    return await new Promise((res, rej) => {
+      const t = db.transaction('kv').objectStore('kv').get(k);
+      t.onsuccess = () => res(t.result);
+      t.onerror = () => rej(t.error);
+    });
+  } catch { return null; }
+}
+async function chatIdbPut(k: string, v: any): Promise<void> {
+  try {
+    const db = await chatIdbOpen();
+    await new Promise<void>((res, rej) => {
+      const t = db.transaction('kv', 'readwrite').objectStore('kv').put(v, k);
+      t.onsuccess = () => res();
+      t.onerror = () => rej(t.error);
+    });
+  } catch { /* stockage local indisponible : le relais serveur garde sa copie tant qu'il n'y a pas d'ack */ }
+}
+
+const chatB64ToBuf = (b64: string): ArrayBuffer => {
+  const bin = atob(String(b64).replace(/-/g, '+').replace(/_/g, '/'));
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr.buffer;
+};
+const chatBufToB64 = (buf: ArrayBuffer): string => {
+  const arr = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < arr.length; i++) s += String.fromCharCode(arr[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+const chatB64uBytes = (s: string): Uint8Array => {
+  const bin = atob(String(s).replace(/-/g, '+').replace(/_/g, '/'));
+  const a = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  return a;
 };
 
-/** POST /api/chat/read — { peer } : accuse de lecture sans recharger tout le fil. */
-export const marquerLu = (peer: string) =>
+/* Paire ECDH de cet appareil : privee en IndexedDB (JWK, meme cle
+ * que chat2.js), publique publiee au serveur via /api/chat/v2/key. */
+async function chatE2ePair(me: string): Promise<{ priv: CryptoKey; pubB64: string } | null> {
+  if (!me || typeof window === 'undefined' || !window.crypto?.subtle) return null;
+  const cacheKey = 'e2e:pair:' + me;
+  try {
+    let jwk: JsonWebKey | null = await chatIdbGet(cacheKey);
+    if (!jwk) {
+      const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+      jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+      await chatIdbPut(cacheKey, jwk);
+    }
+    const priv = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+    const rawPt = new Uint8Array(65);
+    rawPt[0] = 4;
+    rawPt.set(chatB64uBytes(jwk.x || ''), 1);
+    rawPt.set(chatB64uBytes(jwk.y || ''), 33);
+    return { priv, pubB64: chatBufToB64(rawPt.buffer) };
+  } catch { return null; }
+}
+
+/* Publication de notre cle publique : une fois par session et par compte. */
+let chatClePublieePour: string | null = null;
+let chatClePublieePromise: Promise<void> | null = null;
+const chatEnsureClePubliee = (me: string): Promise<void> => {
+  if (chatClePublieePour === me && chatClePublieePromise) return chatClePublieePromise;
+  chatClePublieePromise = (async () => {
+    const pair = await chatE2ePair(me);
+    if (!pair) throw new Error('Chiffrement impossible sur cet appareil (WebCrypto indisponible).');
+    await apiClient.post('/api/chat/v2/key', { public_key: pair.pubB64 }).then(unwrap);
+    chatClePublieePour = me;
+  })().catch((e) => { chatClePublieePromise = null; throw e; });
+  return chatClePublieePromise;
+};
+
+const chatConvKeys = new Map<string, Promise<CryptoKey | null>>();
+async function chatConvKey(me: string, peer: string, peerPubB64: string): Promise<CryptoKey | null> {
+  const cacheKey = me + '|' + peer + '|' + (peerPubB64 || '');
+  const hit = chatConvKeys.get(cacheKey);
+  if (hit) return hit;
+  const p = (async () => {
+    const mine = await chatE2ePair(me);
+    if (!mine || !peerPubB64) return null;
+    try {
+      const theirPub = await crypto.subtle.importKey('raw', chatB64ToBuf(peerPubB64), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+      const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: theirPub }, mine.priv, 256);
+      const ctx = new TextEncoder().encode('UQ_CHAT_V1|' + [me, peer].sort().join('|'));
+      const ikm = await crypto.subtle.digest('SHA-256', new Uint8Array([...new Uint8Array(bits), ...ctx]));
+      return crypto.subtle.importKey('raw', ikm, 'AES-GCM', false, ['encrypt', 'decrypt']);
+    } catch { return null; }
+  })();
+  chatConvKeys.set(cacheKey, p);
+  const key = await p;
+  if (!key) chatConvKeys.delete(cacheKey);
+  return key;
+}
+
+interface ChatPayloadClair { t: string; i: string | null }
+async function chatEncPayload(me: string, peer: string, peerPubB64: string, obj: ChatPayloadClair): Promise<string | null> {
+  const key = await chatConvKey(me, peer, peerPubB64);
+  if (!key) return null;
+  try {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = new TextEncoder().encode(JSON.stringify(obj));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data);
+    const out = new Uint8Array(iv.length + ct.byteLength);
+    out.set(iv, 0); out.set(new Uint8Array(ct), iv.length);
+    return CHAT_ENC_PREFIX + chatBufToB64(out.buffer);
+  } catch { return null; }
+}
+
+async function chatDecPayload(me: string, peer: string, peerPubB64: string, content: string): Promise<ChatPayloadClair | null> {
+  if (typeof content !== 'string' || !content.startsWith(CHAT_ENC_PREFIX)) return null;
+  const key = await chatConvKey(me, peer, peerPubB64);
+  if (!key) return null;
+  try {
+    const bytes = chatB64uBytes(content.slice(CHAT_ENC_PREFIX.length));
+    if (!bytes || bytes.length <= 12) return null;
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12));
+    const obj = JSON.parse(new TextDecoder().decode(pt));
+    return { t: obj && obj.t != null ? String(obj.t) : '', i: (obj && obj.i) || null };
+  } catch { return null; }
+}
+
+/* Cle publique ECDH du pair : contacts v2, puis connaissances, puis
+ * annuaire (cas d'un fil ouvert par pseudo). Le numero canonique
+ * renvoye sert aussi a la derivation de cle (identique des 2 cotes). */
+const chatClesPairs = new Map<string, { uq: string; key: string }>();
+async function chatCleDuPair(me: string, cible: string): Promise<{ uq: string; key: string } | null> {
+  const voulu = String(cible || '').trim().toUpperCase();
+  if (!voulu) return null;
+  const enCache = chatClesPairs.get(voulu);
+  if (enCache) return enCache;
+  const retenir = (uq: string, key: string) => {
+    const r = { uq: String(uq || '').trim().toUpperCase(), key: String(key || '').trim() };
+    if (r.uq && r.key) { chatClesPairs.set(voulu, r); return r; }
+    return null;
+  };
+  try {
+    const d = await apiClient.get<{ contacts?: { peer_id?: string; chat_key?: string }[] }>(`/api/chat/v2/contacts/${encodeURIComponent(me)}`).then(unwrap).catch(() => null);
+    const c = (d?.contacts || []).find((x) => String(x?.peer_id || '').toUpperCase() === voulu);
+    const r1 = c ? retenir(c.peer_id || voulu, c.chat_key || '') : null;
+    if (r1) return r1;
+  } catch { /* on essaie les sources suivantes */ }
+  try {
+    const d = await apiClient.get<{ membres?: { uq?: string; chat_key?: string }[] }>(`/api/chat/v2/known?uq=${encodeURIComponent(me)}`).then(unwrap).catch(() => null);
+    const m = (d?.membres || []).find((x) => String(x?.uq || '').toUpperCase() === voulu);
+    const r2 = m ? retenir(m.uq || voulu, m.chat_key || '') : null;
+    if (r2) return r2;
+  } catch { /* annuaire ci-dessous */ }
+  try {
+    const d = await apiClient.get<{ membres?: { uq?: string; chat_key?: string }[] }>(`/api/chat/v2/directory?q=${encodeURIComponent(cible)}&limite=30`).then(unwrap).catch(() => null);
+    const ms = (d?.membres || []).filter((x) => x?.uq && x?.chat_key);
+    const exact = ms.find((x) => String(x.uq).toUpperCase() === voulu);
+    const m = exact || (!/^UQ-/i.test(voulu) ? ms[0] : undefined);
+    const r3 = m ? retenir(m.uq || voulu, m.chat_key || '') : null;
+    if (r3) return r3;
+  } catch { /* aucun repli : l'appelant refusera l'envoi en clair */ }
+  return null;
+}
+
+const chatCleLocalFil = (peerCanonique: string) => 'r3:m:' + peerCanonique;
+const chatClePending = (peerCanonique: string) => 'r3:pendingCipher:' + peerCanonique;
+
+export const getChatMessages = async (peer: string, me: string) => {
+  /* Direct : relais v2 chiffre (relais=1). Les groupes ne passent
+   * pas ici (ChatScreen appelle getGroupMessages pour eux). */
+  const meU = String(me || '').trim().toUpperCase();
+  await chatEnsureClePubliee(meU).catch(() => undefined);
+  const res = await apiClient
+    .get<ChatThreadResponse>(`/api/chat/v2/thread/${encodeURIComponent(peer)}?me=${encodeURIComponent(meU)}&relais=1`)
+    .then(unwrap);
+  const canonPeer = String(res.peer || peer || '').trim().toUpperCase();
+  const brut = Array.isArray(res.messages) ? res.messages : [];
+
+  /* Messages chiffres deja recus mais pas encore dechiffrables :
+   * conserves sur l'appareil, re-essayes a chaque ouverture. */
+  let pending: { id?: string; sender?: string; content?: string; timestamp?: number }[] = [];
+  try {
+    const p = await chatIdbGet(chatClePending(canonPeer));
+    if (Array.isArray(p)) pending = p;
+  } catch { pending = []; }
+
+  const sortis: ChatMessage[] = [];
+  const encorePending: typeof pending = [];
+  const ackIds: string[] = [];
+  const vus = new Set<string>();
+  const clePairPour = async (senderBrut: string): Promise<{ uq: string; key: string } | null> => {
+    const estMoi = String(senderBrut || '').toUpperCase() === meU;
+    return chatCleDuPair(meU, estMoi ? canonPeer : senderBrut);
+  };
+  const traite = async (m: ChatMessage) => {
+    const mid = m.id != null ? String(m.id) : '';
+    if (mid && vus.has(mid)) return;
+    if (mid) vus.add(mid);
+    const senderBrut = String(m.sender || m.from_user || '');
+    const entrant = String(senderBrut).toUpperCase() !== meU;
+    const content = typeof m.content === 'string' ? m.content : '';
+    if (content.startsWith(CHAT_ENC_PREFIX)) {
+      const pair = await clePairPour(senderBrut);
+      const dec = pair ? await chatDecPayload(meU, pair.uq, pair.key, content) : null;
+      if (dec) {
+        sortis.push({ ...m, content: dec.t, image: dec.i ?? (m.image || null) });
+        if (entrant && mid) ackIds.push(mid);
+        return;
+      }
+      /* Pas encore dechiffrable : jamais affiche en clair, jamais
+       * acquitte — il reste sur l'appareil pour le prochain essai. */
+      if (entrant) encorePending.push({ id: mid, sender: senderBrut || canonPeer, content, timestamp: Number(m.timestamp) || 0 });
+      return;
+    }
+    sortis.push(m);
+    if (entrant && mid) ackIds.push(mid);
+  };
+  for (const p of pending) {
+    await traite({ id: p.id, sender: p.sender || canonPeer, content: String(p.content || ''), timestamp: Number(p.timestamp) || 0 } as unknown as ChatMessage);
+  }
+  for (const m of brut) await traite(m);
+  await chatIdbPut(chatClePending(canonPeer), encorePending.slice(-50));
+
+  /* Sauvegarde locale puis fusion avec l'historique de l'appareil :
+   * apres l'ack, le serveur purge sa copie, l'appareil garde la sienne. */
+  const ephemere = Boolean(res.ephemere);
+  const cleMsg = (m: ChatMessage) => m.id != null
+    ? 'id:' + m.id
+    : String(m.sender || '') + '|' + (m.timestamp || 0) + '|' + (m.content || '') + '|' + (m.image || '');
+  const fusion = new Map<string, ChatMessage>();
+  if (!ephemere) {
+    try {
+      const local = await chatIdbGet(chatCleLocalFil(canonPeer));
+      if (Array.isArray(local)) local.forEach((m: ChatMessage) => fusion.set(cleMsg(m), m));
+    } catch { /* l'historique local reste ce que le serveur relaie */ }
+  }
+  sortis.forEach((m) => fusion.set(cleMsg(m), m));
+  const messages = [...fusion.values()].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)).slice(-300);
+  if (!ephemere) await chatIdbPut(chatCleLocalFil(canonPeer), messages);
+
+  /* Acquittement apres sauvegarde locale seulement. */
+  if (ackIds.length) {
+    await apiClient.post('/api/chat/v2/ack', { user_id: meU, ids: ackIds }).then(unwrap).catch(() => undefined);
+  }
+  return { ...res, peer: canonPeer, messages };
+};
+
+/** POST /api/chat/v2/lire — accuse de lecture sans recharger tout le fil. */
+export const marquerLu = (me: string, peer: string) =>
   apiClient
-    .post<{ status?: string; marques?: number }>('/api/chat/read', { peer })
+    .post<{ status?: string; marques?: number }>('/api/chat/v2/lire', { user_id: String(me || ''), peer_id: peer })
     .then(unwrap)
     .catch(() => null);
 
 /**
- * POST /api/chat/send — le lien Zando est facultatif : il rattache la
- * conversation a l'element du marche pour les deux participants. La photo
- * voyage en data URL et reste dans le stock local de la plateforme.
+ * Envoi direct chiffre : le texte et la photo sont scelles avant
+ * l'envoi (format UQENC1.) et postees sur /api/chat/v2/send.
+ * Le lien Zando reste rattache via le contact (zando_item_id deja
+ * enregistre cote serveur) : la route v2 ne lit que recipient/content.
  */
 export const sendChatMessage = async (
   sender: string,
@@ -2558,28 +2802,24 @@ export const sendChatMessage = async (
   zando?: { id?: string | null; title?: string | null },
   image?: string | null,
 ) => {
-  // Texte simple : relais Firestore E2E.
-  // Photo ou lien Zando : REST Render (champs non couverts par les règles FS).
-  if (!image && !zando?.id) {
-    try {
-      const uid = await attendreAuth();
-      await envoyerMessage(chatIdEntre(sender, recipient), uid, sender, recipient, content);
-      return { status: 'ok', sent: true };
-    } catch { /* fallback REST ci-dessous */ }
+  void zando;
+  const meU = String(sender || '').trim().toUpperCase();
+  const pair = await chatCleDuPair(meU, recipient);
+  if (!pair) {
+    throw new Error('Chiffrement impossible : cle publique du destinataire introuvable. Message non envoye (aucun envoi en clair).');
   }
-  return apiClient
-    .post<{ status?: string; sent?: boolean; message_id?: string; blocked?: boolean }>(
-      '/api/chat/send',
-      {
-        sender,
-        recipient,
-        content,
-        ...(zando?.id ? { zando_item_id: zando.id } : {}),
-        ...(zando?.title ? { zando_item_title: zando.title } : {}),
-        ...(image ? { image } : {}),
-      },
-    )
+  const enc = await chatEncPayload(meU, pair.uq, pair.key, { t: content || '', i: image || null });
+  if (!enc) {
+    throw new Error('Chiffrement impossible : cle publique du destinataire introuvable. Message non envoye (aucun envoi en clair).');
+  }
+  await chatEnsureClePubliee(meU);
+  const r = await apiClient
+    .post<{ status?: string; sent?: boolean; message_id?: string | number }>('/api/chat/v2/send', {
+      recipient: pair.uq,
+      content: enc,
+    })
     .then(unwrap);
+  return { status: 'ok', sent: true, message_id: r?.message_id };
 };
 
 /** Signalement d'un interlocuteur : payload de /api/chat/report. */
