@@ -1,4 +1,4 @@
-﻿import { defineConfig } from 'vite';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
@@ -16,9 +16,11 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
-        // api.uqplatform.com pointe encore vers l'ancien service suspendu ;
-        // le service live est uq-platform-api-jzhh.onrender.com.
-        target: 'https://uq-platform-api-jzhh.onrender.com',
+        // Défaut : le service live (api.uqplatform.com pointe encore vers
+        // l'ancien service suspendu, le live est uq-platform-api-jzhh).
+        // Pour les tests locaux contre le Rust sur 127.0.0.1:3000 :
+        //   UQ_API_PROXY=http://127.0.0.1:3000 npm run dev
+        target: process.env.UQ_API_PROXY || 'https://uq-platform-api-jzhh.onrender.com',
         changeOrigin: true,
       },
     },
