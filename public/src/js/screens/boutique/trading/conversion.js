@@ -1,7 +1,7 @@
 /* Conversion BORB ⇄ devise : soldes de la paire, sens, aperçu
  * live au taux officiel, PIN demandé à la confirmation (feuille). */
 
-import { icon, esc, qs } from '../../../core/dom.js?v=3';
+import { icon, esc, qs } from '../../../core/dom.js?v=4';
 import { toast, sheet, pinShake } from '../../../ui/kit.js';
 import { snapshotAgeLabel } from '../../../core/rates.js';
 import { loadWallet, walletBalances, borbPriceUsd, fiatRate, convertAssets, CATALOG_FIAT } from '../../wallet.js?v=12';

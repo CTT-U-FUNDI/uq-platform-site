@@ -3,7 +3,7 @@
  * est une page entière dans #shopbody, aucune popup.
  *   Boutique : vitrine + conversion + P2P + compte + protection.
  *   Marché   : cours + carnets (bourses) + publications + earn + perf. */
-import { icon } from '../../../core/dom.js?v=3';
+import { icon } from '../../../core/dom.js?v=4';
 
 export const GROUPS = {
   boutique: {

@@ -2,7 +2,7 @@
  * officiels, achat en BORB via convertAssets (même moteur que la
  * conversion : local + file de synchro hors-ligne). */
 
-import { icon, esc, on, qs } from '../../../core/dom.js?v=3';
+import { icon, esc, on, qs } from '../../../core/dom.js?v=4';
 import { toast, sheet, pinShake } from '../../../ui/kit.js';
 import { loadWallet, walletBalances, cryptoAssets, cryptoHeld, convertAssets } from '../../wallet.js?v=12';
 

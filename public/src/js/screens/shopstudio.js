@@ -1,5 +1,5 @@
 import { state, save, findMyShop, upsertMyShop, removeMyShop, shopSlug, SHOP_TYPES, DEFAULT_MENU } from '../core/store.js?v=2';
-import { icon, esc, on, qs, qsa, usd } from '../core/dom.js?v=3';
+import { icon, esc, on, qs, qsa, usd } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
 import { toast, confirmDialog, pinShake } from '../ui/kit.js';
 

@@ -7,7 +7,7 @@ import {
   followAdd, followRemove, networkList, networkAccept, networkReject, networkRequest,
   chatReportReponse,
 } from '../core/api.js?v=11';
-import { icon, filled, esc, on, qs, qsa } from '../core/dom.js?v=3';
+import { icon, filled, esc, on, qs, qsa } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
 import { toast, pinShake, askPin, confirmDialog } from '../ui/kit.js';
 
@@ -48,6 +48,14 @@ function unlockPeer(peer) {
   try { sessionStorage.setItem(PEERS_KEY, JSON.stringify([...unlockedPeers])); } catch {}
 }
 const peerPrivate = (t) => !!t && (t.categorie || 'prive') === 'prive';
+/* PIN du chat prive : DESACTIVE par defaut. Les nouvelles conversations
+ * de la categorie « prive » s'ouvrent sans code. Activation manuelle
+ * plus tard dans les parametres du profil (cle locale par compte) :
+ * seul ce drapeau leve met le verrou PIN sur la categorie privee. */
+function chatPinPriveeOn() {
+  try { return localStorage.getItem('uq.chatpinprive.' + myUq()) === '1'; } catch { return false; }
+}
+const peerLocked = (t) => peerPrivate(t) && chatPinPriveeOn();
 let chatQuery = '';
 
 /* base64url <-> ArrayBuffer pour WebAuthn. */
@@ -125,6 +133,48 @@ function catLabel(id) {
 function catIcon(id, cls) {
   const c = CATEGORIES.find((x) => x.id === id);
   return icon(c ? c.icon : 'grid', cls || 'ic16');
+}
+
+/* Petit menu des categories du chat, TOUT EN HAUT (dans la barre fixe).
+ * Ferme par defaut. Au clic, il ouvre une petite liste DANS le flux :
+ * elle pousse les conversations vers le bas, elle ne recouvre rien.
+ * Les categories sont triees par nombre de conversations decroissant
+ * (les vides en dernier), pour rester propre meme avec beaucoup de
+ * conversations. Un appui sur une categorie change la vue et referme. */
+let chatCatOpen = false;
+function chatCatCounts() {
+  const counts = {};
+  contactsCache.forEach((c) => {
+    const k = c.categorie || 'prive';
+    counts[k] = (counts[k] || 0) + 1;
+  });
+  return counts;
+}
+
+function chatCatSorted() {
+  const counts = chatCatCounts();
+  const base = CATEGORIES.filter((c) => c.id !== 'tous');
+  base.sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0) ||
+    CATEGORIES.indexOf(a) - CATEGORIES.indexOf(b));
+  return [{ id: 'tous', label: 'Tous', icon: 'chat', n: contactsCache.length }]
+    .concat(base.map((c) => ({ id: c.id, label: c.label, icon: c.icon, n: counts[c.id] || 0 })));
+}
+
+function chatCatMenu() {
+  const cur = CATEGORIES.find((c) => c.id === currentView) || CATEGORIES[0];
+  return '<div class="chatcatwrap"><button type="button" class="chatcatbtn" data-chatcatbtn ' +
+    'aria-expanded="' + (chatCatOpen ? 'true' : 'false') + '" aria-label="Catégories">' +
+    catIcon(cur.id) + '<span>' + esc(cur.label) + '</span>' +
+    '<span class="chatcatchev">' + icon('chev', 'ic14') + '</span></button>' +
+    (chatCatOpen
+      ? '<div class="chatcatlist" role="menu">' + chatCatSorted().map((c) => {
+          return '<button type="button" class="chatcatitem' + (currentView === c.id ? ' on' : '') +
+            '" data-chatchip="' + c.id + '" role="menuitem" aria-label="' + esc(c.label) + '">' +
+            catIcon(c.id) + '<span class="chatcatlbl">' + esc(c.label) + '</span>' +
+            '<span class="c">' + c.n + '</span></button>';
+        }).join('') + '</div>'
+      : '') +
+    '</div>';
 }
 
 /* ---------- stockage local : contacts + messages ----------
@@ -279,7 +329,13 @@ function poserResumeVocalBridge(fn) {
     window.addEventListener('online', () => { if (resumeVocalBridge) resumeVocalBridge(); });
   }
 }
-const recordingNow = () => !!document.querySelector('.composer.recording');
+const recordingNow = () => !!document.querySelector('.composer.recording:not(.paused)');
+/* Le pont lecture <-> enregistrement est pose par mount() : il doit
+ * toujours recevoir le lecteur qui vient de demarrer, jamais tous les
+ * lecteurs. Sans ce destinataire, le premier play pendant un
+ * enregistrement deja en pause s'arretait immediatement lui-meme :
+ * la 1re ecoute ne partait pas, la 2e marchait. */
+let pauseAllVocalSauf = null;
 const arreterLectures = (sauf) => {
   document.querySelectorAll('audio.msgaudio-h').forEach((o) => { if (o !== sauf && !o.paused) o.pause(); });
 };
@@ -671,28 +727,33 @@ function list() {
     : currentView === 'notifs' ? notifsHtml()
     : threadsHtml(currentView);
   const head = isChatView
-    ? '<div class="tg-brand" style="flex:1;min-width:0;display:flex;align-items:center;gap:10px">' +
-      '<span class="tg-logo">UQ</span>' +
-      '<div style="min-width:0"><b style="font-size:15px;display:block;color:#fff">' +
-        esc(currentView === 'tous' ? 'UQ Chat' : catLabel(currentView)) + '</b>' +
-      '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div></div>' +
-      '<button class="iconbtn" data-notifs aria-label="Notifications" title="Notifications">' + icon('bell') + '</button>' +
-      '<button class="iconbtn" data-contacts aria-label="Contacts et annuaire" title="Contacts">' + icon('contact') + '</button>'
+    ? chatCatMenu() +
+      '<span style="flex:1"></span>' +
+      '<button class="iconbtn" style="align-self:flex-start" data-notifs aria-label="Notifications" title="Notifications">' + icon('bell') + '</button>' +
+      '<button class="iconbtn" style="align-self:flex-start" data-contacts aria-label="Contacts et annuaire" title="Contacts">' + icon('contact') + '</button>'
     : currentView === 'contacts'
-      ? '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
+      ? '<div class="ct-inner">' +
+        '<div style="display:flex;align-items:center;gap:9px">' +
+        '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
         '<div style="flex:1;min-width:0;display:flex;align-items:center;gap:9px"><h1 style="margin:0;display:flex;align-items:center;gap:8px">' +
         '<span style="width:30px;height:30px;border-radius:50%;background:rgba(0,122,255,.18);display:inline-flex;align-items:center;justify-content:center;color:#0a84ff">' +
         icon('contact', 'ic18') + '</span>Contacts</h1>' +
-        '<span class="tiny" style="display:block">' + esc(myUq() || '') + '</span></div>' +
-        '<button class="iconbtn" data-notifs aria-label="Notifications">' + icon('bell') + '</button>'
+        '</div>' +
+        '<button class="iconbtn" data-notifs aria-label="Notifications">' + icon('bell') + '</button></div>' +
+        contactsNavHtml() +
+        '</div>'
       : '<button class="iconbtn" data-chatview aria-label="Chats">' + icon('back') + '</button>' +
         '<h1 style="flex:1">Notifications</h1><span style="width:40px"></span>';
   return '<div class="screen">' +
-    '<div class="shead tg-shead">' + head + '</div>' +
+    '<div class="shead tg-shead">' +
     (isChatView
-      ? '<div class="fld" style="padding:8px 14px 2px">' +
-        '<input class="inp" id="chatq" placeholder="Rechercher un contact…" value="' + esc(chatQuery) + '" autocomplete="off"/></div>'
-      : '') +
+      ? '<div class="tg-inner">' +
+        '<div class="tg-headrow">' + head + '</div>' +
+        '<div class="tg-searchrow"><div class="fld">' +
+        '<input class="inp" id="chatq" placeholder="Rechercher un contact…" value="' + esc(chatQuery) + '" autocomplete="off"/></div></div>' +
+        '</div>'
+      : head) +
+    '</div>' +
     '<div id="threads">' + body + '</div>' +
     (isChatView
       ? '<button class="tg-fab" data-newchat aria-label="Nouveau chat" title="Nouveau chat">' + icon('plus') + '</button>'
@@ -1977,6 +2038,8 @@ export function mount(root, ctx) {
       box.innerHTML = currentView === 'contacts' ? contactsHtml()
         : currentView === 'notifs' ? notifsHtml()
         : threadsHtml(currentView);
+      const catbar = qs('.chatcatwrap', root);
+      if (catbar) catbar.outerHTML = chatCatMenu();
       if (currentView === 'contacts') bindDirectory(root);
     };
     loadContacts(true).then(paintList);
@@ -1998,6 +2061,24 @@ export function mount(root, ctx) {
     on(root, '[data-catopen]', 'click', (el) => {
       currentView = el.dataset.catopen || 'tous';
       window.__uqRender?.();
+    });
+    on(root, '[data-chatcatbtn]', 'click', (el) => {
+      chatCatOpen = !chatCatOpen;
+      el.setAttribute('aria-expanded', chatCatOpen ? 'true' : 'false');
+      const wrap = el.closest('.chatcatwrap');
+      if (wrap) wrap.outerHTML = chatCatMenu();
+    });
+    on(root, '[data-chatchip]', 'click', (el) => {
+      const picked = el.dataset.chatchip || 'tous';
+      chatCatOpen = false;
+      currentView = picked;
+      paintList();
+      const scr = qs('.screen', root);
+      if (scr) scr.scrollTop = 0;
+      const wrap = qs('.chatcatwrap', root);
+      if (wrap) wrap.outerHTML = chatCatMenu();
+      const btn = qs('[data-chatcatbtn]', root);
+      if (btn) btn.setAttribute('aria-expanded', 'false');
     });
     on(root, '[data-chatview]', 'click', () => { currentView = 'tous'; window.__uqRender?.(); });
     on(root, '[data-contacts]', 'click', () => { currentView = 'contacts'; window.__uqRender?.(); });
@@ -2057,7 +2138,7 @@ export function mount(root, ctx) {
       const peerId = el.dataset.thread;
       const t = contactsCache.find((x) => x.peer === peerId);
       /* Conversation « prive » : le code est demande avant d'ouvrir. */
-      if (peerPrivate(t) && !unlockedPeers.has(peerId)) {
+      if (peerLocked(t) && !unlockedPeers.has(peerId)) {
         showPeerLock(root, peerId);
         return;
       }
@@ -2202,6 +2283,20 @@ export function mount(root, ctx) {
   const paint = () => {
     const msgs = threadMsgs[peer] || [];
     if (box) {
+      /* paint() reconstruit toutes les bulles : sans memoire, chaque
+       * rafraichissement (nouveau message, progression d'envoi...)
+       * recree le <audio> et coupe la lecture en cours — d'ou le
+       * vocal qui s'arrete au bout de quelques secondes. On garde
+       * position, vitesse et lecture/pause de chaque bulle touchee,
+       * retrouves par data-mi apres reconstruction. */
+      const keepVocal = new Map();
+      qsa('.vplayer', box).forEach((vp0) => {
+        const a0 = vp0.querySelector('audio');
+        if (a0 && (!a0.paused || a0.currentTime > 0.05)) {
+          const spd0 = vp0.querySelector('.vspeed');
+          keepVocal.set(vp0.dataset.mi, { ct: a0.currentTime, rate: a0.playbackRate || 1, paused: a0.paused, ended: a0.ended, label: spd0 ? spd0.textContent : null });
+        }
+      });
       box.innerHTML = msgs.map((m, i) => (isHiddenMsg(peer, m) ? '' : msgHtml(m, i))).join('');
       box.scrollTop = box.scrollHeight;
       /* Lecteur vocal maison : un seul son a la fois, bouton qui
@@ -2212,7 +2307,11 @@ export function mount(root, ctx) {
         const durEl = vp.querySelector('.vdur');
         const spd = vp.querySelector('.vspeed');
         if (!au || !btn) return;
-        au.playbackRate = 1;
+        const keepK = keepVocal.get(vp.dataset.mi) || null;
+        let keepDone = false;
+        let durSeekFix = false;
+        au.playbackRate = keepK ? (keepK.rate || 1) : 1;
+        if (keepK && keepK.label && spd) spd.textContent = keepK.label;
         spd?.addEventListener('click', (e) => {
           e.stopPropagation();
           au.playbackRate = RATES[(RATES.indexOf(au.playbackRate) + 1) % RATES.length];
@@ -2220,17 +2319,47 @@ export function mount(root, ctx) {
           spd.setAttribute('aria-label', 'Vitesse de lecture : ' + rateLabel(au.playbackRate));
         });
         const setDur = () => { if (durEl) durEl.textContent = fmtDur(au.duration); };
-        au.addEventListener('loadedmetadata', setDur);
-        if (au.duration) setDur();
+        /* WebM de MediaRecorder : Chrome annonce souvent duration=Infinity
+         * tant qu'on n'a pas cherche la fin — barre et duree restaient
+         * a zero. Petit saut force, puis retour a 0 une fois la vraie
+         * duree connue (classique des fichiers MediaRecorder). */
+        const fixWebmDur = () => {
+          if (durSeekFix) return;
+          if (au.duration === Infinity) { durSeekFix = true; try { au.currentTime = 1e7; } catch {} }
+        };
+        const applyKeep = () => {
+          if (!keepK || keepDone) return;
+          keepDone = true;
+          try { if (keepK.ct > 0.05 && Math.abs(au.currentTime - keepK.ct) > 0.3) au.currentTime = keepK.ct; } catch {}
+          au.playbackRate = keepK.rate || 1;
+          if (!keepK.paused && !keepK.ended && au.paused) au.play().catch(() => {});
+        };
+        au.addEventListener('loadedmetadata', () => { fixWebmDur(); setDur(); applyKeep(); try { sync(); } catch {} });
+        au.addEventListener('durationchange', () => {
+          if (durSeekFix && isFinite(au.duration)) {
+            durSeekFix = false;
+            try { au.currentTime = keepK ? (keepK.ct || 0) : 0; } catch {}
+            setDur();
+          }
+        });
+        if (au.duration && isFinite(au.duration)) setDur();
         const sync = () => {
           const playing = !au.paused && !au.ended;
           btn.innerHTML = filled(playing ? 'pause' : 'play');
           btn.setAttribute('aria-label', playing ? 'Pause' : 'Écouter le message vocal');
           vp.classList.toggle('playing', playing);
         };
-        au.addEventListener('play', () => { pauseAllVocal(); sync(); });
+        au.addEventListener('play', () => { pauseAllVocalSauf = au; pauseAllVocal(); pauseAllVocalSauf = null; sync(); });
         au.addEventListener('pause', sync);
-        au.addEventListener('ended', sync);
+        au.addEventListener('ended', () => {
+          /* Fin : on ramene l'affiche a la duree totale et au depart,
+           * pas « 0:00 » de temps restant. */
+          setDur();
+          vp.style.setProperty('--prog', '0%');
+          const bar0 = vp.querySelector('.vprog');
+          if (bar0) bar0.setAttribute('aria-valuenow', '0');
+          sync();
+        });
         au.addEventListener('timeupdate', () => {
           if (durEl && au.duration) durEl.textContent = fmtDur(au.duration - au.currentTime);
           if (au.duration) {
@@ -2257,7 +2386,7 @@ export function mount(root, ctx) {
    * n'ouvre le fil qu'apres verification du code (ou biometrie). */
   loadContacts().then(() => {
     const t = contactsCache.find((x) => x.peer === peer);
-    if (peerPrivate(t) && !unlockedPeers.has(peer)) {
+    if (peerLocked(t) && !unlockedPeers.has(peer)) {
       showPeerLock(root, peer, () => back('/chat'));
       return;
     }
@@ -2556,26 +2685,48 @@ export function mount(root, ctx) {
         }
         const mime = 'audio/webm;codecs=opus';
         if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(mime)) {
-          const wavBlob = pcmVersWav16(pcm, targetRate);
-          const url = URL.createObjectURL(wavBlob);
           try {
-            const audioEl = new Audio(url);
-            const stream = ctx.createMediaStreamDestination();
-            const src = ctx.createMediaElementSource(audioEl);
-            src.connect(stream); src.connect(ctx.destination);
-            const rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 16000 });
+            /* Source = le AudioBuffer DEJA DECODE, jamais un <audio>
+             * branche sur le contexte : un element audio sans load()
+             * explicite ou avec un contexte suspendu donnait un flux
+             * muet, donc un WebM quasi vide envoye au destinataire —
+             * il ne pouvait pas l'ecouter a la 1re ouverture. On joue
+             * le buffer dans un MediaStreamDestination (vitesse 4x
+             * via playbackRate du noeud, comme avant) et on enregistre. */
+            await ctx.resume().catch(() => {});
+            const buf16 = ctx.createBuffer(1, pcm.length, targetRate);
+            const ch16 = buf16.getChannelData(0);
+            for (let i = 0; i < pcm.length; i++) ch16[i] = pcm[i] / 32768;
+            const streamDest = ctx.createMediaStreamDestination();
+            const srcNode = ctx.createBufferSource();
+            srcNode.buffer = buf16;
+            srcNode.playbackRate.value = 4;
+            srcNode.connect(streamDest);
+            /* Pas de liaison aux haut-parleurs : l'envoi passe sans
+             * faire entendre la compression a l'expediteur. */
+            const rec = new MediaRecorder(streamDest.stream, { mimeType: mime, audioBitsPerSecond: 16000 });
             const chunks = [];
             rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) chunks.push(ev.data); };
             const done = new Promise((res, rej) => { rec.onstop = res; rec.onerror = () => rej(new Error('Encodage impossible')); });
-            rec.start(200);
-            audioEl.playbackRate = 4;
             const stopRec = () => { try { if (rec.state !== 'inactive') rec.stop(); } catch {} };
-            audioEl.addEventListener('ended', stopRec);
-            await audioEl.play().catch(stopRec);
+            srcNode.onended = stopRec;
+            rec.start(200);
+            srcNode.start();
             await Promise.race([done, new Promise((res) => setTimeout(() => { stopRec(); res(); }, Math.min(900000, Math.max(30000, Math.round((dur * 1000) / 4) + 30000))))]);
             const blob = new Blob(chunks, { type: mime });
-            if (blob.size) return await blobVersDataUrl(blob);
-          } finally { try { URL.revokeObjectURL(url); } catch {} }
+            /* Verif : un WebM reel contient les octets EBML (1a45dfa3)
+             * et une duree plausible. Sinon on retombe sur le WAV
+             * 8 kHz ci-dessous, jamais sur un fichier vide. */
+            if (blob.size > 100) {
+              const head = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+              /* WebM reel = octets EBML. La duree metadata peut etre
+               * Infinity chez Chrome tant qu'on n'a pas force la
+               * recherche : le lecteur la corrige a l'ecoute
+               * (fixWebmDur). On accepte donc des que l'en-tete est
+               * valide et le fichier non negligeable. */
+              if (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return await blobVersDataUrl(blob);
+            }
+          } catch {}
         }
         const n8 = Math.floor(pcm.length / 2);
         const pcm8 = new Int16Array(n8);
@@ -2597,7 +2748,7 @@ export function mount(root, ctx) {
     const wstr = (o, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i)); };
     wstr(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); wstr(8, 'WAVE'); wstr(12, 'fmt ');
     dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
-    dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true);
+    dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
     wstr(36, 'data'); dv.setUint32(40, pcm.length * 2, true);
     for (let i = 0; i < pcm.length; i++) dv.setInt16(44 + i * 2, pcm[i], true);
     return new Blob([buf], { type: 'audio/wav' });
@@ -3050,7 +3201,9 @@ export function mount(root, ctx) {
   pauseAllVocal = () => {
     if (!mediaStream) return;
     if (!recPaused) setRecPaused(true);
-    else arreterLectures(null); /* deja en pause : la lecture s'arrete net */
+    /* Deja en pause : on coupe les AUTRES lectures, on garde celle
+     * qui vient de demarrer (sinon la 1re ecoute se tue toute seule). */
+    else arreterLectures(pauseAllVocalSauf);
   };
 
   qs('#recsend', root)?.addEventListener('click', () => finishRec());

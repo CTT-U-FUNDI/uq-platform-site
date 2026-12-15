@@ -1,4 +1,4 @@
-import { icon, esc, on, qs } from '../core/dom.js?v=3';
+import { icon, esc, on, qs } from '../core/dom.js?v=4';
 import { back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
 import {

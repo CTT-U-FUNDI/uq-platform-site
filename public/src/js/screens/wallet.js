@@ -6,7 +6,7 @@ import {
   borbNodeSolde, borbNodeTaux, borbNodeCompte, walletsConvert, oracleFiat,
   vaultStatus, vaultSplit, vaultCombine, serverHealth
 } from '../core/api.js?v=9';
-import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js?v=3';
+import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
 import { toast, sheet, pinShake } from '../ui/kit.js';
 import { copyNatif, biometryNatif } from '../core/native.js';

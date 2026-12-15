@@ -1,6 +1,6 @@
 import { start, current, subscribe } from './core/router.js';
 import { state, unreadChats, unreadNotifs } from './core/store.js?v=2';
-import { icon, filled, qs } from './core/dom.js?v=3';
+import { icon, filled, qs } from './core/dom.js?v=4';
 import { closeAll } from './ui/kit.js';
 import { applyTheme, watchTheme } from './core/theme.js';
 import * as feed from './screens/feed.js?v=2';
@@ -8,7 +8,7 @@ import * as shop from './screens/boutique/index.js?v=1';
 import * as listing from './screens/listing.js';
 import * as explorer from './screens/explorer.js';
 import * as wallet from './screens/wallet.js?v=12';
-import * as chat from './screens/chat2.js?v=29';
+import * as chat from './screens/chat2.js?v=30';
 import * as profile from './screens/profile.js';
 import * as studio from './screens/studio.js';
 import * as settings from './screens/settings.js?v=2';

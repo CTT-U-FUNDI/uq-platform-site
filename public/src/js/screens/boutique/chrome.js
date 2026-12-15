@@ -2,7 +2,7 @@
  * natif multi-apps, offres génériques. Chaque module ajoute sa
  * propre navigation ensuite. */
 import { toggleFollow } from '../../core/store.js';
-import { icon, on, qs } from '../../core/dom.js?v=3';
+import { icon, on, qs } from '../../core/dom.js?v=4';
 import { back } from '../../core/router.js';
 import { toast } from '../../ui/kit.js';
 

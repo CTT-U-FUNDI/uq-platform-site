@@ -1,7 +1,7 @@
 /* Corps de pages trading : un builder HTML par sous-menu.
  * bodyFor aiguille tab → page ; les painters vivent dans les modules
  * voisins (market, p2p, conversion, portefeuille, crypto). */
-import { icon, esc } from '../../../core/dom.js?v=3';
+import { icon, esc } from '../../../core/dom.js?v=4';
 
 /* statsRow : KPIs seed — utilisé par le guide des kinds génériques
  * (recopié dans generic.js) et gardé ici pour bodyFor. */

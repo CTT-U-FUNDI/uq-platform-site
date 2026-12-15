@@ -2,7 +2,7 @@ import { state, save, resetAll, fmtUsd, RATE } from '../core/store.js?v=2';
 import { cachedRate, ratesLiveCached, rateValue } from '../core/api.js?v=9';
 import { clearSession, setToken } from '../core/api.js?v=9';
 import { meData, loadMe } from '../core/remote.js';
-import { icon, esc, on, qs } from '../core/dom.js?v=3';
+import { icon, esc, on, qs } from '../core/dom.js?v=4';
 import { back, go } from '../core/router.js';
 import { toast, sheet, confirmDialog } from '../ui/kit.js';
 import { THEMES, setTheme } from '../core/theme.js';
@@ -56,6 +56,9 @@ export function render() {
       '<button class="li" data-pin><span class="ico">' + icon('lock') + '</span>' +
         '<span class="txt"><b>Code du coffre</b><span>4 ou 6 chiffres · modifiable</span></span>' +
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
+      '<div class="li" data-chatpinprive><span class="ico">' + icon('chat') + '</span>' +
+        '<span class="txt"><b>PIN du chat privé</b><span>verrouille la catégorie Privés · désactivé par défaut pour les nouvelles conversations</span></span>' +
+        '<button class="switch ' + ((localStorage.getItem('uq.chatpinprive.' + (localStorage.getItem('uq_number') || '')) === '1') ? 'on' : '') + '" data-chatpinprive-sw aria-label="Activer le PIN du chat privé"></button></div>' +
       '<button class="li" data-privacy-open><span class="ico">' + icon('shield') + '</span>' +
         '<span class="txt"><b>Confidentialité du profil</b><span>qui voit tes infos sur ton profil public</span></span>' +
         '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.7"><path d="M9.5 6l6 6-6 6"/></svg></button>' +
@@ -513,6 +516,21 @@ export function mount(root) {
         toast(err && err.message ? err.message : 'Enregistrement impossible');
       }
     });
+  });
+
+    /* PIN du chat privé : désactivé par défaut. L'activation se fait ici,
+   * dans les paramètres du profil — elle seule met le verrou PIN sur les
+   * conversations de la catégorie « Privés ». Le choix est gardé sur
+   * l'appareil (clé par compte) et envoyé au serveur en préférence. */
+  qs('[data-chatpinprive-sw]', root)?.addEventListener('click', async (e) => {
+    const el = e.currentTarget;
+    const uq = localStorage.getItem('uq_number') || '';
+    const key = 'uq.chatpinprive.' + uq;
+    const onEl = localStorage.getItem(key) !== '1';
+    try { if (onEl) localStorage.setItem(key, '1'); else localStorage.removeItem(key); } catch {}
+    el.classList.toggle('on', onEl);
+    try { await preferencesSet({ uq_number: uq, chat_pin_privee: onEl ? '1' : '0' }); } catch {}
+    toast(onEl ? 'PIN du chat privé activé — catégorie Privés verrouillée' : 'PIN du chat privé désactivé — catégorie Privés ouverte sans code');
   });
 
   qs('[data-reset]', root)?.addEventListener('click', async () => {

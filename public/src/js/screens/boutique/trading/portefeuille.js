@@ -4,7 +4,7 @@
  * Source unique : /api/trading/overview/{uq} (soldes fiat+crypto des
  * multi_wallets) + ledger nœud pour le BORB — la route exclut BORB. */
 
-import { esc, qs } from '../../../core/dom.js?v=3';
+import { esc, qs } from '../../../core/dom.js?v=4';
 import { tradingOverview } from '../../../core/api.js?v=9';
 import { loadWallet, walletBalances, borbPriceUsd, fiatRate } from '../../wallet.js?v=12';
 import { lastSeenLabel } from '../../../core/watchdog.js?v=1';

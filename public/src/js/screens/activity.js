@@ -1,7 +1,7 @@
 import { state, save, markNotifsRead, unreadNotifs, allListings, fmtUsd, fmtFc } from '../core/store.js?v=2';
 import { meData, loadMe, statsData, loadStats, refresh, remoteListings } from '../core/remote.js';
 import { notificationsList, notificationsRead, analyticsWallet, borbBalanceSeries, zandoItemInteractions, hasSession } from '../core/api.js?v=10';
-import { icon, esc, on, qs, compact, usd } from '../core/dom.js?v=3';
+import { icon, esc, on, qs, compact, usd } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
 

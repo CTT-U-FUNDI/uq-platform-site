@@ -2,7 +2,7 @@
  * pay…). Rendu vitrine : hero, stats, guide, offres, tunnel d'onboarding
  * (flows.js). Le kind 'trading' a son propre module dans ./trading/. */
 import { state } from '../../core/store.js?v=2';
-import { icon, filled, esc, stars, on, qs } from '../../core/dom.js?v=3';
+import { icon, filled, esc, stars, on, qs } from '../../core/dom.js?v=4';
 import { mountChrome } from './chrome.js?v=1';
 import { startFlow } from './flows.js?v=1';
 

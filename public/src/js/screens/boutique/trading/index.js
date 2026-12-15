@@ -2,7 +2,7 @@
  * (Boutique / Marché), dispatch des pages et painters.
  * Module enregistré dans ../../index.js pour kind='trading'. */
 import { state } from '../../../core/store.js?v=2';
-import { icon, esc, on, qs } from '../../../core/dom.js?v=3';
+import { icon, esc, on, qs } from '../../../core/dom.js?v=4';
 import { snapshotAgeLabel } from '../../../core/rates.js';
 import { openAllocate, loadWallet, borbPriceUsd } from '../../wallet.js?v=12';
 import { GROUPS, SUB_GROUP, subBarHTML } from './nav.js?v=1';

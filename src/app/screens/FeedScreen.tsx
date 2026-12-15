@@ -374,6 +374,20 @@ export function FeedScreen({ onOpenItem, refreshSignal = 0 }: {
         <button className="tbtn bell" onClick={(e) => openPop('bell', e)} aria-label="Activité"><RefIcon name="bell" /></button>
       </div>
 
+      {/* liste des catégories — visible en haut de l'élément, sans ouvrir l'icône grille */}
+      <nav className="catbar" aria-label="Catégories du flux Zando">
+        <button className={`catchip ${cat === 'all' ? 'on' : ''}`} onClick={() => setCat('all')}>
+          <span aria-hidden="true">✨</span> Tout le flux
+        </button>
+        {categories.map((c) => (
+          <button key={c.id} className={`catchip ${cat === c.id ? 'on' : ''}`} onClick={() => setCat(c.id)}>
+            <span aria-hidden="true">{types.find((t) => t.id === c.id)?.emoji || catEmoji(c.id)}</span>
+            {catLabel(c.id)}
+            <span className="cn">{c.n}</span>
+          </button>
+        ))}
+      </nav>
+
       {/* flux snap-scroll */}
       {loading ? (
         <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--muted,#a8b1c6)', fontSize: 12 }}>

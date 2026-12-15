@@ -2,7 +2,7 @@
  * earn, performance, stats du guide, fiche ordre market/limit.
  * Toutes les données viennent de /api/* — aucun état local. */
 
-import { icon, esc, on, qs } from '../../../core/dom.js?v=3';
+import { icon, esc, on, qs } from '../../../core/dom.js?v=4';
 import { toast, sheet, pinShake } from '../../../ui/kit.js';
 import { snapshotAgeLabel } from '../../../core/rates.js';
 import { lastSeenLabel } from '../../../core/watchdog.js?v=1';

@@ -1,5 +1,5 @@
 import { api } from '../core/api.js?v=10';
-import { icon, esc, qs } from '../core/dom.js?v=3';
+import { icon, esc, qs } from '../core/dom.js?v=4';
 import { back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
 import { meData, loadMe } from '../core/remote.js';

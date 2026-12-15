@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { FeedScreen, bindFeedChat } from './screens/FeedScreen';
-import { ChatScreen } from './_hors_v3/screens/ChatScreen';
 import { MarketScreen } from './_hors_v3/screens/MarketScreen';
 import { ProfileScreen } from './_hors_v3/screens/ProfileScreen';
 import { WalletScreen } from './_hors_v3/screens/WalletScreen';
@@ -123,6 +122,9 @@ export default function App() {
   const kycRequested = typeof window !== 'undefined'
     && new URLSearchParams(window.location.search).get('kyc') === '1';
   const backToSim = (hash = '') => window.location.replace('sim/index.html' + hash);
+  /* Le seul chat de l'app réelle = la sim (chat2.js). L'ancien écran
+   * chat React est archivé dans inaproprier/ : ici on ouvre la sim. */
+  const goSimChat = (peer?: string) => window.location.replace('sim/index.html#/chat' + (peer ? '/' + encodeURIComponent(peer) : ''));
   const [tab, setTab] = useState<Tab>('home');
   const [itemId, setItemId] = useState<string | null>(null);
   const [soloOpen, setSoloOpen] = useState(false);
@@ -132,8 +134,6 @@ export default function App() {
   const zandoTaps = useRef(0);
   const zandoTimer = useRef<number | null>(null);
 
-  const [chatPeer, setChatPeer] = useState<string | null>(null);
-  const [chatItem, setChatItem] = useState<ZandoItem | null>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [playItem, setPlayItem] = useState<ZandoItem | null>(null);
   const [soloInitial, setSoloInitial] = useState<SoloDraft | null>(null);
@@ -155,11 +155,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    bindFeedChat((peer, item) => {
-      setChatPeer(peer || null);
-      setChatItem(item || null);
-      setTab('chat');
-    });
+    bindFeedChat((peer) => { goSimChat(peer); });
   }, []);
 
   /* Après auth + déverrouillage biométrique, toute l'app = frontend
@@ -328,7 +324,7 @@ export default function App() {
           onOpenProfile={() => setTab('profile')}
           onOpenChat={() => setTab('chat')}
           onOpenFeed={() => { setOverlay(null); setTab('home'); }}
-          onMessage={(pseudo) => { setChatPeer(pseudo); setChatItem(null); setTab('chat'); }}
+          onMessage={(pseudo) => goSimChat(pseudo)}
         />
       )}
 
@@ -354,15 +350,6 @@ export default function App() {
           onGoWallet={() => setOverlay('wallet')}
           onEditZando={editZando}
           onCreateZando={openSolo}
-        />
-      )}
-      {!overlay && tab === 'chat' && (
-        <ChatScreen
-          initialPeer={chatPeer}
-          initialItem={chatItem}
-          onPeerConsumed={() => { setChatPeer(null); setChatItem(null); }}
-          onOpenItem={(item) => setItemId(item.id)}
-          onBack={() => setTab('home')}
         />
       )}
       {itemId && (
@@ -409,7 +396,7 @@ export default function App() {
           {TABS.map((t) => (
             <button
               key={t.id}
-              onClick={() => (t.id === 'studio' ? onZandoTap() : setTab(t.id))}
+              onClick={() => (t.id === 'studio' ? onZandoTap() : t.id === 'chat' ? goSimChat() : setTab(t.id))}
               style={{
                 flex: 1, background: 'none', border: 'none', cursor: 'pointer',
                 display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,

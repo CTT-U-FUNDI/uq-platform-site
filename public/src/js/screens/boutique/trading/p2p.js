@@ -3,7 +3,7 @@
  * Toute la logique vit dans mountP2pTab — état clos (pcur,
  * bookOffers, tradeSide) recréé à chaque visite de l'onglet. */
 
-import { icon, esc, on, qs } from '../../../core/dom.js?v=3';
+import { icon, esc, on, qs } from '../../../core/dom.js?v=4';
 import { toast, sheet, pinShake } from '../../../ui/kit.js';
 import { snapshotAgeLabel } from '../../../core/rates.js';
 import { loadWallet, walletBalances, borbPriceUsd, fiatRate, CATALOG_FIAT } from '../../wallet.js?v=12';

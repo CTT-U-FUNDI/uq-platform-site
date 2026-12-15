@@ -1,5 +1,5 @@
 import { state } from '../core/store.js?v=2';
-import { icon, esc, on, qs, compact, usd } from '../core/dom.js?v=3';
+import { icon, esc, on, qs, compact, usd } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';
 import { remoteListings as remote, refresh, loadStats, statsData } from '../core/remote.js';
