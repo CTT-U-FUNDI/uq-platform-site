@@ -99,3 +99,13 @@ export async function shareNatif({ titre = '', texte = '', url = '' }) {
   const ok = await copyNatif(url || texte);
   return ok ? 'copied' : false;
 }
+
+/* Détecte l'app native (Capacitor), pas le navigateur web. */
+export function isNativeApp() {
+  try {
+    const C = window.Capacitor;
+    if (!C) return false;
+    if (typeof C.isNativePlatform === 'function') return !!C.isNativePlatform();
+    return C.platform && C.platform !== 'web';
+  } catch { return false; }
+}

@@ -1,7 +1,7 @@
 import { state, save, findMyShop, upsertMyShop, removeMyShop, shopSlug, SHOP_TYPES, DEFAULT_MENU } from '../core/store.js?v=2';
 import { icon, esc, on, qs, qsa, usd } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
-import { toast, confirmDialog, pinShake } from '../ui/kit.js';
+import { toast, confirmDialog } from '../ui/kit.js';
 
 const EMOJIS = ['🧵', '🏢', '⛪', '✈️', '⚓', '🅿️', '🏥', '💊', '🎓', '🍲', '🛍️', '💈', '🔧', '🌿', '📚', '🎨'];
 const GRADS = [['#4a1d3a', '#0b0a16'], ['#3b2a63', '#0b0a16'], ['#213a5c', '#0b0a16'], ['#163a4a', '#0b0a16'], ['#123f3a', '#0b0a16'], ['#4a2a14', '#0b0a16']];

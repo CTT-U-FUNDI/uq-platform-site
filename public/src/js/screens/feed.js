@@ -1,10 +1,11 @@
 import { state, toggleLike, toggleFollow, unreadNotifs, save, SHOP_TYPES, RATE, setRate } from '../core/store.js?v=2';
-import { CATEGORIES, SUBS, subsOf, SHOPS, ADS, LISTINGS, VIDEOS } from '../data/seed.js';
-import { icon, filled, usd, fc, compact, esc, on, qs, stars, slug } from '../core/dom.js?v=4';
+import { CATEGORIES, subsOf, SHOPS, ADS, LISTINGS, VIDEOS } from '../data/seed.js';
+import { icon, filled, usd, esc, on, qs, slug } from '../core/dom.js?v=4';
 import { go } from '../core/router.js';
 import { toast, popover, sheet, modal, closePop } from '../ui/kit.js';
 import { productPanel, shopPanel, videoPanel, adSlide, shopHero } from '../ui/cards.js';
 import { remoteListings, findListing } from '../core/remote.js';
+import { rememberView } from '../core/viewcache.js';
 import { demandeCreate, zandoItemInteract, zandoItemInteractions, liveRate } from '../core/api.js?v=10';
 import { shareNatif } from '../core/native.js';
 
@@ -275,7 +276,7 @@ export function mount(root, ctx) {
           if (pending.has(el)) return;
           const t = setTimeout(() => {
             pending.delete(el);
-            if (el.isConnected) zandoItemInteract(id, { type: 'view' }).catch(() => {});
+            if (el.isConnected) { zandoItemInteract(id, { type: 'view' }).catch(() => {}); try { rememberView(id, 'listing'); } catch {} }
           }, 3000);
           pending.set(el, t);
         } else {

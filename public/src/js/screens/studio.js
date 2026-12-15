@@ -1,6 +1,7 @@
 import { CATEGORIES, subsOf } from '../data/seed.js';
 import { state, save, addListing } from '../core/store.js?v=2';
-import { icon, esc, on, qs, qsa, usd } from '../core/dom.js?v=4';
+import { icon, esc, on, qs, usd } from '../core/dom.js?v=4';
+import { refusFichier, refusTexte, refusTaille, refusType } from '../core/moderation.js';
 import { go, back } from '../core/router.js';
 import { toast, sheet, pinShake } from '../ui/kit.js';
 import {
@@ -280,6 +281,8 @@ function capture(root) {
 }
 
 function valid(next) {
+  const rt = refusTexte(draft.title, draft.sub, draft.desc);
+  if (rt) { toast(rt); return false; }
   if (next > 3 && !draft.title.trim()) { toast('Ajoute un titre'); return false; }
   if (next > 4 && !draft.promo && !(Number(draft.price) > 0)) { toast('Ajoute un prix ou passe en promotion'); return false; }
   return true;
@@ -653,6 +656,12 @@ async function compressVideo(file) {
 
 async function ingest(file) {
   try {
+    const rf = refusFichier(file);
+    if (rf) { toast(rf); return; }
+    const rt = refusTaille(file.size || 0);
+    if (rt) { toast(rt); return; }
+    const rty = refusType(file.type);
+    if (rty) { toast(rty); return; }
     if (file.type.startsWith('video/')) {
       let m = await videoMeta(file);
       toast('Compression de la vidéo…');
@@ -996,6 +1005,8 @@ function handleEditorAction(ov, act) {
 function addTextLayer(ov, text) {
   text = String(text || '').trim();
   if (!text) { toast('Écris un texte d’abord'); return; }
+  const rt = refusTexte(text);
+  if (rt) { toast(rt); return; }
   const e = draft.media.edits;
   const n = (e.texts || []).length;
   e.texts = e.texts || [];
@@ -1465,6 +1476,8 @@ async function bakePoster(posterSrc, e) {
 
 function requestPublish() {
   capture(document.querySelector('.studio') || document);
+  const rt = refusTexte(draft.title, draft.sub, draft.desc);
+  if (rt) { toast(rt); return; }
   if (!draft.title.trim()) { toast('Ajoute un titre'); return; }
   if (!draft.promo && !(Number(draft.price) > 0)) { toast('Ajoute un prix ou passe en promotion'); return; }
   askPublishPin((ok) => { if (ok) void publish(); });

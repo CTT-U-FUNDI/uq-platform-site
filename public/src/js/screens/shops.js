@@ -1,8 +1,7 @@
 import { SHOPS } from '../data/seed.js';
-import { myShops, upsertMyShop } from '../core/store.js?v=2';
-import { meData } from '../core/remote.js';
+import { myShops } from '../core/store.js?v=2';
 import { shopsList } from '../core/api.js?v=9';
-import { icon, filled, esc, on, qs } from '../core/dom.js?v=4';
+import { icon, esc, on, qs } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
 import { openSiteEditorV2 } from '../core/native.js';
 

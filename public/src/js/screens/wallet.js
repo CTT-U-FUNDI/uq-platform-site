@@ -1,4 +1,4 @@
-import { state, save, unlockVault, lockVault, vaultOpen, fmtUsd, fmtFc, RATE, setRate } from '../core/store.js?v=2';
+import { state, save, unlockVault, lockVault, vaultOpen, RATE, setRate } from '../core/store.js?v=2';
 import { meData, loadMe } from '../core/remote.js';
 import {
   borbBalance, accountWallets, walletCurrencies, walletTransfers,
@@ -6,7 +6,7 @@ import {
   borbNodeSolde, borbNodeTaux, borbNodeCompte, walletsConvert, oracleFiat,
   vaultStatus, vaultSplit, vaultCombine, serverHealth
 } from '../core/api.js?v=9';
-import { icon, filled, esc, on, qs, usd, fc, compact } from '../core/dom.js?v=4';
+import { icon, esc, on, qs, usd } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
 import { toast, sheet, pinShake } from '../ui/kit.js';
 import { copyNatif, biometryNatif } from '../core/native.js';
@@ -672,7 +672,7 @@ function loadQrLib() {
   if (window.qrcode) return Promise.resolve(true);
   if (!qrLibPromise) qrLibPromise = new Promise((res) => {
     const s = document.createElement('script');
-    s.src = 'https://uq-borb-node-r5q8.onrender.com/vendor/qrcode.min.js';
+    s.src = '/src/vendor_qrcode.min.js';
     s.onload = () => res(!!window.qrcode);
     s.onerror = () => res(false);
     document.head.appendChild(s);

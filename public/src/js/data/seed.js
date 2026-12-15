@@ -36,7 +36,7 @@ export const ADMINS = [
 
 export const SHOPS = [
   {
-    slug: 'uqplays', name: 'UQ Plays', emoji: '🎬', kind: 'plays',
+    slug: 'uqplays', name: 'UQZ Plays', emoji: '🎬', kind: 'plays',
     media: 'video', updated: 'il y a 42 min', admins: 5, level: 4, rating: 4.9, ratingCount: 1240,
     subtitle: 'Monétise tes contenus YouTube, TikTok, Facebook.',
     slogan: 'Ton contenu, ta chaîne, ton prix à la seconde.',
@@ -61,7 +61,7 @@ export const SHOPS = [
     ]
   },
   {
-    slug: 'wifi', name: 'UQ Wifi', emoji: '📶', kind: 'wifi',
+    slug: 'wifi', name: 'UQZ Connect', emoji: '📶', kind: 'wifi',
     media: 'photo', updated: 'il y a 2 h', admins: 3, level: 3, rating: 4.7, ratingCount: 640,
     subtitle: 'Connexion partagée, code envoyé après paiement séquestré.',
     slogan: 'Ta connexion devient un revenu.',
@@ -86,7 +86,7 @@ export const SHOPS = [
     ]
   },
   {
-    slug: 'trading', name: 'UQ Trading', emoji: '📈', kind: 'trading',
+    slug: 'trading', name: 'UQZ Trading', emoji: '📈', kind: 'trading',
     media: 'video', updated: 'il y a 15 min', admins: 4, level: 4, rating: 5.0, ratingCount: 980,
     subtitle: 'Lot de 50 BORB au taux du carnet, remise sécurisée.',
     slogan: 'Acheter ou vendre du BORB, en P2P fiat.',
@@ -110,7 +110,7 @@ export const SHOPS = [
     ]
   },
   {
-    slug: 'mobilemoney', name: 'UQ Mobile Money', emoji: '💸', kind: 'money',
+    slug: 'mobilemoney', name: 'UQZ Mobile Money', emoji: '💸', kind: 'money',
     media: 'photo', updated: 'il y a 1 h', admins: 3, level: 4, rating: 4.6, ratingCount: 520,
     subtitle: 'Dépôt ou retrait en moins de deux minutes, frais fixes.',
     slogan: 'La monnaie mobile, sans quitter UQ.',
@@ -133,7 +133,7 @@ export const SHOPS = [
     ]
   },
   {
-    slug: 'pay', name: 'UQ Pay', emoji: '⚡', kind: 'pay',
+    slug: 'pay', name: 'UQZ Pay', emoji: '⚡', kind: 'pay',
     media: 'video', updated: 'il y a 8 min', admins: 3, level: 4, rating: 5.0, ratingCount: 410,
     subtitle: 'Encaissement à la seconde, reversement 24 h, reçus auto.',
     slogan: 'Sois payé à la seconde, sans quitter le flux.',
@@ -248,7 +248,7 @@ export const THREADS = [
     ]
   },
   {
-    id: 't3', name: 'UQ Pay', emoji: '⚡', time: 'lun.', unread: 1,
+    id: 't3', name: 'UQZ Pay', emoji: '⚡', time: 'lun.', unread: 1,
     messages: [
       { me: false, txt: 'Paiement reçu : 14,25 $ séquestrés sur la commande L-1003.', time: 'lun.' }
     ]

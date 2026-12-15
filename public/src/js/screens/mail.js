@@ -3,9 +3,9 @@
  * Envoi UQ : POST /api/mail/send avec la session JWT (le serveur prend
  * l'expéditeur dans le jeton). L'adresse lue est l'identité UQ du compte
  * (prenom@zando.uq / @ufundi.uq), jamais une adresse inventee. */
-import { icon, esc, on, qs, qsa } from '../core/dom.js?v=4';
+import { icon, esc, on, qs } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
-import { toast, toastErreur, toastSaisie, closeAll } from '../ui/kit.js';
+import { toast, toastErreur, toastSaisie } from '../ui/kit.js';
 import { hasSession } from '../core/api.js?v=10';
 
 const FOLDERS = [

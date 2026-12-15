@@ -1,5 +1,5 @@
 import { start, current, subscribe } from './core/router.js';
-import { state, unreadChats, unreadNotifs } from './core/store.js?v=2';
+import { unreadChats, unreadNotifs } from './core/store.js?v=2';
 import { icon, filled, qs } from './core/dom.js?v=4';
 import { closeAll } from './ui/kit.js';
 import { applyTheme, watchTheme } from './core/theme.js';
@@ -20,7 +20,7 @@ import * as uprofile from './screens/uprofile.js';
 import * as myshop from './screens/myshop.js';
 import * as shops from './screens/shops.js';
 import * as shopstudio from './screens/shopstudio.js';
-import { hasSession, clearSession } from './core/api.js?v=9';
+import { hasSession } from './core/api.js?v=9';
 import { secureNatif } from './core/native.js';
 import { startOutboxWorker } from './core/remote.js';
 import { startRateEngine } from './core/rates.js?v=2';

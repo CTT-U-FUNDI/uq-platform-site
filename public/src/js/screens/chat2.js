@@ -4,7 +4,7 @@ import {
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite, chatV2Ack,
   chatV2InviteRespond, chatV2Notifs, chatV2Known, chatV2Discover, chatV2Action,
   pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
-  followAdd, followRemove, networkList, networkAccept, networkReject, networkRequest,
+  followAdd, networkList, networkAccept, networkReject, networkRequest,
   chatReportReponse,
 } from '../core/api.js?v=11';
 import { icon, filled, esc, on, qs, qsa } from '../core/dom.js?v=4';
@@ -1787,7 +1787,7 @@ function openMsgMenu(root, bubble, peer) {
     });
   }
   item('share', 'Partager', async () => {
-    const data = { title: 'UQ Chat', text: m.txt || (m.image ? 'Photo' : 'Message vocal') };
+    const data = { title: 'UQZ Chat', text: m.txt || (m.image ? 'Photo' : 'Message vocal') };
     if (m.image) data.url = m.image;
     try { if (navigator.share) await navigator.share(data); else if (m.txt) await navigator.clipboard.writeText(m.txt); }
     catch {}

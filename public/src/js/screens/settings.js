@@ -1,4 +1,4 @@
-import { state, save, resetAll, fmtUsd, RATE } from '../core/store.js?v=2';
+import { state, save, resetAll, RATE } from '../core/store.js?v=2';
 import { cachedRate, ratesLiveCached, rateValue } from '../core/api.js?v=9';
 import { clearSession, setToken } from '../core/api.js?v=9';
 import { meData, loadMe } from '../core/remote.js';
