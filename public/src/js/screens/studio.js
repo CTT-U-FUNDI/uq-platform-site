@@ -119,11 +119,11 @@ function body() {
         badges
       : '<div class="reticle"></div><span class="big" id="bigemoji">' + draft.emoji + '</span><span class="hud">● APERÇU</span>';
     return '<h2 style="font-size:16px;margin-bottom:4px">Photo ou vidéo</h2>' +
-      '<p class="small" style="margin:0 0 12px">Photo, ou vidéo de <b>30 secondes maximum</b>. Après la capture, l’éditeur s’ouvre tout seul.</p>' +
+      '<p class="small" style="margin:0 0 12px">Photo, ou vidéo de <b>90 secondes maximum</b>. Après la capture, l’éditeur s’ouvre tout seul.</p>' +
       '<div class="stage ' + (m ? 'filled' : '') + '" id="mediastage">' + preview + '</div>' +
       '<div class="medbtns">' +
         '<button class="btn ghost" type="button" data-cam="photo">' + icon('studio') + ' Photo</button>' +
-        '<button class="btn ghost" type="button" data-cam="video">' + icon('play') + ' Vidéo ≤ 30 s</button>' +
+        '<button class="btn ghost" type="button" data-cam="video">' + icon('play') + ' Vidéo ≤ 90 s</button>' +
         '<label class="btn ghost" for="f-gallery">' + icon('plus') + ' Galerie</label>' +
         (m ? '<button class="btn ghost" type="button" data-edit="1" style="border-color:#a855f7;color:#d9bcff">' + icon('sparkle') + ' Modifier</button>' : '') +
       '</div>' +
@@ -467,7 +467,7 @@ function openNativeFilePicker(accept) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Médias (30 s max)                                                   */
+/* Médias (90 s max)                                                   */
 /* ------------------------------------------------------------------ */
 function readImage(file) {
   return new Promise((resolve, reject) => {
@@ -512,15 +512,34 @@ function videoMeta(file) {
       resolve({ url, duration: Math.round(duration), poster: c.toDataURL('image/jpeg', 0.7) });
     };
     v.onloadedmetadata = () => {
-      duration = v.duration;
-      /* 30 s maximum, marge de 0,5 s pour l'arrondi. */
-      if (!isFinite(duration) || duration <= 0 || duration > 30.5) {
-        URL.revokeObjectURL(url);
-        reject(new Error(!isFinite(duration) || duration <= 0 ? 'video' : 'long'));
-        return;
-      }
-      try { v.currentTime = Math.min(0.4, duration / 2); } catch (e) { finish(); }
-      setTimeout(finish, 1800);
+      const demarrer = (d) => {
+        duration = d;
+        /* 90 s maximum, marge de 0,5 s pour l'arrondi. */
+        if (!isFinite(duration) || duration <= 0 || duration > 90.5) {
+          URL.revokeObjectURL(url);
+          reject(new Error(!isFinite(duration) || duration <= 0 ? 'video' : 'long'));
+          return;
+        }
+        try { v.currentTime = Math.min(0.4, duration / 2); } catch (e) { finish(); }
+        setTimeout(finish, 1800);
+      };
+      if (isFinite(v.duration) && v.duration > 0) { demarrer(v.duration); return; }
+      /* WebM MediaRecorder annonce souvent Infinity : un saut force le
+       * navigateur a calculer la vraie duree (durationchange/seeked). */
+      let force = false;
+      const surDuree = () => {
+        if (force) return;
+        if (isFinite(v.duration) && v.duration > 0) { force = true; demarrer(v.duration); }
+      };
+      v.addEventListener('durationchange', surDuree);
+      v.addEventListener('seeked', surDuree);
+      try { v.currentTime = 1e7; } catch (e) { demarrer(v.duration); }
+      setTimeout(() => {
+        if (!force) {
+          URL.revokeObjectURL(url);
+          reject(new Error(!isFinite(v.duration) || v.duration <= 0 ? 'video' : 'long'));
+        }
+      }, 1600);
     };
     v.onseeked = finish;
     v.onerror = () => { URL.revokeObjectURL(url); reject(new Error('video')); };
@@ -528,11 +547,125 @@ function videoMeta(file) {
   });
 }
 
+/* Compresse une video avant l'envoi : fichier WebM plus leger, image
+ * jusqu'a 960 px de grand cote, debit adapte a la duree pour rester
+ * sous ~10 Mo. Le son d'origine est conserve si le navigateur le permet.
+ * Retourne un nouveau File seulement s'il est plus leger que l'original. */
+const VIDEO_MAX_SECS = 90;
+const VIDEO_MAX_DIM = 960;
+const VIDEO_TARGET_BYTES = 10_000_000;
+
+function recorderMime() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidats = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  return candidats.find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+}
+
+async function compressVideo(file) {
+  const mime = recorderMime();
+  if (!mime) return null;
+  const url = URL.createObjectURL(file);
+  const v = document.createElement('video');
+  v.preload = 'auto';
+  v.playsInline = true;
+  v.src = url;
+  let actx = null;
+  let interval = null;
+  let raf = 0;
+  try {
+    await new Promise((res, rej) => {
+      v.onloadedmetadata = res;
+      v.onerror = () => rej(new Error('video'));
+    });
+    const dur = v.duration;
+    if (!isFinite(dur) || dur <= 0 || dur > VIDEO_MAX_SECS + 0.5) return null;
+    const vw = v.videoWidth || 640;
+    const vh = v.videoHeight || 360;
+    const s = Math.min(1, VIDEO_MAX_DIM / Math.max(vw, vh));
+    const cw = Math.max(2, Math.round((vw * s) / 2) * 2);
+    const ch = Math.max(2, Math.round((vh * s) / 2) * 2);
+    const audioBps = 64_000;
+    const budget = Math.max(1_500_000, VIDEO_TARGET_BYTES - (dur * audioBps) / 8);
+    const vbps = Math.min(2_200_000, Math.max(300_000, Math.floor((budget * 8) / dur / 1000) * 1000));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, cw, ch);
+
+    const stream = canvas.captureStream(30);
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        actx = new AC();
+        const srcNode = actx.createMediaElementSource(v);
+        const dest = actx.createMediaStreamDestination();
+        srcNode.connect(dest);
+        if (actx.state === 'suspended') { try { await actx.resume(); } catch (e) {} }
+        dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+      }
+    } catch (e) { actx = null; }
+
+    const draw = () => {
+      if (v.ended || v.currentTime >= dur - 0.01) return;
+      ctx.drawImage(v, 0, 0, cw, ch);
+      if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(draw);
+    };
+    v.addEventListener('playing', draw);
+    /* On demarre la lecture avant l'enregistreur : si le navigateur la
+     * refuse (pas de geste utilisateur), rien ne reste ouvert. */
+    try { await v.play(); } catch (e) { return null; }
+    const chunks = [];
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: vbps, audioBitsPerSecond: audioBps });
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    const stopped = new Promise((res) => { rec.onstop = res; });
+    rec.start(1000);
+    interval = setInterval(() => {
+      if (!v.ended && !v.paused) ctx.drawImage(v, 0, 0, cw, ch);
+    }, 33);
+    await new Promise((res) => {
+      let fini = false;
+      const fin = () => { if (!fini) { fini = true; res(); } };
+      v.addEventListener('ended', fin, { once: true });
+      v.addEventListener('error', fin, { once: true });
+      setTimeout(fin, (dur + 2) * 1000);
+    });
+    clearInterval(interval);
+    cancelAnimationFrame(raf);
+    if (rec.state !== 'inactive') rec.stop();
+    await stopped;
+    const blob = new Blob(chunks, { type: 'video/webm' });
+    if (blob.size < 5000 || blob.size >= file.size) return null;
+    const base = (file.name || 'video').replace(/\.[^.]+$/, '');
+    return new File([blob], base + '.webm', { type: 'video/webm', lastModified: Date.now() });
+  } catch (e) {
+    return null;
+  } finally {
+    if (interval) clearInterval(interval);
+    if (raf) cancelAnimationFrame(raf);
+    try { v.pause(); } catch (e) {}
+    try { if (actx) await actx.close(); } catch (e) {}
+    URL.revokeObjectURL(url);
+  }
+}
+
 async function ingest(file) {
   try {
     if (file.type.startsWith('video/')) {
-      const m = await videoMeta(file);
-      draft.media = { type: 'video', src: m.url, poster: m.poster, duration: m.duration, name: file.name, edits: freshEdits() };
+      let m = await videoMeta(file);
+      toast('Compression de la vidéo…');
+      const light = await compressVideo(file).catch(() => null);
+      if (light) {
+        try {
+          const m2 = await videoMeta(light);
+          URL.revokeObjectURL(m.url);
+          m = m2;
+          file = light;
+        } catch (e) { /* on garde l'original */ }
+      }
+      draft.media = { type: 'video', src: m.url, poster: m.poster, duration: m.duration, name: file.name, file, edits: freshEdits() };
       toast('Vidéo de ' + m.duration + ' s — ouverture de l’éditeur');
       openEditor();
     } else if (file.type.startsWith('image/')) {
@@ -546,7 +679,7 @@ async function ingest(file) {
     }
     window.__uqRender?.();
   } catch (err) {
-    toast(err.message === 'long' ? 'Vidéo trop longue · 30 s maximum' : 'Impossible de lire ce fichier');
+    toast(err.message === 'long' ? 'Vidéo trop longue · 90 s maximum' : 'Impossible de lire ce fichier');
   }
 }
 
@@ -562,7 +695,7 @@ function attachAudioFile(file, isBed) {
   const a = new Audio();
   a.preload = 'metadata';
   a.onloadedmetadata = () => {
-    const item = { name: file.name || 'Son', url, duration: Math.round(a.duration || 0) };
+    const item = { name: file.name || 'Son', url, file, duration: Math.round(a.duration || 0) };
     if (isBed) draft.audioBed = item;
     else if (draft.media) { draft.media.edits.audio = item; toast('Son ajouté à la vidéo'); }
     else { draft.audioBed = item; toast('Son de fond ajouté'); }
@@ -599,7 +732,7 @@ function openEditor() {
     '<div class="ed-top">' +
       '<button class="iconbtn" data-ed-close aria-label="Fermer">' + icon('close') + '</button>' +
       '<div style="flex:1;text-align:center"><b style="font-size:14px">Éditeur</b>' +
-      '<div class="tiny">' + (m.type === 'video' ? 'Vidéo ' + m.duration + ' s' : 'Photo') + ' · 30 s max</div></div>' +
+      '<div class="tiny">' + (m.type === 'video' ? 'Vidéo ' + m.duration + ' s' : 'Photo') + ' · 90 s max</div></div>' +
       '<span style="width:38px"></span>' +
     '</div>' +
     '<div class="ed-stage" id="ed-stage"></div>' +
@@ -880,7 +1013,7 @@ function pickEditorAudio(file) {
   const a = new Audio();
   a.preload = 'metadata';
   a.onloadedmetadata = () => {
-    m.edits.audio = { name: file.name || 'Son', url, duration: Math.round(a.duration || 0), _el: a };
+    m.edits.audio = { name: file.name || 'Son', url, file, duration: Math.round(a.duration || 0), _el: a };
     a.loop = true;
     a.play().catch(() => {});
     toast('Son ajouté · volume/vitesse réglables');
@@ -901,7 +1034,7 @@ function pickPip(file) {
       type: isVid ? 'video' : 'image', src: url, x: 50, y: 50, w: 30, rot: 0,
       poster: extra && extra.poster, duration: extra && extra.duration
     };
-    if (isVid && extra && extra.duration > 30.5) toast('PIP limité à 30 s aussi');
+    if (isVid && extra && extra.duration > 90.5) toast('PIP limité à 90 s aussi');
     paintStage(qs('#ed-ov'));
     buildPanel(qs('#ed-ov'), 'pip');
   };
@@ -1402,15 +1535,54 @@ async function verifyPublishPin(code) {
   }
 }
 
+/* Refus définitif du serveur (4xx) : inutile de réessayer.
+ * 408 (délai) et 429 (trop de requêtes) restent temporaires. */
+function refusDefinitif(e) {
+  const s = e && e.status;
+  return !!(s >= 400 && s < 500 && s !== 408 && s !== 429);
+}
+function messageRefus(e) {
+  if (e && e.status === 413) return 'Vidéo ou son trop lourd pour le serveur · raccourcis la vidéo puis réessaie';
+  return 'Publication refusée : ' + ((e && e.message) || 'erreur serveur');
+}
+
 async function publish() {
-  const isService = draft.type === 'service';
   const edits = draft.media && draft.media.edits ? draft.media.edits : null;
 
-  /* ---- 1. LOCAL D'ABORD : l'annonce existe immédiatement ---- */
-  const id = 'L-' + Date.now().toString().slice(-6);
+  /* ---- 1. Charge utile d'abord : média absent ou trop lourd = arrêt
+   * net, rien n'est publié. ---- */
+  let payload;
+  try {
+    payload = await buildPayload();
+  } catch (e) {
+    toast(e.message || 'Média impossible à envoyer');
+    return;
+  }
+
+  /* ---- 2. Serveur si en ligne. Un refus définitif (4xx, ex. 413
+   * média trop lourd pour l'ancienne limite) affiche une erreur claire,
+   * ne crée aucune annonce locale et n'ajoute rien à la file. ---- */
   const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
-  /* Les objets Audio/éléments DOM ne sont pas sérialisables : on les
-   * retire avant de persister l'annonce dans le store. */
+  let itemId = null;
+  let published = false;
+  if (online) {
+    try {
+      const { zandoItemCreate, zandoItemPublish } = await import('../core/api.js?v=9');
+      const created = await zandoItemCreate(payload);
+      itemId = (created && (created.item_id || created.id)) || null;
+      if (itemId) {
+        try { await zandoItemPublish(itemId); published = true; }
+        catch { /* publication seule : reprise par la file */ }
+      }
+    } catch (e) {
+      if (refusDefinitif(e)) { toast(messageRefus(e)); return; }
+      /* réseau ou 5xx : l'annonce part en file d'attente */
+    }
+  }
+  const synced = !!(itemId && published);
+
+  /* ---- 3. Annonce locale (données sérialisables uniquement) ---- */
+  const id = 'L-' + Date.now().toString().slice(-6);
   const cleanEdits = edits ? {
     ...edits,
     texts: (edits.texts || []).map((t) => ({ ...t })),
@@ -1422,8 +1594,9 @@ async function publish() {
       ? { type: 'video', src: draft.media.src, poster: draft.media.poster, duration: draft.media.duration, edits: cleanEdits }
       : { type: 'image', src: draft.media.src, edits: cleanEdits })
     : null;
+  const bed = draft.audioBed;
   const item = {
-    id, remoteId: null, emoji: draft.emoji, title: draft.title.trim(),
+    id, remoteId: itemId, emoji: draft.emoji, title: draft.title.trim(),
     price: draft.promo ? 0 : (Number(draft.price) || 0), promo: draft.promo,
     cat: draft.cat, sub: draft.sub, seller: 'moi', mine: true, kind: draft.type,
     place: draft.place, distance: 0, online: true,
@@ -1431,72 +1604,97 @@ async function publish() {
     gradient: GRADS[Math.floor(Math.random() * GRADS.length)],
     rating: 5, likes: 0, views: 1,
     media: mediaObj,
-    audioBed: draft.audioBed || null,
-    /* 'pending' = publiée en local, synchro serveur en cours ;
-     * 'done' = confirmée par le backend ; 'failed' = abandonnée après TTL. */
-    sync: 'pending'
+    audioBed: bed ? { name: bed.name, url: bed.url, duration: bed.duration } : null,
+    /* 'pending' = envoi/synchro en cours ; 'done' = confirmée par le
+     * serveur ; 'failed' = refusée ou abandonnée après TTL. */
+    sync: synced ? 'done' : 'pending'
   };
   addListing(item);
   state.notifs.unshift({
-    id: 'n' + Date.now(), kind: 'sys', title: 'Annonce publiée : ' + item.title,
-    meta: online ? 'UQ · visible dans le flux' : 'Hors ligne · sera synchronisée',
+    id: 'n' + Date.now(), kind: 'sys',
+    title: (synced ? 'Annonce publiée : ' : 'Annonce enregistrée : ') + item.title,
+    meta: synced ? 'UQ · visible dans le flux' : 'Envoi au serveur en attente',
     when: 'à l’instant', unread: true, route: '/listing/' + id
   });
-  save();
 
-  /* ---- 2. Charge utile serveur ---- */
-  const payload = await buildPayload(item);
-
-  /* ---- 3. Sync : immédiate si en ligne, sinon file d'attente ---- */
-  let synced = false;
-  if (online) {
-    try {
-      const { zandoItemCreate, zandoItemPublish } = await import('../core/api.js?v=9');
-      const created = await zandoItemCreate(payload);
-      const itemId = created && (created.item_id || created.id);
-      if (itemId) { try { await zandoItemPublish(itemId); } catch {} }
-      item.remoteId = itemId || null;
-      item.sync = 'done';
-      synced = true;
-      /* la position déclarée rejoint la mini ville UQ */
-      if (draft.geo) {
-        try {
-          const uq = localStorage.getItem('uq_number') || '';
-          await positionsSync([{ uq, latitude: draft.geo.lat, longitude: draft.geo.lon, precision_m: draft.geo.acc || 0 }]);
-          await presenceUpdate(draft.geo.lat, draft.geo.lon).catch(() => {});
-        } catch {}
-      }
-    } catch (e) { synced = false; }
-  }
+  /* ---- 4. File d'attente : publication seule si l'annonce existe déjà
+   * côté serveur, sinon l'annonce complète. ---- */
   if (!synced) {
     state.outbox = state.outbox || [];
-    state.outbox.push({ payload, localId: id, ts: Date.now() });
-    save();
+    state.outbox.push(itemId
+      ? { remoteId: itemId, localId: id, ts: Date.now() }
+      : { payload, localId: id, ts: Date.now() });
+  }
+  save();
+
+  /* la position déclarée rejoint la mini ville UQ */
+  if (synced && draft.geo) {
+    try {
+      const uq = localStorage.getItem('uq_number') || '';
+      await positionsSync([{ uq, latitude: draft.geo.lat, longitude: draft.geo.lon, precision_m: draft.geo.acc || 0 }]);
+      await presenceUpdate(draft.geo.lat, draft.geo.lon).catch(() => {});
+    } catch {}
   }
 
   step = 1;
   draft = fresh();
   if (synced) toast('Publié · ton annonce est dans le flux');
-  else toast('Publié hors ligne · synchro automatique au retour du réseau');
+  else toast(itemId ? 'Annonce enregistrée · publication en attente' : 'Annonce enregistrée · envoi au serveur en attente');
   go('/feed');
 }
 
-async function buildPayload(item) {
+/* Convertit un fichier choisi dans l'appareil en data:URL envoyable au
+ * serveur. Un blob: local n'est pas lisible par le serveur : avant, la
+ * vidéo n'était envoyée que par son affiche et le son jamais. Le type
+ * MIME vient du fichier lui-même. */
+async function blobToDataUrl(blob, typeRepli) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = '';
+  const bloc = 0x8000;
+  for (let i = 0; i < bytes.length; i += bloc) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + bloc));
+  }
+  return 'data:' + (blob.type || typeRepli || 'application/octet-stream') + ';base64,' + btoa(bin);
+}
+async function mediaToDataUrl(source, typeRepli) {
+  if (!source) return '';
+  if (typeof source === 'string') {
+    if (source.startsWith('data:')) return source;
+    if (source.startsWith('blob:')) {
+      const r = await fetch(source);
+      if (!r.ok) throw new Error('Média local illisible');
+      return blobToDataUrl(await r.blob(), typeRepli);
+    }
+    return source; /* adresse distante déjà envoyable */
+  }
+  if (source instanceof Blob) return blobToDataUrl(source, typeRepli);
+  return '';
+}
+
+/* Plafond client sous la limite serveur (20 Mo JSON), marge comprise. */
+const ENVOI_MAX_CHARS = 15500000;
+
+async function buildPayload() {
   const isService = draft.type === 'service';
   const edits = draft.media && draft.media.edits ? draft.media.edits : null;
-  /* média envoyable : dataURL image, ou affiche dataURL pour une vidéo
-   * (le blob: local n'est pas résolvable par le serveur). */
-  let mediaUrl = '';
+  /* Média envoyable : la vraie vidéo, pas seulement son affiche, et le
+   * son ajouté (éditeur ou fond). Le serveur garde les entrées telles
+   * quelles dans media_urls et le flux les rejoue (remote.js). */
+  const entries = [];
   if (draft.media) {
-    mediaUrl = draft.media.type === 'image' ? draft.media.src : (draft.media.poster || '');
+    if (draft.media.type === 'video') {
+      const src = await mediaToDataUrl(draft.media.file || draft.media.src, 'video/webm');
+      if (src) entries.push({ type: 'video', src, poster: draft.media.poster || '', duration: draft.media.duration || 0 });
+    } else {
+      const src = await mediaToDataUrl(draft.media.src, 'image/jpeg');
+      if (src) entries.push({ type: 'image', src });
+    }
   }
-  /* piste audio jointe en seconde entrée si elle tient dans les limites */
-  const urls = [];
-  if (mediaUrl) urls.push(mediaUrl);
-  const bed = draft.audioBed;
-  if (bed && bed.url && bed.url.startsWith('data:') && bed.url.length < 900000) urls.push(bed.url);
-  const edAudio = edits && edits.audio;
-  if (edAudio && edAudio.url && edAudio.url.startsWith('data:') && edAudio.url.length < 900000 && !urls.includes(edAudio.url)) urls.push(edAudio.url);
+  const chosenAudio = (edits && edits.audio) || draft.audioBed;
+  if (chosenAudio) {
+    const src = await mediaToDataUrl(chosenAudio.file || chosenAudio.url, 'audio/mpeg');
+    if (src) entries.push({ type: 'audio', src, name: chosenAudio.name || 'Son' });
+  }
 
   /* État/durée/éditorial rejoignent la description pour rester visibles. */
   const extras = [
@@ -1533,7 +1731,7 @@ async function buildPayload(item) {
   }
   const typeServeur = (isService ? 'service' : 'produit');
 
-  return {
+  const payload = {
     type: usdPrice > 0 ? typeServeur : 'solo',
     title: draft.title.trim(),
     subtitle: draft.sub || '',
@@ -1541,11 +1739,15 @@ async function buildPayload(item) {
     price_usd: usdPrice,
     price_borb: priceBorb,
     category: draft.cat || 'general',
-    media_urls: JSON.stringify(urls),
+    media_urls: JSON.stringify(entries),
     commission_enabled: false,
     commission_rate: 0,
     latitude: draft.geo ? draft.geo.lat : undefined,
     longitude: draft.geo ? draft.geo.lon : undefined,
     type_produit: isService ? 'service' : 'physique'
   };
+  if (JSON.stringify(payload).length > ENVOI_MAX_CHARS) {
+    throw new Error('Vidéo ou son trop lourd à envoyer · raccourcis la vidéo ou choisis un son plus court');
+  }
+  return payload;
 }

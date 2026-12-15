@@ -20,7 +20,9 @@ export function render(ctx) {
       '<div class="hero" style="height:250px;flex:none;--g1:' + item.gradient[0] + ';--g2:' + item.gradient[1] + '">' +
         '<div class="hero-grid"></div>' +
         (item.media && (item.media.src || item.media.poster)
-          ? '<img class="hero-photo" src="' + (item.media.src || item.media.poster) + '" alt=""/>'
+          ? (item.media.type === 'video' && item.media.src
+            ? '<video class="hero-photo" src="' + item.media.src + '" poster="' + (item.media.poster || '') + '" muted playsinline loop autoplay controls></video>'
+            : '<img class="hero-photo" src="' + (item.media.src || item.media.poster) + '" alt=""/>')
           : '<span class="hero-emoji" style="font-size:104px">' + item.emoji + '</span>') +
         '<div style="position:absolute;top:14px;left:12px;right:12px;display:flex;gap:8px;z-index:5">' +
           '<button class="tbtn" data-back aria-label="Retour">' + icon('back') + '</button><div style="flex:1"></div>' +
@@ -29,6 +31,7 @@ export function render(ctx) {
         '</div>' +
         '<span class="badge" style="top:auto;bottom:16px">' + icon('pin') + esc(item.place) + ' · ' + item.distance.toFixed(1).replace('.', ',') + ' km</span>' +
       '</div>' +
+      (item.media && item.media.audio ? '<div style="padding:10px 16px 0"><audio controls loop src="' + item.media.audio + '" style="width:100%"></audio></div>' : '') +
       '<div style="padding:4px 16px 0">' +
         '<div class="eyebrow">' + esc(item.sub) + ' · ' + esc(item.cat) + '</div>' +
         '<h1 style="margin:6px 0 4px;font-size:22px">' + esc(item.title) + '</h1>' +

@@ -17,11 +17,22 @@ function parseMedia(raw) {
   try {
     const arr = JSON.parse(raw || '[]');
     if (!Array.isArray(arr) || !arr.length) return null;
-    const first = arr[0];
-    const url = typeof first === 'string' ? first : (first.url || first.src || '');
-    if (!url) return null;
-    const isVideo = /\.(mp4|webm|mov)(\?|$)/i.test(url) || (first.type === 'video');
-    return { type: isVideo ? 'video' : 'image', src: url, poster: first.poster || '' };
+    const entries = arr.map((e) => (typeof e === 'string'
+      ? { url: e, type: '', poster: '', duration: 0 }
+      : { url: e.url || e.src || '', type: e.type || '', poster: e.poster || '', duration: e.duration || 0 }
+    )).filter((e) => e.url);
+    if (!entries.length) return null;
+    /* Entrée principale = le média ; le son ajouté est une entrée audio
+     * à part, gardée pour être joué avec l'annonce. */
+    const isAudio = (e) => e.type === 'audio' || /^data:audio\//i.test(e.url) || /\.(mp3|wav|ogg|m4a|aac)(\?|$)/i.test(e.url);
+    const main = entries.find((e) => !isAudio(e)) || entries[0];
+    const audio = entries.find((e) => isAudio(e) && e !== main);
+    const isVideo = main.type === 'video' || /^data:video\//i.test(main.url) || /\.(mp4|webm|mov)(\?|$)/i.test(main.url);
+    return {
+      type: isVideo ? 'video' : 'image', src: main.url,
+      poster: main.poster || '', duration: main.duration || 0,
+      audio: audio ? audio.url : ''
+    };
   } catch { return null; }
 }
 
@@ -245,6 +256,17 @@ function markLocal(localId, patch) {
   if (local) Object.assign(local, patch);
 }
 
+/* Refus définitif du serveur (4xx) : inutile de réessayer.
+ * 408 (délai) et 429 (trop de requêtes) restent temporaires. */
+function refusDefinitif(e) {
+  const s = e && e.status;
+  return !!(s >= 400 && s < 500 && s !== 408 && s !== 429);
+}
+function messageRefus(e) {
+  if (e && e.status === 413) return 'Vidéo ou son trop lourd pour le serveur';
+  return (e && e.message) || 'refus du serveur';
+}
+
 export async function flushOutbox() {
   if (flushing || !hasSession()) return 0;
   flushing = true;
@@ -265,23 +287,47 @@ export async function flushOutbox() {
     if (purged) state.outbox = fresh;
 
     let sent = 0;
+    let changed = !!purged;
     for (const p of fresh) {
       if (p.nextTry && p.nextTry > now) continue; // backoff pas encore échu
       try {
-        const created = await zandoItemCreate(p.payload);
-        const itemId = created && (created.item_id || created.id);
-        if (itemId) {
-          try { await zandoItemPublish(itemId); } catch {}
+        let itemId = p.remoteId || null;
+        if (!itemId) {
+          const created = await zandoItemCreate(p.payload);
+          itemId = (created && (created.item_id || created.id)) || null;
+          if (itemId) {
+            /* Mémorisé tout de suite : une reprise ne recrée pas l'annonce. */
+            p.remoteId = itemId;
+            save();
+          }
         }
+        if (!itemId) throw new Error('Réponse serveur sans identifiant');
+        await zandoItemPublish(itemId);
         state.outbox = (state.outbox || []).filter((x) => x !== p);
-        markLocal(p.localId, { remoteId: itemId || null, sync: 'done', online: true });
+        markLocal(p.localId, { remoteId: itemId, sync: 'done', online: true });
         sent += 1;
-      } catch {
-        p.attempts = (p.attempts || 0) + 1;
-        p.nextTry = now + Math.min(OUTBOX_MAX_DELAY, OUTBOX_BASE_DELAY * p.attempts);
+        changed = true;
+      } catch (e) {
+        if (refusDefinitif(e)) {
+          /* Le serveur refuse : on abandonne, l'annonce locale passe en
+           * 'failed' et l'utilisateur reçoit une notification claire. */
+          state.outbox = (state.outbox || []).filter((x) => x !== p);
+          markLocal(p.localId, { sync: 'failed', online: false });
+          state.notifs = state.notifs || [];
+          state.notifs.unshift({
+            id: 'n' + Date.now(), kind: 'sys',
+            title: 'Annonce non envoyée : ' + messageRefus(e),
+            meta: 'Le serveur a refusé l’envoi · modifie l’annonce puis republie',
+            when: 'à l’instant', unread: true, route: '/listing/' + p.localId
+          });
+          changed = true;
+        } else {
+          p.attempts = (p.attempts || 0) + 1;
+          p.nextTry = now + Math.min(OUTBOX_MAX_DELAY, OUTBOX_BASE_DELAY * p.attempts);
+        }
       }
     }
-    if (sent || purged) {
+    if (sent || changed) {
       save();
       /* le cache distant doit refléter les annonces fraîchement publiées */
       lastFetch = 0;

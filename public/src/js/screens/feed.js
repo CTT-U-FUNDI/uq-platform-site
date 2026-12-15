@@ -26,22 +26,24 @@ function topbar() {
 /* ---------------- slides ---------------- */
 function heroItem(x) {
   const g = x.gradient || x.g;
-  const isVideo = !!x.seconds;
   const m = x.media;
-  const shot = m && (m.src || m.poster);
+  const isVideo = !!x.seconds || !!(m && m.type === 'video');
+  const shot = m && (m.type === 'video' ? (m.poster || m.src) : (m.src || m.poster));
   return (
     '<div class="hero" style="--g1:' + g[0] + ';--g2:' + g[1] + '">' +
       '<div class="hero-grid"></div>' +
-      (shot ? '<img class="hero-photo" src="' + shot + '" alt=""/>' : '<span class="hero-emoji">' + x.emoji + '</span>') +
+      (shot ? (m.type === 'video' && m.src
+        ? '<video class="hero-photo" src="' + m.src + '" poster="' + (m.poster || '') + '" muted playsinline loop autoplay></video>'
+        : '<img class="hero-photo" src="' + shot + '" alt=""/>') : '<span class="hero-emoji">' + x.emoji + '</span>') +
       '<span class="badge">' + (x.sync === 'pending'
         ? '⏳ SYNCHRO EN COURS'
         : x.sync === 'failed'
           ? '⚠ NON SYNCHRONISÉE'
           : (isVideo
-            ? (x.price ? '● VIDÉO · ' + x.price.toFixed(2).replace('.', ',') + ' $/s' : '● VIDÉO · GRATUIT')
+            ? (x.seconds ? (x.price ? '● VIDÉO · ' + x.price.toFixed(2).replace('.', ',') + ' $/s' : '● VIDÉO · GRATUIT') : '● VIDÉO')
             : (x.online ? '● EN DIRECT · ' + x.distance.toFixed(1).replace('.', ',') + ' km' : 'À VENDRE · ' + x.distance.toFixed(1).replace('.', ',') + ' km'))) +
       '</span>' +
-      (isVideo ? '<button class="play-fab" data-watch="' + x.id + '" aria-label="Regarder">' + icon('play') + '</button>' : '') +
+      (x.seconds ? '<button class="play-fab" data-watch="' + x.id + '" aria-label="Regarder">' + icon('play') + '</button>' : '') +
     '</div>'
   );
 }
