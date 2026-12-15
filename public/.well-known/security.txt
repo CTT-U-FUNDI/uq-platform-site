@@ -1,0 +1,4 @@
+Contact: mailto:contact@uqplatform.com
+Expires: 2027-12-15T00:00:00Z
+Preferred-Languages: fr, en
+Canonical: https://uqplatform.com/.well-known/security.txt
