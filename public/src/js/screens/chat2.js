@@ -2691,8 +2691,8 @@ export function mount(root, ctx) {
              * explicite ou avec un contexte suspendu donnait un flux
              * muet, donc un WebM quasi vide envoye au destinataire —
              * il ne pouvait pas l'ecouter a la 1re ouverture. On joue
-             * le buffer dans un MediaStreamDestination (vitesse 4x
-             * via playbackRate du noeud, comme avant) et on enregistre. */
+             * le buffer dans un MediaStreamDestination a vitesse
+             * normale (1x) et on enregistre. */
             await ctx.resume().catch(() => {});
             const buf16 = ctx.createBuffer(1, pcm.length, targetRate);
             const ch16 = buf16.getChannelData(0);
@@ -2700,7 +2700,7 @@ export function mount(root, ctx) {
             const streamDest = ctx.createMediaStreamDestination();
             const srcNode = ctx.createBufferSource();
             srcNode.buffer = buf16;
-            srcNode.playbackRate.value = 4;
+            srcNode.playbackRate.value = 1;
             srcNode.connect(streamDest);
             /* Pas de liaison aux haut-parleurs : l'envoi passe sans
              * faire entendre la compression a l'expediteur. */
@@ -2712,7 +2712,7 @@ export function mount(root, ctx) {
             srcNode.onended = stopRec;
             rec.start(200);
             srcNode.start();
-            await Promise.race([done, new Promise((res) => setTimeout(() => { stopRec(); res(); }, Math.min(900000, Math.max(30000, Math.round((dur * 1000) / 4) + 30000))))]);
+            await Promise.race([done, new Promise((res) => setTimeout(() => { stopRec(); res(); }, Math.min(900000, Math.max(30000, Math.round((dur * 1000)) + 30000))))]);
             const blob = new Blob(chunks, { type: mime });
             /* Verif : un WebM reel contient les octets EBML (1a45dfa3)
              * et une duree plausible. Sinon on retombe sur le WAV
