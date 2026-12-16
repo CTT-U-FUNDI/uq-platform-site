@@ -1,22 +1,8 @@
-# ============================================================
-# UQZ — Build APK release signée automatiquement
-# Déclenché : push sur frontend ou manuellement (Actions → Run workflow)
-#
-# Secrets requis (Settings → Secrets and variables → Actions) :
-#   UQZ_KEYSTORE_B64   → base64 du fichier uqz-release.p12
-#                        (encoder : base64 -w0 uqz-release.p12)
-#   UQZ_STORE_PASSWORD → mot de passe du keystore (release-password.txt)
-#   UQZ_KEY_ALIAS      → uqz-release
-#   UQZ_SITE_TOKEN     → (optionnel) PAT GitHub pour publier
-#                        l'APK sur uqplatform.com automatiquement
-# ============================================================
-name: Release APK signée
-
+name: Release APK signee
 on:
   push:
     branches: [frontend]
   workflow_dispatch:
-
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -33,7 +19,6 @@ jobs:
           distribution: temurin
           java-version: 21
 
-
       - name: Restaurer le keystore release
         run: |
           mkdir -p "$HOME/UQZ-signing"
@@ -47,7 +32,7 @@ jobs:
           npm run build
           npx cap sync android
 
-      - name: Décoder la configuration Firebase
+      - name: Decoder la configuration Firebase
         run: |
           python3 - <<'PY'
           import base64
@@ -69,13 +54,11 @@ jobs:
           config_path.write_bytes(payload)
           PY
 
-      - name: Build APK release signée
+      - name: Build APK release signee
         working-directory: android
-        # build.gradle lit ~/UQZ-signing/ par défaut — HOME du runner
-        # pointe déjà vers le dossier restauré à l'étape précédente.
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Vérifier la signature
+      - name: Verifier la signature
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/"*"/apksigner" verify --print-certs "$APK" | grep -i "SHA-256"
@@ -87,7 +70,7 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
-      - name: Déployer sur uqplatform.com (optionnel)
+      - name: Deployer sur uqplatform.com (optionnel)
         if: ${{ secrets.UQZ_SITE_TOKEN != '' }}
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
@@ -121,4 +104,4 @@ jobs:
           git add apkstore.html uqz-v${VER}.apk uqz-latest.apk
           git commit -m "apk v${VER} — build auto $(date -u +%Y-%m-%d)" || echo "rien à commiter"
           git push
-          echo "APK v${VER} publiée sur uqplatform.com"
+          echo "APK v${VER} publiee sur uqplatform.com"
