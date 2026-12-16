@@ -15,7 +15,7 @@ name: Release APK signée
 on:
   push:
     branches: [frontend]
-    paths-ignore: ['**.md', 'docs/**']
+    paths-ignore: ['**/*.md', 'docs/**']
   workflow_dispatch:
 
 jobs:
