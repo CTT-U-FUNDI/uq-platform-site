@@ -1,0 +1,107 @@
+name: Release APK signee
+on:
+  push:
+    branches: [frontend]
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Restaurer le keystore release
+        run: |
+          mkdir -p "$HOME/UQZ-signing"
+          echo "${{ secrets.UQZ_KEYSTORE_B64 }}" | base64 -d > "$HOME/UQZ-signing/uqz-release.p12"
+          printf '%s' "${{ secrets.UQZ_STORE_PASSWORD }}" > "$HOME/UQZ-signing/release-password.txt"
+          chmod 600 "$HOME/UQZ-signing/"*
+
+      - name: Build web + sync Capacitor
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+
+      - name: Decoder la configuration Firebase
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          from pathlib import Path
+
+          config_path = Path("android/app/google-services.json")
+          wrapper = json.loads(config_path.read_text(encoding="utf-8"))
+          payload = base64.b64decode(wrapper["configFileContents"], validate=True)
+          config = json.loads(payload)
+          if "project_info" not in config:
+              raise SystemExit("Decoded Firebase config is missing project_info")
+          packages = {
+              client["client_info"]["android_client_info"]["package_name"]
+              for client in config.get("client", [])
+          }
+          if "com.uq.platform" not in packages:
+              raise SystemExit("Firebase config does not match com.uq.platform")
+          config_path.write_bytes(payload)
+          PY
+
+      - name: Build APK release signee
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Verifier la signature
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/"*"/apksigner" verify --print-certs "$APK" | grep -i "SHA-256"
+
+      - name: Publier l'APK (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: uqz-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+
+      - name: Deployer sur uqplatform.com (optionnel)
+        if: ${{ secrets.UQZ_SITE_TOKEN != '' }}
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          VER=$(grep -oP 'versionName "\K[^"]+' android/app/build.gradle)
+          git clone --depth 1 --branch gh-pages \
+            "https://x-access-token:${{ secrets.UQZ_SITE_TOKEN }}@github.com/CTT-U-FUNDI/uq-platform-site.git" site-deploy
+          python3 - "$APK" site-deploy/apkstore.html "$VER" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          apk_path, page_path, version = sys.argv[1:]
+          page = Path(page_path)
+          content = page.read_text(encoding="utf-8")
+          size_mo = Path(apk_path).stat().st_size / 1_000_000
+          content, replacements = re.subn(
+              r"v\d+(?:\.\d+)+\s*\u00b7\s*\u2248\s*[\d,.]+\s*Mo",
+              f"v{version} \u00b7 \u2248 {size_mo:.1f}".replace(".", ",") + " Mo",
+              content,
+              count=1,
+          )
+          if replacements != 1:
+              raise SystemExit("APK version/size label not found in apkstore.html")
+          page.write_text(content, encoding="utf-8")
+          PY
+          cp "$APK" "site-deploy/uqz-v${VER}.apk"
+          cp "$APK" site-deploy/uqz-latest.apk
+          cd site-deploy
+          git config user.name "UQZ-Bot"
+          git config user.email "bot@uqplatform.com"
+          git add apkstore.html uqz-v${VER}.apk uqz-latest.apk
+          git commit -m "apk v${VER} — build auto $(date -u +%Y-%m-%d)" || echo "rien à commiter"
+          git push
+          echo "APK v${VER} publiee sur uqplatform.com"
