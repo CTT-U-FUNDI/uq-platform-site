@@ -1,4 +1,4 @@
-name: Test4 Workflow
+name: Test5 Workflow
 on:
   push:
     branches: [frontend]
@@ -15,5 +15,4 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
-      - run: echo "setup ok"
+      - run: echo "java ok"
