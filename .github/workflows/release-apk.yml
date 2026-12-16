@@ -12,10 +12,9 @@
 # ============================================================
 name: Release APK signée
 
-'on':
+on:
   push:
     branches: [frontend]
-    paths-ignore: ['**/*.md', 'docs/**']
   workflow_dispatch:
 
 jobs:
