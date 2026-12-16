@@ -1,0 +1,11 @@
+name: Test6 Workflow
+on:
+  push:
+    branches: [frontend]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+      - run: echo "android setup ok"
