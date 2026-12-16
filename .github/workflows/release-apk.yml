@@ -28,7 +28,7 @@ jobs:
 
       - name: Build web + sync Capacitor
         run: |
-          npm ci
+          npm install --legacy-peer-deps
           npm run build
           npx cap sync android
 
