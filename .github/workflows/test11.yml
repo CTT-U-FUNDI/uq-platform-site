@@ -1,4 +1,4 @@
-name: Test10 Workflow
+name: Test11 Workflow
 on:
   push:
     branches: [frontend]
@@ -47,3 +47,6 @@ jobs:
               raise SystemExit("Firebase config does not match com.uq.platform")
           config_path.write_bytes(payload)
           PY
+      - name: Build APK release signee
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
