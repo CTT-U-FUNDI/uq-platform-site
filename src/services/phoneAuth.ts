@@ -16,7 +16,7 @@ import {
   type ConfirmationResult,
 } from 'firebase/auth';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
-import { fbAuth } from './firestore';
+import { fbAuth } from './fbApp';
 import { apiFetch } from '../api/client';
 
 const estNatif = () => Capacitor.isNativePlatform();

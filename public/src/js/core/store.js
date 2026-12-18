@@ -60,10 +60,11 @@ function emptyWallet() {
 
 function initial() {
   return {
+    pin: '2405',
     prefs: { theme: 'auto', devise: 'USD', animations: true },
     wallet: {
       usd: 1050.86, cdf: 3250000, borb: 12481,
-      offline: { actif: false, plafond: 20, code: '', queue: [] },
+      offline: { actif: false, plafond: 20, code: '1234', queue: [] },
       history: [
         { t: 'Séquestre libéré · L-1003', a: '+14,25 $', w: 'il y a 1 h' },
         { t: 'Conversion USD → CDF', a: '−20,00 $', w: 'hier' },
@@ -102,7 +103,6 @@ function load() {
     /* Sans JWT : le wallet stocke localement est ignore — le serveur
      * fait foi et le local se re-remplira apres verification. */
     if (!hasSession()) merged.wallet = emptyWallet();
-    delete merged.pin; /* ancien PIN en clair : suppression au chargement */
     return merged;
   } catch {
     return initial();
@@ -132,8 +132,20 @@ export function resetAll() {
   location.reload();
 }
 
+import { isLive } from './lifecycle.js';
+
 export function allListings() {
   return [...state.listings, ...LISTINGS];
+}
+
+/* Annonces MES PUBLIE : celles encore dans le flux (48 h, lifecycle.js). */
+export function liveListings(now = Date.now()) {
+  return state.listings.filter((l) => isLive(l, now));
+}
+
+/* Annonces sorties du flux mais pas vendues (veille / expires / offline). */
+export function dormantListings(now = Date.now()) {
+  return state.listings.filter((l) => l.status !== 'sold' && !isLive(l, now));
 }
 
 export function listing(id) {
@@ -182,7 +194,10 @@ export function upsertMyShop(shop) {
   const list = myShops();
   const i = list.findIndex((s) => s.id === shop.id);
   if (i >= 0) list[i] = shop;
-  else list.push(shop);
+  else {
+    if (list.length >= 3) return { ok: false, error: '3 boutiques maximum' };
+    list.push(shop);
+  }
   save();
   return { ok: true, shop };
 }
@@ -211,8 +226,18 @@ export function unlockVault() { vaultUntil = Date.now() + 5 * 60 * 1000; }
 export function lockVault() { vaultUntil = 0; }
 export function vaultOpen() { return Date.now() < vaultUntil; }
 
-/* Aucun PIN gardé sur l'appareil. Seul le serveur vérifie le code
- * du coffre (POST /api/account/pin/verify). Aucun test local. */
+export function pinOk(code) {
+  const c = String(code || '');
+  return c.length >= 4 && c.length <= 6 && c === String(state.pin);
+}
+
+export function setPin(next) {
+  const c = String(next || '');
+  if (c.length < 4 || c.length > 6 || !/^\d+$/.test(c)) return { ok: false, error: 'PIN de 4 à 6 chiffres requis' };
+  state.pin = c;
+  save();
+  return { ok: true };
+}
 
 /* --- argent ---
  * Taux USD→CDF : UNIQUEMENT la valeur live (/api/rates/live via

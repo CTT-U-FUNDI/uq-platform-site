@@ -2,7 +2,7 @@ import { profilePublic, followAdd, followRemove, chatV2Directory, chatV2Invite, 
 import { profileGet, profileSave } from '../core/store.js?v=2';
 import { icon, esc, qs, usd } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
-import { toast, askPin } from '../ui/kit.js';
+import { toast } from '../ui/kit.js';
 
 /* ==================== PROFIL PUBLIC (/u/{handle}) ====================
  * Affiche le vrai profil public backend : /api/profile/stats/{uq}
@@ -386,18 +386,17 @@ export function mount(root, ctx) {
     qs('#upami', root)?.addEventListener('click', async (e) => {
       const b = e.currentTarget;
       if (d.demande_envoyee_par_moi) { toast('Demande déjà envoyée'); return; }
-      let pinOk = false;
-      const pin = await askPin({
-        title: 'Demande d’amitié',
-        lead: 'Code PIN pour envoyer la demande d’amitié.',
-      verify: async (p) => { try { const r = await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.valide === true)); } catch { return false; } },
-      });
-      if (!pin || !pinOk) return;
-      d.demande_envoyee_par_moi = true;
+      const pin = prompt('Code PIN pour envoyer la demande d’amitié :');
+      if (pin == null) return;
       b.disabled = true;
-      b.textContent = 'Demande envoyée…';
-      toast('Demande d’amitié envoyée');
-      b.disabled = false;
+      try {
+        await networkRequest({ destinataire: uqChat || handle, pin: String(pin).trim() });
+        d.demande_envoyee_par_moi = true;
+        b.textContent = 'Demande envoyée…';
+        toast('Demande d’amitié envoyée');
+      } catch (err) {
+        toast(err && err.message ? err.message : 'Demande impossible');
+      } finally { b.disabled = false; }
     });
     /* Pastilles reputation → overlay detaille (5 couleurs + %). */
     root.querySelectorAll('[data-rep]').forEach((el) => el.addEventListener('click', () => {
@@ -424,14 +423,12 @@ export function mount(root, ctx) {
       }));
       el.querySelectorAll('[data-imenu="reseau"]').forEach((b) => b.addEventListener('click', async () => {
         el.remove();
-        let pinOk = false;
-        const pin = await askPin({
-          title: 'Ajout au réseau',
-          lead: 'Code PIN pour l’ajout au réseau (1 USD).',
-          verify: async (p) => { try { const r = await networkRequest({ destinataire: uqChat || handle, pin: p }); pinOk = true; return !!(r && (r.status === 'success' || r.status === 'ok' || r.ok === true || r.valide === true)); } catch { return false; } },
-        });
-        if (!pin || !pinOk) return;
-        toast('Demande d’amitié envoyée — le réseau s’ajoute à l’acceptation');
+        const pin = prompt('Code PIN pour l’ajout au réseau (1 USD) :');
+        if (pin == null) return;
+        try {
+          await networkRequest({ destinataire: uqChat || handle, pin: String(pin).trim() });
+          toast('Demande d’amitié envoyée — le réseau s’ajoute à l’acceptation');
+        } catch (err) { toast(err && err.message ? err.message : 'Ajout impossible'); }
       }));
       el.querySelectorAll('[data-imenu="close"]').forEach((b) => b.addEventListener('click', () => el.remove()));
       el.querySelectorAll('[data-imenu="signaler"]').forEach((b) => b.addEventListener('click', () => {

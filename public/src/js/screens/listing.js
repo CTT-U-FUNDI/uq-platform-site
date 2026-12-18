@@ -1,12 +1,14 @@
 import { state, toggleLike, save } from '../core/store.js?v=2';
 import { LISTINGS } from '../data/seed.js';
 import { findListing, refresh } from '../core/remote.js';
-import { zandoItemInteract, zandoItemInteractions } from '../core/api.js?v=10';
+import { zandoItemInteract, zandoItemInteractions } from '../core/api.js?v=9';
 import { icon, esc, stars, qs, compact, usd, slug } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
 import { toast, sheet } from '../ui/kit.js';
 import { shareNatif } from '../core/native.js';
 import { sellerRow } from '../ui/cards.js';
+import { enregistrer, recherche, blobMedia } from '../core/uq-cache.js';
+import { markSold } from '../core/lifecycle.js';
 
 export function render(ctx) {
   /* Repeint une fois le cache distant arrivé — un lien /listing/{id}
@@ -79,6 +81,20 @@ export function mount(root, ctx) {
   const item = findListing(ctx.params.get('id')) || LISTINGS.find((l) => l.id === ctx.params.get('id'));
   if (!item) { qs('[data-back]', root)?.addEventListener('click', () => back()); return; }
 
+  /* CACHE 90 (modèle TikTok) : la fiche est un élément RECHERCHÉ — il reste
+   * dans le cache et c'est le suivant (le plus ancien vu) qui est purgé. */
+  try { enregistrer(item, { flux: false }); recherche(item.id); } catch {}
+
+  /* Vidéo : lecture depuis le cache disque quand il existe (instantané,
+   * offline), sinon téléchargement réseau puis mise en cache. */
+  const vid = root.querySelector('video.hero-photo');
+  if (vid && item.media && item.media.src) {
+    blobMedia(item.media.src).then((b) => {
+      if (!b || !vid.isConnected) return;
+      try { vid.src = URL.createObjectURL(b); vid.load(); } catch {}
+    }).catch(() => {});
+  }
+
   /* Vue réelle : chaque ouverture de la fiche = 1 vue. Les compteurs
    * (vues/j’aime/commentaires/partages) sont relus depuis /interactions —
    * 3 passages = 3 vues, jamais de chiffre inventé. */
@@ -135,8 +151,12 @@ function openBuy(item) {
       id: 'n' + Date.now(), kind: 'sys', title: 'Séquestre ouvert : ' + usd(item.price) + ' sur ' + item.title,
       meta: 'UQ Pay · en attente du vendeur', when: 'à l’instant', unread: true, route: '/wallet'
     });
+    /* Une annonce vendue sort DÉFINITIVEMENT du flux (lifecycle.js) : elle ne
+     * doit plus réapparaître dans le flux, même après 48 h ou republication. */
+    const live = state.listings.find((x) => x.id === item.id);
+    if (live) markSold(live);
     save();
     m.close();
-    toast('Paiement séquestré · vendeur notifié');
+    toast(live ? 'Paiement séquestré · annonce sortie du flux' : 'Paiement séquestré · vendeur notifié');
   });
 }

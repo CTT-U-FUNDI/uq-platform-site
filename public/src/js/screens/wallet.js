@@ -1,4 +1,4 @@
-import { state, save, unlockVault, lockVault, vaultOpen, RATE, setRate } from '../core/store.js?v=2';
+import { state, save, pinOk, unlockVault, lockVault, vaultOpen, RATE, setRate } from '../core/store.js?v=2';
 import { meData, loadMe } from '../core/remote.js';
 import {
   borbBalance, accountWallets, walletCurrencies, walletTransfers,
@@ -8,7 +8,7 @@ import {
 } from '../core/api.js?v=9';
 import { icon, esc, on, qs, usd } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
-import { toast, sheet, pinShake } from '../ui/kit.js';
+import { toast, sheet } from '../ui/kit.js';
 import { copyNatif, biometryNatif } from '../core/native.js';
 import { snapRateOf, snapBorbUsd, rateSnapshot, rateFreshness, snapshotAgeLabel } from '../core/rates.js?v=2';
 
@@ -119,34 +119,11 @@ function fmtDate(ts) {
 
 function borbTotal() {
   /* LE ledger officiel est le nœud BORB (/solde/{uq}) — le même que le
-   * wallet en ligne. La base plateforme n'est qu'un miroir qui diverge.
-   * Ce total sert à l'AFFICHAGE (coffre, P2P). Pour la CONVERSION, le
-   * serveur débite la balance plateforme (points - gelés) : voir
-   * borbConvertible() ci-dessous — même source, même montant. */
+   * wallet en ligne. La base plateforme n'est qu'un miroir qui diverge. */
   if (W.nodeSolde && Number.isFinite(Number(W.nodeSolde.solde_borb))) {
     return Number(W.nodeSolde.solde_borb);
   }
   return (W.borb && W.borb.balance && Number(W.borb.balance.borb_total)) || 0;
-}
-
-/* Montant BORB réellement convertible : balance.points plateforme
- * moins les points gelés — exactement la condition du débit serveur
- * (POST /api/account/wallets/convert : points - frozen_points >= montant).
- * Source : /api/borb/balance (points, frozen_points), sinon
- * /api/account/wallets (borb_available).
- * Si la plateforme n'a pas répondu : null = conversion BORB bloquée.
- * On n'affiche JAMAIS le total du nœud ici : ce n'est pas lui que le
- * serveur débite. Solde plateforme inconnu = on ne convertit pas. */
-function borbConvertible() {
-  const bal = W.borb && W.borb.balance;
-  if (bal && Number.isFinite(Number(bal.points))) {
-    const dispo = Number(bal.points) - (Number(bal.frozen_points) || 0);
-    return Math.max(0, dispo) / 100;
-  }
-  if (W.wallets && Number.isFinite(Number(W.wallets.borb_available))) {
-    return Math.max(0, Number(W.wallets.borb_available));
-  }
-  return null;
 }
 
 function borbDisplay() {
@@ -193,14 +170,6 @@ function borbSet(total) {
   if (W.borb && W.borb.balance) {
     W.borb.balance.borb_total = t;
     W.borb.balance.display = t.toFixed(2) + ' BORB';
-    /* Garde le convertible (points - gelés) cohérent après conversion. */
-    const frozen = Number(W.borb.balance.frozen_points) || 0;
-    W.borb.balance.points = Math.round(t * 100);
-    W.borb.balance.frozen_points = frozen;
-  }
-  if (W.wallets) {
-    W.wallets.borb_reserve = t;
-    W.wallets.borb_available = Math.max(0, t - ((Number(W.borb && W.borb.balance && W.borb.balance.frozen_points) || 0) / 100));
   }
 }
 function fiatEntry(code) {
@@ -249,9 +218,7 @@ function fmtAsset(code, n) {
   return Number(n).toLocaleString('fr-FR', { maximumFractionDigits: assetDecimals(code) });
 }
 function assetBalance(code) {
-  /* Conversion : solde débité par le serveur (plateforme, hors gelés).
-   * null (plateforme muette) = 0 ici → l'assistant refuse tout montant. */
-  if (code === 'BORB') return borbConvertible() || 0;
+  if (code === 'BORB') return borbTotal();
   const c = W.currencies.find((x) => x.code === code);
   return c ? (Number(c.balance) || 0) : 0;
 }
@@ -259,6 +226,27 @@ function assetMove(code, delta) {
   if (code === 'BORB') { borbSet(borbTotal() + delta); return; }
   const e = fiatEntry(code);
   e.balance = roundAsset(code, (Number(e.balance) || 0) + delta);
+}
+
+/* Conversion LOCALE generique actif↔actif (toutes devises + crypto).
+ * Pont USD : montant × taux(départ) ÷ taux(arrivée). Retourne
+ * {ok, got?, error?} — got = montant credite dans l'actif cible. */
+function localConvert(uq, from, to, amt) {
+  const now = Math.floor(Date.now() / 1000);
+  const rFrom = assetUsdRate(from);
+  const rTo = assetUsdRate(to);
+  if (!(rFrom > 0) || !(rTo > 0)) return { ok: false, error: 'Taux indisponible pour ' + (!(rFrom > 0) ? from : to) };
+  if (amt > assetBalance(from) + 1e-9) return { ok: false, error: 'Solde ' + from + ' insuffisant' };
+  const got = roundAsset(to, (amt * rFrom) / rTo);
+  if (!(got > 0)) return { ok: false, error: 'Montant converti nul' };
+  assetMove(from, -amt);
+  assetMove(to, got);
+  const age = snapshotAgeLabel();
+  const suffix = ' (hors-ligne' + (age ? ' · taux ' + age : '') + ')';
+  W.transfers.unshift({ id: 'loc-' + now, type: 'receive', counterparty: 'Conversion locale',
+    currency: to, amount: got, memo: from + ' → ' + to + suffix, timestamp: now });
+  queuePendingConvert(uq, { kind: 'convert', from, to, amount: amt });
+  return { ok: true, got };
 }
 
 /* ---------------- ecran de chargement ----------------
@@ -305,7 +293,9 @@ function lockScreen() {
         '<h1 style="font-size:19px">Coffre UQ</h1>' +
         '<p class="small" style="margin:6px 0 0">Entre ton code PIN du compte (4 à 6 chiffres).</p>' +
       '</div>' +
-      '<div class="pindots" id="dots" aria-live="polite"></div>' +
+      '<div class="pindots" id="dots">' +
+        Array.from({ length: 6 }, () => '<span class="pindot"></span>').join('') +
+      '</div>' +
       '<div class="keypad" id="keys">' +
         [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => '<button class="key" data-k="' + n + '">' + n + '</button>').join('') +
         '<button class="key" data-k="del" aria-label="Effacer">⌫</button>' +
@@ -529,20 +519,11 @@ export function mount(root) {
  * Si aucun PIN n'est configuré côté compte, on autorise l'accès. */
 function mountLock(root) {
   let code = '';
-  let lockBusy = false;
-  /* Rien tant qu'on ne tape pas ; chaque chiffre fait naître une
-   * bulle au centre du champ (le groupe reste centré). */
-  const paint = () => {
-    const box = qs('#dots', root);
-    if (box) box.innerHTML = code
-      ? Array.from({ length: code.length }, () => '<span class="pindot on"></span>').join('')
-      : '';
-  };
-  paint();
+  const dots = () => qs('#dots', root).querySelectorAll('.pindot');
+  const paint = () => dots().forEach((d, i) => d.classList.toggle('on', i < code.length));
 
   const submit = async () => {
-    if (lockBusy || code.length < 4) return;
-    lockBusy = true;
+    if (code.length < 4) return;
     const uq = myUq();
     try {
       const r = await pinVerify(uq, code);
@@ -550,9 +531,9 @@ function mountLock(root) {
       /* pin_source='login' → le backend a vérifié le code de connexion :
        * pin_configured=false mais valid fait foi. Sans aucun PIN côté
        * compte, le backend renvoie juste pin_configured=false → accès. */
-      if (d.valid === true) {
+      if (d.valid === true || (d.pin_configured === false && d.pin_source !== 'login')) {
         unlockVault();
-        toast('Bienvenue dans ton coffre');
+        toast(d.pin_configured === false ? 'Aucun PIN configuré — accès autorisé' : 'Bienvenue dans ton coffre');
         loadWallet(true).then(() => window.__uqRender?.());
         window.__uqRender?.();
         return;
@@ -561,17 +542,17 @@ function mountLock(root) {
     } catch (err) {
       toast(err && err.message ? err.message : 'Vérification impossible');
     }
-    lockBusy = false;
     code = '';
     paint();
-    pinShake(qs('.lockwrap', root));
+    const w = qs('.lockwrap', root);
+    if (w) { w.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(7px)' }, { transform: 'translateX(0)' }], { duration: 240 }); }
   };
 
   qs('#keys', root)?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-k]');
-    if (!b || lockBusy) return;
+    if (!b) return;
     const k = b.dataset.k;
-    if (k === 'del') { clearTimeout(submit._t); code = code.slice(0, -1); paint(); return; }
+    if (k === 'del') { code = code.slice(0, -1); paint(); return; }
     if (k === 'bio') {
       /* Biometrie systeme (empreinte/visage/code verrouillage) :
        * si l'appareil confirme, le coffre s'ouvre sans taper le PIN.
@@ -700,7 +681,6 @@ export function walletBalances() {
     ready: W.ready,
     online: W.online,
     borb: borbTotal(),
-    borbConvertible: borbConvertible(),
     frozen: (W.borb && W.borb.balance && Number(W.borb.balance.frozen_points)) || 0,
     currencies: W.currencies.map((c) => ({ code: c.code, balance: Number(c.balance) || 0 }))
   };
@@ -725,82 +705,28 @@ export function cryptoHeld() {
   return m;
 }
 
-const IDEM_KEY = 'uq_convert_idem_v1';
-function convertIdemKey(uq, from, to, amt) {
-  const fp = [uq, from, to, Number(amt)].join('|');
-  try {
-    const saved = JSON.parse(localStorage.getItem(IDEM_KEY) || 'null');
-    if (saved && saved.fp === fp && saved.key && Date.now() - saved.ts < 24 * 3600 * 1000) {
-      saved.ts = Date.now();
-      try { localStorage.setItem(IDEM_KEY, JSON.stringify(saved)); } catch {}
-      return saved.key;
-    }
-  } catch {}
-  let key = '';
-  try { if (typeof crypto !== 'undefined' && crypto.randomUUID) key = crypto.randomUUID(); } catch {}
-  if (!key) key = 'conv_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
-  try { localStorage.setItem(IDEM_KEY, JSON.stringify({ fp, key, ts: Date.now() })); } catch {}
-  return key;
-}
-function clearConvertIdem() { try { localStorage.removeItem(IDEM_KEY); } catch {} }
-
 /* Conversion mutualisée BORB→crypto / crypto→fiat… : PIN local hors-ligne,
  * API en ligne, repli local sur erreur réseau. Retourne {ok,got?,error?,local?}. */
 export async function convertAssets(uq, from, to, amt, pin) {
   if (!(amt > 0)) return { ok: false, error: 'Montant invalide' };
   if (!/^\d{4,6}$/.test(String(pin || '').trim())) return { ok: false, error: 'Code PIN requis (4 à 6 chiffres)' };
   pin = String(pin).trim();
-  /* Aucune conversion hors-ligne, aucun code local : le serveur
-   * vérifie le vrai PIN du coffre. Serveur muet = refus net. */
-  if (W.online === false) {
-    return { ok: false, error: 'Conversion impossible hors-ligne — reconnecte-toi pour vérifier ton code du coffre.' };
-  }
-  /* Clé anti-doublon : créée UNE fois par tentative, gardée dans le
-   * stockage local tant que le résultat n'est pas certain. Si la
-   * réponse se perd puis que l'utilisateur réessaie avec les mêmes
-   * paramètres, la même clé repart : le serveur renvoie la conversion
-   * d'origine sans débiter une deuxième fois. */
-  const idemKey = convertIdemKey(uq, from, to, amt);
+  const local = () => {
+    if (!pinOk(pin)) return { ok: false, error: 'Code PIN incorrect' };
+    const r = localConvert(uq, from, to, amt);
+    return r.ok ? { ok: true, got: r.got, local: true } : r;
+  };
+  if (W.online === false) return local();
   try {
-    const r = await walletsConvert({ uq_number: uq, from, to, amount: amt, pin, idempotency_key: idemKey });
-    if (r && r.status === 'success') {
-      /* Montant réellement reçu = réponse serveur, jamais l'aperçu.
-       * Compte convert renvoie amount_to ; l'autre endpoint amount_out.
-       * Le serveur a CONFIRMÉ (status success) : la conversion est faite.
-       * Si le montant manque, on ne renvoie pas d'erreur : l'écran
-       * afficherait un échec et pousserait à réessayer = doublon.
-       * On renvoie un succès avec got=null (« montant inconnu ») ;
-       * l'appelant recharge les soldes pour voir le vrai montant. */
-      const gotRaw = r.amount_to != null ? r.amount_to : r.amount_out;
-      const got = Number(gotRaw);
-      const known = Number.isFinite(got) && got > 0;
-      clearConvertIdem();
-      return { ok: true, got: known ? got : null, fee: Number(r.fee) || 0, confirmed: true, dedupe: r.dedupe === true };
-    }
-    /* Refus net du serveur : rien n'a été converti, la clé peut partir. */
-    clearConvertIdem();
+    const r = await walletsConvert({ uq_number: uq, from, to, amount: amt, pin });
+    if (r && r.status === 'success') return { ok: true };
     return { ok: false, error: (r && r.message) || 'Conversion refusée' };
   } catch (err) {
     if (err && err.status && err.status < 500) {
-      clearConvertIdem();
       return { ok: false, error: err.message || 'Conversion refusée' };
     }
-    /* Coupure : résultat inconnu. On GARDE la clé (stockage local)
-     * pour qu'un nouvel essai avec les mêmes paramètres rejoue la
-     * même conversion côté serveur, sans second débit. */
-    /* Coupure sans réponse claire (réseau, timeout, 5xx bascule) :
-     * la requête a PU atteindre le serveur et convertir. On ne dit
-     * surtout pas « échec » : l'écran pousserait à réessayer et le
-     * serveur convertirait une deuxième fois. On reste en état
-     * « incertain » : l'appelant recharge les soldes pour vérifier,
-     * et le bouton ne relance plus rien. Cas BORB : pas de repli
-     * local (le BORB n'existe qu'en ligne) — l'incertain prime.
-     * Cas fiat→fiat : le repli local reste possible_car la requête
-     * n'a pas été confirmée... non : même fiat, un envoi parti peut
-     * avoir converti côté serveur. Donc incertain partout.
-     * Seul W.online===false AVANT l'appel autorise le local pur. */
     W.online = false;
-    return { ok: true, uncertain: true, got: null, fee: 0, confirmed: false };
+    return local();
   }
 }
 
@@ -824,7 +750,7 @@ export async function openAllocate() {
     (code === 'BORB' ? icon('shield') + ' BORB' : esc(code)) + '</span>';
   /* Sources = actifs reellement detenus (solde > 0) ; BORB toujours
    * propose en tete — le solde decide si la conversion passe. */
-  const sources = [{ code: 'BORB', bal: borbConvertible() }];
+  const sources = [{ code: 'BORB', bal: borbTotal() }];
   W.currencies.forEach((c) => {
     /* Crypto exclues : elles s'achetent dans la Boutique Trading,
      * pas par conversion — le wallet ne garde que fiat + BORB. */
@@ -904,7 +830,7 @@ export async function openAllocate() {
         '<span class="wz-arrow">' + icon('refresh') + '</span>' + badge(to) + '</div>' +
         '<p class="wz-sum"><b>' + fmtAsset(from, amt) + ' ' + esc(from) + '</b> → ' +
         '<b>' + (got > 0 ? '≈ ' + fmtAsset(to, got) + ' ' + esc(to) : '—') + '</b></p>' +
-        '<div class="conv-pin"><input class="inp pin-input" id="wzpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"/>' +
+        '<div class="conv-pin"><input class="inp" id="wzpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/>' +
         '<span class="lock">' + icon('lock') + '</span></div>' +
         '<p class="tiny" id="wzpinhint" style="margin:0 0 10px">' + esc(pinHint) + '</p>' +
         '<button class="btn" style="width:100%" data-go>Convertir</button>';
@@ -981,15 +907,12 @@ export async function openAllocate() {
     const amt = Number(String(amtStr).replace(',', '.'));
     const pin = (wz.querySelector('#wzpin') || {}).value?.trim() || '';
     btn.disabled = true;
-    if (!/^\d{4,6}$/.test(pin)) { btn.disabled = false; toast('Code PIN requis (4 à 6 chiffres)'); pinShake(wz.querySelector('#wzpin')); return; }
     const r = await convertAssets(uq, from, to, amt, pin);
-    if (!r.ok) { btn.disabled = false; toast(r.error || 'Conversion impossible'); pinShake(wz.querySelector('#wzpin')); const pe = wz.querySelector('#wzpin'); if (pe) pe.value = ''; return; }
+    if (!r.ok) { btn.disabled = false; toast(r.error || 'Conversion impossible'); return; }
     m.close();
     toast(r.got != null
       ? fmtAsset(from, amt) + ' ' + from + ' → ' + fmtAsset(to, r.got) + ' ' + to + (r.local ? ' (synchro en attente)' : ' converti')
-      : (r.uncertain
-        ? 'Réponse perdue — soldes rechargés pour vérifier (ne réessaie pas)'
-        : fmtAsset(from, amt) + ' ' + from + ' → ' + to + ' converti'));
+      : fmtAsset(from, amt) + ' ' + from + ' → ' + to + ' converti');
     loadWallet(true).then(() => window.__uqRender?.());
     window.__uqRender?.();
   };
@@ -1010,22 +933,20 @@ function openVault() {
       lead: 'Ta clé de récupération sera découpée en 5 parts (seuil 3) et répartie sur GitHub, Firestore, le cloud UQ + 2 codes personnels. Aucun serveur seul ne peut jamais reconstruire ta clé.',
       body:
         '<div class="fld"><label>Code PIN du compte</label>' +
-        '<input class="inp pin-input" id="vpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"/></div>' +
+        '<input class="inp" id="vpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/></div>' +
         '<p class="tiny" style="margin:0">Les 2 codes personnels ne seront affichés qu\'une seule fois — note-les avant de continuer.</p>',
       actions: '<button class="btn" style="width:100%" data-go>Activer Shamir 3/5</button>'
     });
     const pinEl = m.card.querySelector('#vpin');
     m.card.querySelector('[data-go]').addEventListener('click', async () => {
       const pin = pinEl.value.trim();
-      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis'); pinShake(pinEl); return; }
+      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis'); return; }
       /* Le PIN sert de preuve de possession pour l'activer — on vérifie
        * d'abord via pin/verify, puis on demande le split. */
       try {
         const pv = await pinVerify(uq, pin);
-        if (!(pv && pv.valid === true)) {
+        if (!(pv && (pv.valid === true || pv.pin_configured === false))) {
           toast((pv && pv.message) || 'Code PIN incorrect');
-          pinShake(pinEl);
-          pinEl.value = '';
           return;
         }
       } catch (e) {

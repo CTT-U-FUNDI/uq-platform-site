@@ -331,6 +331,17 @@ export const chatV2Ack = (payload) => post('/api/chat/v2/ack', payload);
 export const chatV2Action = (payload) => post('/api/chat/v2/action', payload);
 export const chatV2Read = (payload) => post('/api/chat/v2/lire', payload);
 export const chatV2Categorie = (payload) => post('/api/chat/v2/categorie', payload);
+/* ===== Restauration d'historique entre appareils ===== 
+ * Le serveur ne garde aucun historique : il transporte seulement, le
+ * temps d'une session, les archives CHIFFREES que des pairs en ligne
+ * renvoient au nouvel appareil. */
+export const chatV2RestoreAsk = (payload) => post('/api/chat/v2/restore/ask', payload);
+export const chatV2RestoreAsks = (uq) =>
+  get('/api/chat/v2/restore/asks?uq=' + encodeURIComponent(uq));
+export const chatV2RestorePush = (payload) => post('/api/chat/v2/restore/push', payload);
+export const chatV2RestorePull = (uq) =>
+  get('/api/chat/v2/restore/pull?uq=' + encodeURIComponent(uq));
+export const chatV2RestoreDone = (payload) => post('/api/chat/v2/restore/done', payload);
 export const chatV2Relation = (me, peer) =>
   get('/api/chat/v2/relation?me=' + encodeURIComponent(me) + '&peer=' + encodeURIComponent(peer));
 export const chatV2Invite = (payload) => post('/api/chat/v2/invite', payload);

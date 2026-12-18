@@ -2,7 +2,7 @@
  * live au taux officiel, PIN demandé à la confirmation (feuille). */
 
 import { icon, esc, qs } from '../../../core/dom.js?v=4';
-import { toast, sheet, pinShake } from '../../../ui/kit.js';
+import { toast, sheet } from '../../../ui/kit.js';
 import { snapshotAgeLabel } from '../../../core/rates.js';
 import { loadWallet, walletBalances, borbPriceUsd, fiatRate, convertAssets, CATALOG_FIAT } from '../../wallet.js?v=12';
 
@@ -20,40 +20,13 @@ export function paintConversionTab(root) {
     const b = walletBalances();
     const c = b.currencies.find((x) => x.code === cur);
     balBox.innerHTML =
-      '<span class="cb-chip borb">' + icon('shield') + '<b>' + (b.borbConvertible != null ? fmtN(b.borbConvertible, 4) : '—') + '</b> BORB</span>' +
+      '<span class="cb-chip borb">' + icon('shield') + '<b>' + fmtN(b.borb, 4) + '</b> BORB</span>' +
       '<span class="cb-chip fiat"><b>' + fmtN(c ? c.balance : 0) + '</b> ' + esc(cur) + '</span>';
   };
   const preview = () => {
     const amt = Number(amtInp.value || 0);
     const borbUsd = borbPriceUsd(), fx = fiatRate(cur);
-    /* Aperçu bloqué : même règles que le bouton Convertir.
-     * Solde BORB inconnu (null) ou trop petit → aucun montant annoncé,
-     * un message clair à la place — on ne promet pas ce que le
-     * bouton va refuser. */
-    const blockMsg = (() => {
-      if (dir === 'sell' && amt > 0) {
-        const dispo = walletBalances().borbConvertible;
-        if (dispo == null) return 'Solde BORB indisponible — reconnecte-toi pour convertir';
-        if (amt > dispo + 1e-9) return 'Solde BORB convertible insuffisant (' + fmtN(dispo, 4) + ' BORB)';
-      }
-      if (dir === 'buy' && amt > 0) {
-        const b = walletBalances();
-        const c = b.currencies.find((x) => x.code === cur);
-        const held = c ? Number(c.balance) || 0 : 0;
-        if (amt > held + 1e-9) return 'Solde ' + cur + ' insuffisant';
-      }
-      return null;
-    })();
-    if (blockMsg) {
-      getEl.textContent = blockMsg;
-      if (infoEl) infoEl.textContent = '';
-      return;
-    }
-    if (!(amt > 0) || !(borbUsd > 0) || !(fx > 0)) {
-      getEl.textContent = amt > 0 ? 'Taux indisponible' : '≈ —';
-      if (infoEl) infoEl.textContent = '';
-      return;
-    }
+    if (!(amt > 0) || !(borbUsd > 0) || !(fx > 0)) { getEl.textContent = '≈ —'; return; }
     /* sell : BORB→devise = amt × prixUSD × taux fiat · buy : devise→BORB */
     const got = dir === 'sell' ? amt * borbUsd * fx : amt / (fx * borbUsd);
     getEl.textContent = '≈ ' + fmtR(got) + (dir === 'sell' ? ' ' + cur : ' BORB');
@@ -106,20 +79,8 @@ export function paintConversionTab(root) {
   qs('#cdogo', root)?.addEventListener('click', () => {
     const amt = Number(amtInp.value || 0);
     if (!(amt > 0)) { toast('Montant invalide'); return; }
-    /* Vente BORB : le montant doit tenir dans le solde que le serveur
-     * débite réellement (plateforme, hors gelés) — pas le total nœud. */
-    if (dir === 'sell') {
-      const dispo = walletBalances().borbConvertible;
-      if (dispo == null) { toast('Solde BORB indisponible — reconnexion requise'); return; }
-      if (amt > dispo + 1e-9) { toast('Solde BORB convertible insuffisant (' + fmtN(dispo, 4) + ' BORB)'); return; }
-    }
     const from = dir === 'sell' ? 'BORB' : cur;
     const to = dir === 'sell' ? cur : 'BORB';
-    /* Si l'aperçu montre un blocage, ne pas ouvrir la confirmation
-     * avec ce message comme « montant reçu ». */
-    if (!/^≈\s*.+/.test(getEl.textContent) && getEl.textContent !== '≈ —') {
-      toast(getEl.textContent || 'Conversion impossible'); return;
-    }
     const gotTxt = getEl.textContent.replace(/^≈\s*/, '');
     const m = sheet({
       title: 'Confirmer la conversion',
@@ -132,66 +93,23 @@ export function paintConversionTab(root) {
             '<span>tu recevras (≈)</span></span></div>' +
         '</div>' +
         '<div class="fld"><label>Code PIN</label>' +
-          '<input class="inp pin-input" id="cpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"/></div>'
+          '<input class="inp" id="cpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••"/></div>'
     });
     const btn = document.createElement('button');
     btn.className = 'btn'; btn.style.width = '100%'; btn.textContent = 'Confirmer ' + fmtN(amt) + ' ' + from;
     btn.addEventListener('click', async () => {
-      if (btn.dataset.done) {
-        m.close();
-        amtInp.value = '';
-        loadWallet(true).then(() => { paintBal(); preview(); });
-        return;
-      }
       const pin = m.card.querySelector('#cpin').value || '';
-      const pinEl = m.card.querySelector('#cpin');
-      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); pinShake(pinEl); return; }
+      if (!/^\d{4,6}$/.test(pin)) { toast('Code PIN requis (4 à 6 chiffres)'); return; }
       btn.disabled = true;
       try {
         const uq = localStorage.getItem('uq_number') || '';
         const r = await convertAssets(uq, from, to, amt, pin);
         if (r.ok) {
-          /* Confirme le résultat AVANT de clore : montant reçu réel
-           * (réponse serveur), pas l'aperçu (« ≈ » retiré en ligne).
-           * got=null = serveur a confirmé sans renvoyer le montant :
-           * on affiche « confirmé, montant inconnu » et on recharge
-           * les soldes — jamais un échec qui pousserait à réessayer.
-           * uncertain = coupure sans réponse claire : la conversion a
-           * pu passer. On affiche « à vérifier » et on recharge les
-           * soldes — surtout pas un échec qui lancerait un doublon. */
-          const unknownAmt = r.got == null && !r.local && !r.uncertain;
-          const uncertain = !!r.uncertain;
-          const gotTxt2 = r.got != null ? fmtR(r.got) + ' ' + to
-            : (uncertain ? 'montant à vérifier' : (unknownAmt ? 'montant inconnu' : '— ' + to));
-          const recap = m.card.querySelector('.conv-recap');
-          if (recap) {
-            const second = recap.querySelectorAll('.li')[1];
-            if (second) {
-              const bEl = second.querySelector('b');
-              const sEl = second.querySelector('span span') || second.querySelectorAll('span')[1];
-              if (bEl) bEl.textContent = gotTxt2;
-              if (sEl) sEl.textContent = r.local
-                ? 'tu recevras (hors-ligne, synchro en attente)'
-                : (uncertain ? 'réponse perdue — soldes rechargés pour vérifier (ne réessaie pas)'
-                  : (unknownAmt ? 'conversion confirmée par le serveur — soldes rechargés' : 'reçu confirmé par le serveur'));
-            }
-          }
-          btn.disabled = false;
-          btn.textContent = uncertain
-            ? 'Terminé — vérifie tes soldes (ne réessaie pas)'
-            : (unknownAmt
-              ? 'Terminé — conversion confirmée (montant rechargé)'
-              : 'Terminé — ' + gotTxt2 + ' reçus');
-          /* Le bouton d'origine (async, ce handler) est toujours actif :
-           * on marque le succès pour qu'un nouveau tap ferme au lieu
-           * de relancer une conversion. */
-          btn.dataset.done = '1';
-          /* Recharge immédiate des soldes : c'est elle qui donnera le
-           * vrai montant quand le serveur ne l'a pas renvoyé, ou qui
-           * dira si la conversion coupée est bien passée. */
+          m.close();
+          toast('≈ ' + (r.got != null ? fmtR(r.got) : '—') + ' ' + to + ' crédités' + (r.local ? ' (synchro en attente)' : ''));
+          amtInp.value = '';
           loadWallet(true).then(() => { paintBal(); preview(); });
-          return;
-        } else { toast(r.error || 'Conversion refusée'); if (/pin|code/i.test(r.error || '')) pinShake(pinEl); }
+        } else toast(r.error || 'Conversion refusée');
       } catch (e) { toast(e && e.message ? e.message : 'Conversion impossible'); }
       btn.disabled = false;
     });

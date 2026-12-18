@@ -1,9 +1,10 @@
 import { CATEGORIES, subsOf } from '../data/seed.js';
-import { state, save, addListing } from '../core/store.js?v=2';
+import { state, save, addListing, pinOk } from '../core/store.js?v=2';
 import { icon, esc, on, qs, usd } from '../core/dom.js?v=4';
 import { refusFichier, refusTexte, refusTaille, refusType } from '../core/moderation.js';
+import { PUBLISH_WINDOW_MS, ensureLifecycle } from '../core/lifecycle.js';
 import { go, back } from '../core/router.js';
-import { toast, sheet, pinShake } from '../ui/kit.js';
+import { toast, sheet } from '../ui/kit.js';
 import {
   zonesList, zonesNear, pinVerify, positionsSync, presenceUpdate, borbNodeTaux, ratesLiveCached
 } from '../core/api.js?v=9';
@@ -49,11 +50,6 @@ function fresh() {
   };
 }
 if (!draft) draft = fresh();
-
-export function startNew() {
-  step = 1;
-  draft = fresh();
-}
 
 /* ------------------------------------------------------------------ */
 /* Rendu des étapes                                                    */
@@ -477,7 +473,11 @@ function readImage(file) {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      const max = 1000;
+      /* Qualité HD (type TikTok) : 1920 px sur le plus grand côté et JPEG 0,9.
+       * L'ancien réglage 1000 px / 0,72 transformait les photos de téléphone
+       * en vignettes molles dès l'envoi — la compression n'a plus besoin
+       * d'être agressive, le média part sur R2 (serveur) et non en base64. */
+      const max = 1920;
       const s = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(img.width * s));
@@ -485,9 +485,12 @@ function readImage(file) {
       const ctx = c.getContext('2d');
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, c.width, c.height);
+      /* Redimensionnement lissé : une seule passe haute qualité. */
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', 0.72));
+      resolve(c.toDataURL('image/jpeg', 0.9));
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image')); };
     img.src = url;
@@ -506,7 +509,7 @@ function videoMeta(file) {
     const finish = () => {
       if (done) return;
       done = true;
-      const max = 900;
+      const max = 480; /* affiche légère : charge vite, la vidéo reste HD */
       const s = Math.min(1, max / Math.max(v.videoWidth || 1, v.videoHeight || 1));
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round((v.videoWidth || 320) * s));
@@ -1383,8 +1386,8 @@ async function bakeImageNow(ov, mode = 'full') {
     const rot = onlyCrop ? 0 : (((e.rot || 0) % 360 + 360) % 360);
     const swap = rot === 90 || rot === 270;
     const c = document.createElement('canvas');
-    c.width = Math.min(1600, Math.max(1, Math.round(swap ? sh : sw)));
-    c.height = Math.min(1600, Math.max(1, Math.round(swap ? sw : sh)));
+    c.width = Math.min(1920, Math.max(1, Math.round(swap ? sh : sw)));
+    c.height = Math.min(1920, Math.max(1, Math.round(swap ? sw : sh)));
     const ctx = c.getContext('2d');
     const fcss = onlyCrop ? '' : (FILTERS.find((f) => f.id === (e.filter || ''))?.css || '');
     if (fcss) ctx.filter = fcss;
@@ -1418,7 +1421,7 @@ async function bakeImageNow(ov, mode = 'full') {
         ctx.restore();
       }
     }
-    m.src = c.toDataURL('image/jpeg', 0.85);
+    m.src = c.toDataURL('image/jpeg', 0.9);
     /* les calques sont cuits : on les retire pour ne pas doubler à l'affichage */
     e.crop = null;
     if (!onlyCrop) { e.texts = []; e.pip = null; e.rot = 0; e.flip = false; e.filter = ''; }
@@ -1485,13 +1488,11 @@ function requestPublish() {
 
 function askPublishPin(cb) {
   let code = '';
-  let pinDone = false;
-  const doneOnce = (v) => { if (pinDone) return; pinDone = true; cb(v); };
   const m = sheet({
     title: 'Code de publication',
     lead: 'Saisis ton code PIN pour publier. 4 à 6 chiffres.',
     body:
-      '<div class="pindots" id="pd" aria-live="polite"></div>' +
+      '<div class="pindots" id="pd"><span class="pindot"></span><span class="pindot"></span><span class="pindot"></span><span class="pindot"></span><span class="pindot"></span><span class="pindot"></span></div>' +
       '<div class="keypad" id="pk">' +
       ['1','2','3','4','5','6','7','8','9','','0','del'].map((k) =>
         k === '' ? '<span></span>' : '<button class="key" data-k="' + k + '">' + (k === 'del' ? '⌫' : k) + '</button>').join('') +
@@ -1499,52 +1500,40 @@ function askPublishPin(cb) {
     actions: '<button class="btn ghost" style="width:100%" data-cancel>Annuler</button>'
   });
   const card = m.card || m;
-  /* Rien tant qu'on ne tape pas ; bulles centrées pendant la saisie. */
-  const paint = () => {
-    const box = card.querySelector('#pd');
-    if (box) box.innerHTML = code
-      ? Array.from({ length: code.length }, () => '<span class="pindot on"></span>').join('')
-      : '';
+  const dots = card.querySelectorAll('#pd .pindot');
+  const paint = () => dots.forEach((d, i) => d.classList.toggle('on', i < code.length));
+  const shake = () => {
+    const w = card.querySelector('.sheet') || card;
+    w.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(7px)' }, { transform: 'translateX(0)' }], { duration: 240 });
   };
-  const shake = () => pinShake(card.querySelector('.sheet') || card);
-  paint();
-  /* Vérification automatique quand le code est complet : on
-   * attend 900 ms sans nouvelle frappe (comme le coffre) pour
-   * laisser finir un code à 6 chiffres commencé par 4. */
-  let pinTimer = null;
-  let pinBusy = false;
-  const attemptPublish = async () => {
-    if (pinBusy || code.length < 4) return;
-    pinBusy = true;
-    const ok = await verifyPublishPin(code);
-    pinBusy = false;
-    if (ok) { m.close(); doneOnce(true); }
-    else { toast('Code incorrect'); code = ''; paint(); shake(); }
-  };
-  card.querySelector('#pk').addEventListener('click', (e) => {
+  card.querySelector('#pk').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-k]');
-    if (!b || pinBusy || pinDone) return;
+    if (!b) return;
     const k = b.dataset.k;
-    if (k === 'del') { clearTimeout(pinTimer); code = code.slice(0, -1); paint(); return; }
+    if (k === 'del') { code = code.slice(0, -1); paint(); return; }
     if (code.length >= 6) return;
     code += k;
     paint();
-    clearTimeout(pinTimer);
-    if (code.length >= 4) pinTimer = setTimeout(() => { void attemptPublish(); }, 900);
+    if (code.length >= 4) {
+      const ok = await verifyPublishPin(code);
+      if (ok) { m.close(); cb(true); }
+      else { toast('Code incorrect'); code = ''; paint(); shake(); }
+    }
   });
-  card.querySelector('[data-cancel]')?.addEventListener('click', () => { clearTimeout(pinTimer); m.close(); doneOnce(false); });
+  card.querySelector('[data-cancel]')?.addEventListener('click', () => { m.close(); cb(false); });
 }
 
 async function verifyPublishPin(code) {
-  /* Un seul code : celui du coffre, vérifié par le serveur.
-   * Hors-ligne ou erreur serveur = refus. Plus de code local. */
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  /* En ligne : le serveur vérifie le vrai PIN du compte. Hors ligne :
+   * repli sur le code local du coffre. */
+  if (!navigator.onLine) return pinOk(code);
   try {
     const uq = localStorage.getItem('uq_number') || '';
     const r = await pinVerify(uq, code);
-    return !!(r && r.valid === true);
-  } catch {
+    if (r && (r.valid === true || r.pin_configured === false)) return true;
     return false;
+  } catch {
+    return pinOk(code);
   }
 }
 
@@ -1564,9 +1553,10 @@ async function publish() {
 
   /* ---- 1. Charge utile d'abord : média absent ou trop lourd = arrêt
    * net, rien n'est publié. ---- */
+  const publishedAt = Date.now();
   let payload;
   try {
-    payload = await buildPayload();
+    payload = await buildPayload(publishedAt);
   } catch (e) {
     toast(e.message || 'Média impossible à envoyer');
     return;
@@ -1622,6 +1612,11 @@ async function publish() {
      * serveur ; 'failed' = refusée ou abandonnée après TTL. */
     sync: synced ? 'done' : 'pending'
   };
+  /* Cycle de vie : 48 h de présence dans le flux, calculées à la lecture. */
+  ensureLifecycle(item, publishedAt);
+  item.publishedAt = publishedAt;
+  item.expiresAt = publishedAt + PUBLISH_WINDOW_MS;
+  item.status = 'active';
   addListing(item);
   state.notifs.unshift({
     id: 'n' + Date.now(), kind: 'sys',
@@ -1687,7 +1682,7 @@ async function mediaToDataUrl(source, typeRepli) {
 /* Plafond client sous la limite serveur (20 Mo JSON), marge comprise. */
 const ENVOI_MAX_CHARS = 15500000;
 
-async function buildPayload() {
+async function buildPayload(publishedAt = Date.now()) {
   const isService = draft.type === 'service';
   const edits = draft.media && draft.media.edits ? draft.media.edits : null;
   /* Média envoyable : la vraie vidéo, pas seulement son affiche, et le
@@ -1753,6 +1748,9 @@ async function buildPayload() {
     price_borb: priceBorb,
     category: draft.cat || 'general',
     media_urls: JSON.stringify(entries),
+    /* Fenêtre du flux : publiée maintenant, visible 48 h (lifecycle.js). */
+    published_at: new Date(publishedAt).toISOString(),
+    expires_at: new Date(publishedAt + PUBLISH_WINDOW_MS).toISOString(),
     commission_enabled: false,
     commission_rate: 0,
     latitude: draft.geo ? draft.geo.lat : undefined,

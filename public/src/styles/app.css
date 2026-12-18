@@ -100,6 +100,16 @@ h3{font-size:13.5px}
 /* ---------- flux vertical ---------- */
 .feed{height:100%;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;overscroll-behavior-y:contain}
 .slide{height:100%;scroll-snap-align:start;position:relative;display:flex;flex-direction:column;overflow:hidden}
+/* Bandeau « sorties du flux » (fin des 48 h, lifecycle.js) */
+.offlinebar{display:flex;align-items:center;gap:10px;width:calc(100% - 24px);margin:0 12px 10px;
+  padding:10px 12px;border-radius:16px;text-align:left;cursor:pointer;
+  background:linear-gradient(135deg,rgba(251,191,36,.16),rgba(168,85,247,.14));
+  border:1px solid rgba(251,191,36,.28);color:var(--fg)}
+.offlinebar .off-ic{font-size:17px;line-height:1}
+.offlinebar .off-txt{display:flex;flex-direction:column;flex:1;min-width:0}
+.offlinebar .off-txt b{font-size:12px;font-weight:800}
+.offlinebar .off-txt span{font-size:10.5px;color:var(--muted)}
+.offlinebar .off-go{font-size:18px;color:var(--muted)}
 .hero{flex:1;min-height:0;position:relative;overflow:hidden;display:grid;place-items:center;
   background:linear-gradient(160deg,var(--g1,#2a1a4a),var(--g2,#0b0a16))}
 .hero::after{content:"";position:absolute;inset:0;background:
@@ -724,6 +734,23 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
   filter:blur(6px);animation:breathe 7s ease-in-out infinite;pointer-events:none}
 .hero-emoji{position:relative;z-index:2}
 
+/* ---------- cache média 90 éléments (flux type TikTok) ---------- */
+/* Vidéo plein cadre : elle couvre la carte au lieu de laisser des bandes. */
+.slide video.hero-photo{object-fit:cover;background:#000}
+/* Reels (plein écran, vidéo entière visible) : contain, jamais rognée. */
+.slide[data-reels] video.hero-photo{object-fit:contain;background:#000}
+
+/* ---------- médias R2 servis par l'API ---------- */
+/* L'API redirige /api/media/{clé} vers R2 avec Cache-Control long :
+   l'image HD n'est téléchargée qu'une fois, puis relue du cache du
+   téléphone (lecture instantanée type TikTok). */
+
+/* Étiquette cache : nombre d'éléments retenus (90 max). */
+.cachetag{position:absolute;top:60px;left:12px;z-index:4;font-size:9px;font-weight:800;
+  letter-spacing:.1em;padding:4px 8px;border-radius:999px;color:rgba(255,255,255,.75);
+  background:rgba(0,0,0,.45);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14)}
+
+
 textarea.inp { resize: none; line-height: 1.5; font-family: inherit; }
 
 /* états vides */
@@ -1006,6 +1033,17 @@ html.still *{animation:none!important;transition:none!important}
 .tg-msg .tg-meta{display:flex;justify-content:flex-end;align-items:center;gap:4px;font-size:10px;opacity:.72;margin-top:3px}
 .tg-checks{font-size:12px;letter-spacing:-3px;margin-left:2px}
 .tg-msg.out .tg-checks{color:#bfe3ff}
+/* Confirmation de lecture facon WhatsApp : la double coche bleue ne
+ * s'affiche que si le destinataire a REELLEMENT ouvert la conversation. */
+.tg-checks.livre{opacity:.85}
+.tg-checks.lu{color:#4fc3f7;opacity:1}
+.tg-msg.out .tg-checks.lu{color:#53c8ff}
+/* Bouton de restauration d'historique, au-dessus du « + ». */
+.tg-restore{position:fixed;right:18px;bottom:calc(92px + 56px + 12px + env(safe-area-inset-bottom,0px));width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--card);color:var(--fg);border:1px solid var(--line2);box-shadow:0 6px 18px rgba(0,0,0,.28);z-index:6}
+.tg-restore svg{width:20px;height:20px}
+.tg-restore.busy{opacity:.55;pointer-events:none}
+.tg-restore.busy svg{animation:uqtour 1s linear infinite}
+@keyframes uqtour{to{transform:rotate(360deg)}}
 .tg-msg.sticker{background:transparent;box-shadow:none;font-size:32px;padding:0 6px}
 .tg-msg.deleted{background:rgba(255,255,255,.05);color:var(--dim)}
 .tg-msg.in.deleted{background:rgba(255,255,255,.05)}

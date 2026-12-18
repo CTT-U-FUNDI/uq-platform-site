@@ -1,5 +1,6 @@
 import { start, current, subscribe } from './core/router.js';
-import { unreadChats, unreadNotifs } from './core/store.js?v=2';
+import { unreadChats, unreadNotifs, state, save } from './core/store.js?v=2';
+import { ensureLifecycle } from './core/lifecycle.js';
 import { icon, filled, qs } from './core/dom.js?v=4';
 import { closeAll } from './ui/kit.js';
 import { applyTheme, watchTheme } from './core/theme.js';
@@ -8,7 +9,7 @@ import * as shop from './screens/boutique/index.js?v=1';
 import * as listing from './screens/listing.js';
 import * as explorer from './screens/explorer.js';
 import * as wallet from './screens/wallet.js?v=12';
-import * as chat from './screens/chat2.js?v=30';
+import * as chat from './screens/chat2.js?v=32';
 import * as profile from './screens/profile.js';
 import * as studio from './screens/studio.js';
 import * as settings from './screens/settings.js?v=2';
@@ -181,6 +182,8 @@ function boot() {
    * 60 s, au retour réseau et au retour au premier plan. */
   startOutboxWorker();
   startNotifLoop();
+  sweepListings();
+  setInterval(sweepListings, 10 * 60 * 1000);
   startRateEngine(); /* capture les taux en continu → snapshot offline */
   startServerWatch(); /* veille serveur : détecte le retour → refresh + re-render */
   start();

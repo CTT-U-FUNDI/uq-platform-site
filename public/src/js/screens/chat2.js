@@ -3,11 +3,12 @@ import {
   chatV2Contacts, chatV2Directory, chatV2Send, chatV2SendPart, chatV2Thread, chatV2SetKey,
   chatV2Read, chatV2Categorie, chatV2Relation, chatV2Invite, chatV2Ack,
   chatV2InviteRespond, chatV2Notifs, chatV2Known, chatV2Discover, chatV2Action,
+  chatV2RestoreAsk, chatV2RestoreAsks, chatV2RestorePush, chatV2RestorePull, chatV2RestoreDone,
   pinVerify, webauthnLoginBegin, webauthnLoginComplete, setToken,
   followAdd, networkList, networkAccept, networkReject, networkRequest,
   chatReportReponse,
-} from '../core/api.js?v=11';
-import { icon, filled, esc, on, qs, qsa } from '../core/dom.js?v=4';
+} from '../core/api.js?v=12';
+import { icon, filled, esc, on, qs, qsa } from '../core/dom.js?v=5';
 import { go, back } from '../core/router.js';
 import { toast, pinShake, askPin, confirmDialog } from '../ui/kit.js';
 
@@ -757,6 +758,10 @@ function list() {
     '<div id="threads">' + body + '</div>' +
     (isChatView
       ? '<button class="tg-fab" data-newchat aria-label="Nouveau chat" title="Nouveau chat">' + icon('plus') + '</button>'
+      : '') +
+    (isChatView
+      ? '<button class="tg-restore" data-restore aria-label="Restaurer mes discussions avec mes contacts en ligne" ' +
+        'title="Restaurer mes discussions depuis mes contacts en ligne">' + icon('refresh') + '</button>'
       : '') +
     '</div>';
 }
@@ -1531,6 +1536,9 @@ function mapServerMsg(m, me) {
     upState: undefined,
     sticker: !!m.sticker,
     delivered: !!m.delivered,
+    /* Confirmation de lecture facon WhatsApp : « livré » et « lu » sont
+     * deux choses différentes. */
+    lu: !!m.lu,
     edited: !!m.edited,
     deletedAll: !!m.deletedAll,
     time: fmtTime(m.timestamp),
@@ -1538,7 +1546,8 @@ function mapServerMsg(m, me) {
   };
 }
 
-function mergeMsgs(local, remote) {
+function mergeMsgs(local, remote, peerNom) {
+  if (peerNom) mergeAccusesPeer = peerNom;
   const map = new Map();
   const index = new Map(); // signature contenu → cles ( tolerance timestamp )
   const sig = (m) => (m.me ? 1 : 0) + '|' + (m.txt || '') +
@@ -1557,7 +1566,7 @@ function mergeMsgs(local, remote) {
       /* Delivered est cumulatif : si l'un des deux dit « lu », c'est lu.
        * L'id serveur du distant remplace l'etat local sans id : pour
        * que supprimer pour tous / modifier restent possibles. */
-      map.set(k, { ...m, delivered: old.delivered || m.delivered, id: m.id || old.id, edited: old.edited || m.edited, deletedAll: old.deletedAll || m.deletedAll, upState: old.upState ? 'ok' : old.upState, upPct: old.upState ? 100 : old.upPct, upPart: old.upPart, upId: old.upId, upTotal: old.upTotal });
+      map.set(k, { ...m, delivered: old.delivered || m.delivered, lu: old.lu || m.lu, id: m.id || old.id, edited: old.edited || m.edited, deletedAll: old.deletedAll || m.deletedAll, upState: old.upState ? 'ok' : old.upState, upPct: old.upState ? 100 : old.upPct, upPart: old.upPart, upId: old.upId, upTotal: old.upTotal });
       continue;
     }
     /* Le push local horodate en float, le serveur en secondes : la cle
@@ -1570,7 +1579,7 @@ function mergeMsgs(local, remote) {
     });
     if (doublon) {
       const cm = map.get(doublon);
-      map.set(doublon, { ...m, ts: cm.ts, delivered: cm.delivered || m.delivered, id: m.id || cm.id, edited: cm.edited || m.edited, deletedAll: cm.deletedAll || m.deletedAll, upState: cm.upState ? 'ok' : cm.upState, upPct: cm.upState ? 100 : cm.upPct, upPart: cm.upPart, upId: cm.upId, upTotal: cm.upTotal });
+      map.set(doublon, { ...m, ts: cm.ts, delivered: cm.delivered || m.delivered, lu: cm.lu || m.lu, id: m.id || cm.id, edited: cm.edited || m.edited, deletedAll: cm.deletedAll || m.deletedAll, upState: cm.upState ? 'ok' : cm.upState, upPct: cm.upState ? 100 : cm.upPct, upPart: cm.upPart, upId: cm.upId, upTotal: cm.upTotal });
       continue;
     }
     map.set(k, m);
@@ -1578,7 +1587,17 @@ function mergeMsgs(local, remote) {
     if (!index.has(s)) index.set(s, []);
     index.get(s).push(k);
   }
-  return [...map.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).slice(-300);
+  /* 2000 messages par fil : assez pour des annees de conversation,
+   * assez borne pour qu'un telephone modeste reste fluide au rendu. */
+  const out = [...map.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).slice(-2000);
+  /* Completion des accuses (double coche) pour les bulles sans id serveur :
+   * au repos, jamais pendant la peinture. */
+  try {
+    const lancer = () => enrichirAccuses(mergeAccusesPeer, out);
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(lancer, { timeout: 2000 });
+    else setTimeout(lancer, 400);
+  } catch {}
+  return out;
 }
 
 async function saveThread(peer, msgs) {
@@ -1607,13 +1626,18 @@ async function loadThread(peer) {
   if (!Array.isArray(pending)) pending = [];
   let raw = [];
   let rawActions = [];
+  /* Accuses de lecture : declares ici car le try ci-dessous est un bloc
+   * a part — les lire plus loin depuis `d` serait une ReferenceError. */
+  let accuses = [];
   try {
     const d = await chatV2Thread(peer, me);
     raw = (d && d.messages) || [];
     if (!Array.isArray(raw)) raw = [];
     rawActions = (d && d.actions) || [];
     if (!Array.isArray(rawActions)) rawActions = [];
-  } catch { raw = []; rawActions = []; }
+    accuses = (d && d.receipts) || [];
+    if (!Array.isArray(accuses)) accuses = [];
+  } catch { raw = []; rawActions = []; accuses = []; }
   const remote = [];
   const encorePending = [];
   const ackIds = [];
@@ -1670,7 +1694,19 @@ async function loadThread(peer) {
   if (derniersActions.length) {
     try { await idbPut('actions:' + peer, derniersActions.slice(-500)); } catch {}
   }
-  const merged = mergeMsgs(local, remote);
+  const merged = mergeMsgs(local, remote, peer);
+  /* Accuses de lecture renvoyes par le serveur (ils survivent a la purge
+   * de sa copie) : on les applique par identifiant, jamais par position. */
+  if (accuses.length) {
+    const parId = new Map();
+    for (const m of merged) if (m.id) parId.set(String(m.id), m);
+    for (const a of accuses) {
+      const m = parId.get(String(a.id || ''));
+      if (!m) continue;
+      if (a.delivered) m.delivered = true;
+      if (a.lu) { m.lu = true; m.delivered = true; }
+    }
+  }
   for (const m of merged) {
     if (!m.id) continue;
     for (const a of derniersActions) {
@@ -1688,16 +1724,362 @@ async function loadThread(peer) {
   return merged;
 }
 
+/* ---------- accuses ----------
+ * Les messages envoyes restent en local ; le serveur, lui, ne garde que
+ * des accuses {id, delivered, lu} quelques semaines, meme apres avoir
+ * purge la copie du message. Au chargement on applique ces accuses par
+ * identifiant ; ici on complete les bulles qui n'ont plus d'id serveur
+ * (restaurees, renvoyees) en comparant l'accuse au couple (ts, contenu).
+ * Jamais plus d'une fois par fil et par signature. */
+const accusesFaits = new Set();
+let mergeAccusesPeer = '';
+function appliquerAccuse(m, a) {
+  if (!m || !a) return false;
+  let touche = false;
+  if (a.delivered && !m.delivered) { m.delivered = true; touche = true; }
+  if (a.lu && !m.lu) { m.lu = true; m.delivered = true; touche = true; }
+  return touche;
+}
+function correspondAccuse(m, a) {
+  if (!m || !a) return false;
+  if (m.id && a.id && String(m.id) === String(a.id)) return true;
+  const dt = Math.abs((Number(a.ts) || 0) - (Number(m.ts) || 0));
+  if (dt > 3) return false;
+  if (m.txt) return m.txt === String(a.txt || '');
+  return true;
+}
+function enrichirAccuses(peer, msgs) {
+  if (!peer || !Array.isArray(msgs) || !msgs.length) return;
+  const cle = peer + '|' + msgs.length + '|' + (msgs[msgs.length - 1].ts || 0);
+  if (accusesFaits.has(cle)) return;
+  accusesFaits.add(cle);
+  if (accusesFaits.size > 200) accusesFaits.clear();
+  const me = myUq();
+  if (!me) return;
+  chatV2Thread(peer, me).then((d) => {
+    const acc = (d && d.receipts) || [];
+    if (!Array.isArray(acc) || !acc.length) return;
+    const fil = threadMsgs[peer] || msgs;
+    let touche = false;
+    for (const m of fil) {
+      if (!m || !m.me || m.lu || !m.delivered) continue;
+      const a = acc.find((x) => correspondAccuse(m, x));
+      if (a && appliquerAccuse(m, a)) touche = true;
+    }
+    if (touche) { try { saveThread(peer, fil); } catch {} }
+  }).catch(() => {});
+}
+
+/* ================= RESTAURATION ENTRE APPAREILS =================
+ * Le serveur ne garde AUCUN historique. Il transporte seulement, quelques
+ * jours, les archives que des pairs EN LIGNE renvoient au nouvel appareil.
+ * Chaque pair dechiffre ce qu'il a, re-chiffre pour la cle publique
+ * ACTUELLE du demandeur (celle publiee dans sa demande) et depose par
+ * parties. Le serveur ne voit que des blocs UQENC1 : il ne peut rien lire.
+ *
+ * Ce n'est pas une synchronisation permanente : c'est une reparation
+ * apres perte ou changement de telephone, declenchee a la demande.
+ */
+const RESTORE_KEY = (me) => 'restore:v1:' + me;
+const RESTORE_COOLDOWN = 6 * 3600 * 1000;
+const RESTORE_PART = 2400000;   // caracteres par partie d'archive
+const RESTORE_MSG_MAX = 800;    // messages repris par conversation
+const RESTORE_MEDIA_MAX = 2500000; // piece jointe reprise au maximum
+
+/* Chiffre pour la cle fournie par la demande — jamais pour un cache qui
+ * daterait de l'ancien telephone. */
+async function chiffrerPour(owner, pubB64, obj) {
+  if (!pubB64) return null;
+  const key = await convKey(owner, pubB64);
+  if (!key) return null;
+  try {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = new TextEncoder().encode(JSON.stringify(obj));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data);
+    const out = new Uint8Array(iv.length + ct.byteLength);
+    out.set(iv, 0); out.set(new Uint8Array(ct), iv.length);
+    return ENC_PREFIX + bufToB64(out.buffer);
+  } catch { return null; }
+}
+
+/* Ce qu'un pair renvoie : sa copie de la conversation, sans contenu
+ * supprime ni masque, plafonnee a ce qu'un telephone avale sans geler. */
+function construireArchive(peer, msgs) {
+  const gardes = [];
+  const source = (Array.isArray(msgs) ? msgs : []).filter((m) => m && !m.deletedAll && !m.masque);
+  for (const m of source.slice(-RESTORE_MSG_MAX)) {
+    const img = m.image && String(m.image).length <= RESTORE_MEDIA_MAX ? m.image : null;
+    const aud = m.audio && String(m.audio).length <= RESTORE_MEDIA_MAX ? m.audio : null;
+    if (!m.txt && !img && !aud) continue;
+    gardes.push({ m: !!m.me, t: m.txt || '', i: img, a: aud, s: !!m.sticker, ts: Number(m.ts) || 0 });
+  }
+  return { v: 1, de: myUq(), avec: peer, msgs: gardes };
+}
+
+/* 1. Le nouvel appareil demande son historique a ses contacts. */
+async function demanderRestauration(manuel) {
+  const me = myUq();
+  if (!me) return 0;
+  const pair = await e2ePair();
+  if (!pair || !pair.pubB64) {
+    if (manuel) toast('Chiffrement indisponible sur cet appareil');
+    return 0;
+  }
+  let contacts = [];
+  try { contacts = await loadContacts(true); } catch { contacts = contactsCache; }
+  const peers = (Array.isArray(contacts) ? contacts : [])
+    .map((c) => c && (c.peer || c.uq))
+    .filter((p) => p && p !== me)
+    .slice(0, 200);
+  if (!peers.length) {
+    if (manuel) toast('Aucun contact à interroger pour le moment');
+    return 0;
+  }
+  if (manuel) toast('Demande envoyée à ' + peers.length + ' contact(s)…');
+  let r = null;
+  try { r = await chatV2RestoreAsk({ peers, pub: pair.pubB64 }); } catch (e) {
+    if (manuel) toast('Restauration impossible : ' + ((e && e.message) || 'réseau'));
+    return 0;
+  }
+  const enLigne = Number((r && r.en_ligne) || 0);
+  try { await idbPut(RESTORE_KEY(me), { ts: Date.now(), pairs: peers.length }); } catch {}
+  if (manuel) {
+    toast(enLigne
+      ? enLigne + ' contact(s) en ligne vont renvoyer vos discussions'
+      : 'Aucun contact en ligne — ils répondront dès leur connexion');
+  }
+  return peers.length;
+}
+
+/* 2. Je sers les demandes des autres : je leur renvoie MA copie,
+ *    chiffree pour LEUR cle actuelle, en parties. */
+async function servirRestauration() {
+  const me = myUq();
+  if (!me) return 0;
+  let d = null;
+  try { d = await chatV2RestoreAsks(me); } catch { return 0; }
+  const demandes = (d && d.demandes) || [];
+  let servis = 0;
+  for (const dem of demandes) {
+    const owner = String((dem && dem.owner) || '');
+    if (!owner || owner === me) continue;
+    let msgs = threadMsgs[owner];
+    if (!msgs) { try { msgs = await idbGet(MSG_KEY(owner)); } catch { msgs = null; } }
+    /* Rien a donner : on retire la demande pour ne pas la resservir
+     * a chaque ouverture (le demandeur interrogera un autre pair). */
+    if (!Array.isArray(msgs) || !msgs.length) {
+      try { await chatV2RestoreDone({ from: owner }); } catch {}
+      continue;
+    }
+    const archive = construireArchive(owner, msgs);
+    if (!archive.msgs.length) {
+      try { await chatV2RestoreDone({ from: owner }); } catch {}
+      continue;
+    }
+    const json = JSON.stringify(archive);
+    const total = Math.max(1, Math.ceil(json.length / RESTORE_PART));
+    if (total > 400) continue;
+    let ok = true;
+    for (let i = 0; i < total; i++) {
+      const bout = json.slice(i * RESTORE_PART, (i + 1) * RESTORE_PART);
+      const data = await chiffrerPour(owner, dem.pub, { seq: i, d: bout });
+      if (!data) { ok = false; break; }
+      try { await chatV2RestorePush({ owner, seq: i, total, data }); } catch { ok = false; break; }
+    }
+    if (ok) {
+      servis++;
+      try { await chatV2RestoreDone({ from: owner }); } catch {}
+    }
+  }
+  return servis;
+}
+
+/* 3. Je recupere ce que les autres ont depose pour moi et je le range
+ *    en local, comme n'importe quel message. */
+async function tirerRestauration(silencieux) {
+  const me = myUq();
+  if (!me) return 0;
+  let d = null;
+  try { d = await chatV2RestorePull(me); } catch { return 0; }
+  const parties = (d && d.parties) || [];
+  if (!parties.length) return 0;
+  const parPair = new Map();
+  for (const p of parties) {
+    const from = String((p && p.from) || '');
+    if (!from) continue;
+    if (!parPair.has(from)) parPair.set(from, []);
+    parPair.get(from).push(p);
+  }
+  let discussions = 0;
+  for (const [from, parts] of parPair) {
+    parts.sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+    const attendu = Math.max(...parts.map((p) => Number(p.total) || 0));
+    /* Archive incomplete : on attend la suite, on ne jette rien. */
+    if (!attendu || parts.length < attendu) continue;
+    let texte = '';
+    let casse = false;
+    for (const p of parts) {
+      const dec = await decPayload(from, p.data);
+      if (!dec || dec.locked) { casse = true; break; }
+      texte += String(dec.d || '');
+    }
+    if (casse) continue;
+    let archive = null;
+    try { archive = JSON.parse(texte); } catch { archive = null; }
+    if (!archive || !Array.isArray(archive.msgs)) continue;
+    let locaux = [];
+    try { locaux = (await idbGet(MSG_KEY(from))) || []; } catch { locaux = []; }
+    /* `m` est vu du pair : chez moi c'est l'inverse. */
+    const arrives = archive.msgs.map((e) => {
+      const ts = Number(e.ts) || Date.now();
+      return {
+        me: !e.m,
+        txt: String(e.t || ''),
+        image: e.i || null,
+        audio: e.a || null,
+        sticker: !!e.s,
+        ts,
+        time: fmtTime(ts),
+        delivered: true,
+        lu: false,
+        restaure: true,
+      };
+    });
+    const fusion = mergeMsgs(locaux, arrives, from);
+    await saveThread(from, fusion);
+    discussions++;
+    try { await chatV2RestoreDone({ from }); } catch {}
+  }
+  if (discussions) {
+    toast(discussions + ' discussion(s) restaurée(s) depuis vos contacts');
+    try { window.dispatchEvent(new CustomEvent('uq:chat-restored')); } catch {}
+  } else if (!silencieux) {
+    toast('Rien à restaurer pour le moment');
+  }
+  return discussions;
+}
+
+/* Cycle complet, appele a l'ouverture du chat et quand le reseau revient. */
+async function cycleRestauration() {
+  try { await servirRestauration(); } catch {}
+  try { await tirerRestauration(true); } catch {}
+}
+
+/* Sondage d'un fil ouvert. Sans lui, la double coche bleue n'arriverait
+ * jamais chez l'expediteur : c'est le DESTINATAIRE qui lit, sur son
+ * appareil, et le serveur ne le dit pas de lui-meme. On ne repeint que
+ * si quelque chose a change, et jamais sous les doigts de l'utilisateur
+ * qui est en train d'ecrire. */
+let filSondage = null;
+function arreterSondageFil() {
+  if (filSondage) { clearInterval(filSondage); filSondage = null; }
+}
+function poseSondageFil(peer, root, repaint) {
+  arreterSondageFil();
+  if (!peer || !root) return;
+  const sig = () => {
+    const msgs = threadMsgs[peer] || [];
+    let s = msgs.length + '|';
+    for (const m of msgs) if (m.me) s += m.lu ? '2' : (m.delivered ? '1' : '0');
+    return s;
+  };
+  const routeFil = '#/chat/' + encodeURIComponent(peer);
+  const tour = async () => {
+    if (document.hidden) return;
+    /* La vue est reconstruite sans forcement detacher l'ancien noeud :
+     * c'est la ROUTE qui dit si ce fil est encore ouvert. Sans ce test,
+     * on continuait d'interroger une conversation quittee — requetes
+     * inutiles et batterie mangee. */
+    if (!String(location.hash || '').startsWith(routeFil)) { arreterSondageFil(); return; }
+    if (!document.body.contains(root)) { arreterSondageFil(); return; }
+    const avant = sig();
+    const entrantsAvant = (threadMsgs[peer] || []).filter((m) => !m.me).length;
+    try { await loadThread(peer); } catch { return; }
+    /* Un message arrive pendant que le fil est ouvert : il est lu tout
+     * de suite, et l'accuse part — sinon l'expediteur attendrait une
+     * reouverture de l'ecran pour voir la double coche bleue. */
+    const entrantsApres = (threadMsgs[peer] || []).filter((m) => !m.me).length;
+    if (entrantsApres > entrantsAvant) {
+      const moi2 = myUq();
+      if (moi2) chatV2Read({ user_id: moi2, peer_id: peer }).catch(() => {});
+    }
+    if (sig() === avant) return;
+    const champ = root.querySelector('.composer .inp, .composer textarea');
+    if (champ && (champ.value || document.activeElement === champ)) return;
+    if (typeof repaint === 'function') repaint();
+  };
+  filSondage = setInterval(tour, 8000);
+  /* Premier tour immediat : un message arrive pendant la redirection
+   * n'attend pas 8 s pour apparaitre. */
+  setTimeout(tour, 400);
+}
 function fmtDur(s) {
   if (!isFinite(s) || s < 0) return '0:00';
   s = Math.round(s);
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
 
+/* ---------- vocaux : sources memoisees, jamais dans le HTML ----------
+ * Un data URL de plusieurs megaoctets ecrit en dur dans innerHTML etait
+ * re-analyse a CHAQUE paint() : telephone qui rame, et sur Android un
+ * data: trop gros refuse tout simplement de jouer (source « vide »).
+ * On garde la source a part et on pose un Blob URL apres le rendu. */
+let vocalPeerCourant = '';
+const vocalSrc = new Map();   // cle stable -> data URL d'origine
+const vocalUrls = new Map();  // cle stable -> { src, url } (Blob URL)
+const VOCAL_CACHE_MAX = 60;
+
+function urlVocal(cle, dataUrl) {
+  if (!dataUrl) return '';
+  const deja = vocalUrls.get(cle);
+  if (deja && deja.src === dataUrl) return deja.url;
+  try {
+    const virgule = dataUrl.indexOf(',');
+    if (virgule < 0) return '';
+    const mime = (dataUrl.slice(5, virgule).split(';')[0]) || 'audio/webm';
+    const bin = atob(dataUrl.slice(virgule + 1));
+    const octets = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) octets[k] = bin.charCodeAt(k);
+    const url = URL.createObjectURL(new Blob([octets], { type: mime }));
+    if (deja) { try { URL.revokeObjectURL(deja.url); } catch {} }
+    vocalUrls.set(cle, { src: dataUrl, url });
+    if (vocalUrls.size > VOCAL_CACHE_MAX) {
+      const vielles = [...vocalUrls.keys()].slice(0, vocalUrls.size - VOCAL_CACHE_MAX);
+      for (const k of vielles) {
+        const v = vocalUrls.get(k);
+        if (v) { try { URL.revokeObjectURL(v.url); } catch {} }
+        vocalUrls.delete(k);
+      }
+    }
+    return url;
+  } catch { return ''; }
+}
+
+/* Pose les sources apres avoir ecrit le HTML du fil. */
+function hydraterVocaux(racine) {
+  if (!racine || !racine.querySelectorAll) return;
+  racine.querySelectorAll('audio.msgaudio-h[data-vk]').forEach((au) => {
+    if (au.dataset.pose === '1') return;
+    const src = vocalSrc.get(au.dataset.vk);
+    if (!src) return;
+    const url = urlVocal(au.dataset.vk, src);
+    if (!url) return;
+    au.dataset.pose = '1';
+    au.src = url;
+  });
+}
+
 function msgHtml(m, i) {
   let inner = '';
   if (m.image) inner += '<img src="' + esc(m.image) + '" alt="photo" class="msgimg"/>';
+  let cleVocal = '';
   if (m.audio) {
+    /* Le data URL reste hors du DOM : on ne pose qu'une cle stable. */
+    cleVocal = vocalPeerCourant + '|' + (Number(m.ts) || 0) + '|' + (m.me ? 'o' : 'i');
+    vocalSrc.set(cleVocal, m.audio);
+    if (vocalSrc.size > 600) {
+      for (const k of [...vocalSrc.keys()].slice(0, vocalSrc.size - 600)) vocalSrc.delete(k);
+    }
     /* Bulle vocale facon WhatsApp : bouton rond lecture/pause, ondes,
      * duree, avatar. Le vrai <audio> est cache : c'est lui qui joue. */
     inner += '<div class="vplayer" data-mi="' + i + '">' +
@@ -1710,16 +2092,23 @@ function msgHtml(m, i) {
       '<span class="vdur">0:00</span><span class="vprog" role="progressbar" aria-label="Progression de lecture" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></span>' +
       '<button type="button" class="vspeed" aria-label="Vitesse de lecture">1×</button>' +
       (m.upState && m.upState !== 'ok' ? '<span class="upbar" role="progressbar" aria-valuenow="' + Math.round(m.upPct || 0) + '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + Math.round(m.upPct || 0) + '%"></i></span>' : '') +
-      '<audio preload="metadata" class="msgaudio-h" src="' + esc(m.audio) + '"></audio>' +
+      '<audio preload="metadata" class="msgaudio-h" data-vk="' + esc(cleVocal) + '"></audio>' +
     '</div>';
   }
   if (m.deletedAll) inner = '<span class="msg-deleted">' + icon('trash') + ' Message supprimé</span>';
   else if (m.txt) inner += '<span>' + esc(m.txt) + '</span>';
   if (!m.deletedAll && !m.txt && !m.image && !m.audio) inner += '<span>…</span>';
   if (m.edited && !m.deletedAll) inner += '<span class="msg-edited">modifié</span>';
-  // Accuses Telegram : ✓ envoye, ✓✓ bleu = lu par le destinataire.
+  /* Accuses facon WhatsApp, trois etats distincts :
+   *   ✓    envoye au serveur ;
+   *   ✓✓   arrive sur l'appareil du destinataire (il a sauvegarde) ;
+   *   ✓✓   bleu : le destinataire a OUVERT la conversation.
+   * L'etat « lu » vient de /restore ou du champ `lu` du fil, jamais d'une
+   * supposition : si on ne sait pas, on n'affiche pas le bleu. */
+  const etatCheck = !m.delivered ? 'envoye' : (m.lu ? 'lu' : 'livre');
+  const titreCheck = etatCheck === 'lu' ? 'Lu' : etatCheck === 'livre' ? 'Reçu' : 'Envoyé';
   const checks = m.me && !m.deletedAll
-    ? '<span class="tg-checks" title="' + (m.delivered ? 'Lu' : 'Envoyé') + '">' +
+    ? '<span class="tg-checks ' + etatCheck + '" title="' + titreCheck + '">' +
       (m.delivered ? '✓✓' : '✓') + '</span>' : '';
   const upTxt = m.audio && m.upState === 'attente' && !m.deletedAll ? '<span class="up-attente">En attente</span>' : '';
   return '<div class="tg-msg ' + (m.me ? 'out' : 'in') + (m.sticker ? ' sticker' : '') + (m.audio && !m.deletedAll ? ' voice' : '') +
@@ -2043,6 +2432,35 @@ export function mount(root, ctx) {
       if (currentView === 'contacts') bindDirectory(root);
     };
     loadContacts(true).then(paintList);
+    /* Reparation d'historique : on sert les demandes des autres et on
+     * ramasse ce qui a ete depose pour moi. Jamais bloquant — le chat
+     * s'affiche avant, la restauration arrive apres. */
+    cycleRestauration();
+    if (!window.__uqRestorePose) {
+      window.__uqRestorePose = 1;
+      window.addEventListener('online', () => { cycleRestauration(); });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) cycleRestauration();
+      });
+    }
+    /* Appareil manifestement neuf (aucun fil local) : on demande une
+     * restauration une fois, sans harceler — au plus toutes les 6 h. */
+    (async () => {
+      const me0 = myUq();
+      if (!me0) return;
+      let dernier = null;
+      try { dernier = await idbGet(RESTORE_KEY(me0)); } catch {}
+      const dejaVu = dernier && Number(dernier.ts) && Date.now() - Number(dernier.ts) < RESTORE_COOLDOWN;
+      if (dejaVu) return;
+      const contacts0 = contactsCache.length ? contactsCache : await loadContacts(false).catch(() => []);
+      let aDesFils = false;
+      for (const c of (contacts0 || []).slice(0, 8)) {
+        const p = c && (c.peer || c.uq);
+        if (!p) continue;
+        try { const loc = await idbGet(MSG_KEY(p)); if (Array.isArray(loc) && loc.length) { aDesFils = true; break; } } catch {}
+      }
+      if (!aDesFils) await demanderRestauration(false);
+    })();
     if (chatQuery.trim() && currentView !== 'contacts' && currentView !== 'notifs') scheduleDirectorySearch(paintList);
     loadKnown().then(() => { if (currentView === 'contacts') paintList(); });
     loadDiscover().then(() => { if (currentView === 'contacts') paintList(); });
@@ -2083,6 +2501,22 @@ export function mount(root, ctx) {
     on(root, '[data-chatview]', 'click', () => { currentView = 'tous'; window.__uqRender?.(); });
     on(root, '[data-contacts]', 'click', () => { currentView = 'contacts'; window.__uqRender?.(); });
     on(root, '[data-newchat]', 'click', openAddContact);
+    /* Restauration : bouton explicite (jamais silencieux en cas d'echec) */
+    on(root, '[data-restore]', 'click', async (el) => {
+      if (el.dataset.busy === '1') return;
+      el.dataset.busy = '1';
+      el.classList.add('busy');
+      try {
+        await demanderRestauration(true);
+        /* Le pair repond de son cote : on retente une lecture apres un
+         * court delai pour ramasser ce qui est deja depose. */
+        setTimeout(() => { tirerRestauration(true).catch(() => {}); }, 4000);
+        setTimeout(() => { tirerRestauration(true).catch(() => {}); }, 15000);
+      } finally {
+        el.dataset.busy = '';
+        el.classList.remove('busy');
+      }
+    });
     on(root, '[data-notifs]', 'click', () => { currentView = 'notifs'; window.__uqRender?.(); });
     on(root, '[data-inv-accept]', 'click', async (el) => {
       try {
@@ -2297,7 +2731,11 @@ export function mount(root, ctx) {
           keepVocal.set(vp0.dataset.mi, { ct: a0.currentTime, rate: a0.playbackRate || 1, paused: a0.paused, ended: a0.ended, label: spd0 ? spd0.textContent : null });
         }
       });
+      vocalPeerCourant = peer;
       box.innerHTML = msgs.map((m, i) => (isHiddenMsg(peer, m) ? '' : msgHtml(m, i))).join('');
+      /* Les sources audio sont posees APRES le rendu : rien de lourd
+       * dans le HTML, et un Blob URL qui joue sur tous les moteurs. */
+      hydraterVocaux(box);
       box.scrollTop = box.scrollHeight;
       /* Lecteur vocal maison : un seul son a la fois, bouton qui
        * bascule lecture/pause, duree et ondes qui suivent la lecture. */
@@ -2394,6 +2832,10 @@ export function mount(root, ctx) {
       paint();
       if (!pendingCipherState[peer]) chatV2Read({ user_id: me, peer_id: peer }).catch(() => {});
     });
+    /* Sondage du fil : sans lui, l'expediteur ne verrait JAMAIS la double
+     * coche bleue (le destinataire lit sur SON appareil). 8 s est le
+     * compromis : la confirmation arrive vite, la batterie tient. */
+    poseSondageFil(peer, root, paint);
   });
 
   /* Appui long sur une bulle → menu deroulant (mobile) ;
@@ -2662,18 +3104,52 @@ export function mount(root, ctx) {
   /* Compression : decode le vocal, re-encode en opus 16 kbps
    * mono (webm). Repli WAV 8 kHz mono si l'encodeur manque.
    * Retourne null si la compression echoue partout. */
+  /* Le vocal sorti du micro est DEJA compresse par le navigateur (Opus
+   * en WebM, AAC en MP4). Le re-encoder ici ne gagnait presque rien et
+   * coutait tres cher : il fallait rejouer tout le son en temps reel
+   * (un vocal de 2 min = 2 min d'attente) et, si l'AudioContext etait
+   * suspendu â€” ce qui arrive des que l'onglet passe en arriere-plan â€”
+   * il produisait un flux MUET : d'ou les bulles silencieuses.
+   *
+   * Nouvelle regle : on envoie l'original tel quel des qu'il est
+   * raisonnable. Sinon seulement, on transcode HORS TEMPS REEL vers un
+   * WAV 16 kHz borne â€” deterministe et rapide. */
+  const VOCAL_GARDE_BYTES = 7500000;   // en dessous, on n'y touche pas
+  const VOCAL_WAV_MAX_BYTES = 8000000; // plafond du WAV de secours
+  const VOCAL_MAX_SEC = 300;
+  const dureeVocal = (url) => new Promise((resolve) => {
+    let fini = false;
+    const finir = (v) => { if (!fini) { fini = true; resolve(v); } };
+    try {
+      const a = new Audio();
+      a.preload = 'metadata';
+      a.onloadedmetadata = () => finir(isFinite(a.duration) ? a.duration : 0);
+      a.onerror = () => finir(0);
+      setTimeout(() => finir(0), 5000);
+      a.src = url;
+    } catch { finir(0); }
+  });
   const compresserVocal = async (dataUrl) => {
     try {
+      if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:audio/')) return null;
+      const virgule = dataUrl.indexOf(',');
+      if (virgule < 0) return null;
+      const taille = Math.floor((dataUrl.length - virgule - 1) * 3 / 4);
+      const duree = await dureeVocal(dataUrl);
+      /* Cas normal, et de loin le plus frequent : rien a faire. C'est
+       * ce chemin qui rend le vocal instantane ET fidele. */
+      if (taille <= VOCAL_GARDE_BYTES && (!duree || duree <= VOCAL_MAX_SEC)) return dataUrl;
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:audio/')) return null;
-      const bytes = b64ToBuf(dataUrl.slice(dataUrl.indexOf(',') + 1));
+      if (!AC) return null;
       const ctx = new AC();
       try {
+        const bytes = b64ToBuf(dataUrl.slice(virgule + 1));
         const decoded = await ctx.decodeAudioData(bytes);
-        const targetRate = 16000;
-        const dur = decoded.duration || 0;
+        const dur = Math.min(decoded.duration || duree || 0, VOCAL_MAX_SEC);
         if (!dur) return null;
-        const nOut = Math.max(1600, Math.floor(dur * targetRate));
+        let sr = 16000;
+        if (dur * sr * 2 > VOCAL_WAV_MAX_BYTES) sr = 8000;
+        const nOut = Math.max(1600, Math.floor(dur * sr));
         const pcm = new Int16Array(nOut);
         const ch0 = decoded.getChannelData(0);
         const ch1 = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : ch0;
@@ -2683,55 +3159,7 @@ export function mount(root, ctx) {
           const v = (ch0[j] + ch1[j]) * 0.5;
           pcm[i] = Math.max(-32767, Math.min(32767, Math.round(v * 32767)));
         }
-        const mime = 'audio/webm;codecs=opus';
-        if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(mime)) {
-          try {
-            /* Source = le AudioBuffer DEJA DECODE, jamais un <audio>
-             * branche sur le contexte : un element audio sans load()
-             * explicite ou avec un contexte suspendu donnait un flux
-             * muet, donc un WebM quasi vide envoye au destinataire —
-             * il ne pouvait pas l'ecouter a la 1re ouverture. On joue
-             * le buffer dans un MediaStreamDestination a vitesse
-             * normale (1x) et on enregistre. */
-            await ctx.resume().catch(() => {});
-            const buf16 = ctx.createBuffer(1, pcm.length, targetRate);
-            const ch16 = buf16.getChannelData(0);
-            for (let i = 0; i < pcm.length; i++) ch16[i] = pcm[i] / 32768;
-            const streamDest = ctx.createMediaStreamDestination();
-            const srcNode = ctx.createBufferSource();
-            srcNode.buffer = buf16;
-            srcNode.playbackRate.value = 1;
-            srcNode.connect(streamDest);
-            /* Pas de liaison aux haut-parleurs : l'envoi passe sans
-             * faire entendre la compression a l'expediteur. */
-            const rec = new MediaRecorder(streamDest.stream, { mimeType: mime, audioBitsPerSecond: 16000 });
-            const chunks = [];
-            rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) chunks.push(ev.data); };
-            const done = new Promise((res, rej) => { rec.onstop = res; rec.onerror = () => rej(new Error('Encodage impossible')); });
-            const stopRec = () => { try { if (rec.state !== 'inactive') rec.stop(); } catch {} };
-            srcNode.onended = stopRec;
-            rec.start(200);
-            srcNode.start();
-            await Promise.race([done, new Promise((res) => setTimeout(() => { stopRec(); res(); }, Math.min(900000, Math.max(30000, Math.round((dur * 1000)) + 30000))))]);
-            const blob = new Blob(chunks, { type: mime });
-            /* Verif : un WebM reel contient les octets EBML (1a45dfa3)
-             * et une duree plausible. Sinon on retombe sur le WAV
-             * 8 kHz ci-dessous, jamais sur un fichier vide. */
-            if (blob.size > 100) {
-              const head = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
-              /* WebM reel = octets EBML. La duree metadata peut etre
-               * Infinity chez Chrome tant qu'on n'a pas force la
-               * recherche : le lecteur la corrige a l'ecoute
-               * (fixWebmDur). On accepte donc des que l'en-tete est
-               * valide et le fichier non negligeable. */
-              if (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return await blobVersDataUrl(blob);
-            }
-          } catch {}
-        }
-        const n8 = Math.floor(pcm.length / 2);
-        const pcm8 = new Int16Array(n8);
-        for (let i = 0; i < n8; i++) pcm8[i] = Math.round((pcm[2 * i] + pcm[2 * i + 1]) / 2);
-        return await blobVersDataUrl(pcmVersWav16(pcm8, 8000));
+        return await blobVersDataUrl(pcmVersWav16(pcm, sr));
       } finally { try { ctx.close(); } catch {} }
     } catch { return null; }
   };

@@ -2,7 +2,7 @@
 // UQ Platform — Chiffrement E2E des messages (appareil à appareil)
 // ECDH P-256 + AES-GCM via Web Crypto — aucune dépendance.
 // La clé privée ne quitte JAMAIS l'appareil (localStorage).
-// Firebase/Render ne voient que du ciphertext (enveloppe "v2:iv:ct").
+// Le backend (Render/SQLite/R2) ne voit que du ciphertext ("v2:iv:ct").
 // ============================================================
 
 const LS_PRIV = 'uq_e2e_priv';

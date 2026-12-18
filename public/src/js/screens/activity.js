@@ -1,5 +1,5 @@
 import { statsData, loadStats, refresh, remoteListings } from '../core/remote.js';
-import { notificationsList, notificationsRead, analyticsWallet, borbBalanceSeries, zandoItemInteractions, hasSession } from '../core/api.js?v=10';
+import { notificationsList, notificationsRead, analyticsWallet, borbBalanceSeries, zandoItemInteractions, hasSession } from '../core/api.js?v=9';
 import { icon, esc, on, qs, compact } from '../core/dom.js?v=4';
 import { go, back } from '../core/router.js';
 import { toast } from '../ui/kit.js';

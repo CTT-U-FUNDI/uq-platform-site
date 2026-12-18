@@ -6,8 +6,10 @@ import { toast, popover, sheet, modal, closePop } from '../ui/kit.js';
 import { productPanel, shopPanel, videoPanel, adSlide, shopHero } from '../ui/cards.js';
 import { remoteListings, findListing } from '../core/remote.js';
 import { rememberView } from '../core/viewcache.js';
-import { demandeCreate, zandoItemInteract, zandoItemInteractions, liveRate } from '../core/api.js?v=10';
+import { demandeCreate, zandoItemInteract, zandoItemInteractions, liveRate } from '../core/api.js?v=9';
 import { shareNatif } from '../core/native.js';
+import { enregistrer, vu, recherche, blobMedia } from '../core/uq-cache.js';
+import { ensureLifecycle, isLive, labelLeft, republish } from '../core/lifecycle.js';
 
 /* ---------------- top bar ---------------- */
 function topbar() {
@@ -86,12 +88,15 @@ function presSlide(shop) {
 }
 
 function feedItems(cat) {
-  if (cat === 'system-shops') {
-    return SHOPS.map((shop) => ({ kind: 'shop', data: shop }));
-  }
   // Items réels UQ en tête, puis les contenus de la démo.
   const remote = remoteListings().filter((p) => !cat || cat === 'all' || p.cat === cat);
-  const products = [...state.listings, ...remote, ...LISTINGS];
+  /* Mes annonces : celles qui sont encore dans leur fenêtre de 48 h. Les
+   * autres (sorties du flux, en veille) ne reviennent qu'après republication
+   * — et une annonce VENDUE n'y revient jamais. */
+  const mine = state.listings
+    .map((l) => ensureLifecycle(l))
+    .filter((l) => isLive(l));
+  const products = [...mine, ...remote, ...LISTINGS];
   if (cat && cat !== 'all') {
     return products.filter((p) => p.cat === cat).map((p) => ({ kind: 'product', data: p }));
   }
@@ -124,6 +129,12 @@ function feedItems(cat) {
   ].filter((x) => x.data);
 }
 
+/** Élément du flux par identifiant (cache média 90). */
+export function itemFlux(id) {
+  const it = feedItems().find((x) => String(x.data && x.data.id) === String(id));
+  return it ? it.data : null;
+}
+
 function slide(item) {
   if (item.kind === 'myshop') return presSlide(item.data);
   if (item.kind === 'ad') return adSlide(item.data);
@@ -132,45 +143,40 @@ function slide(item) {
   if (item.kind === 'product') {
     /* Item ZANDO réel : data-vitem permet à l'IntersectionObserver de
      * compter 1 vue à chaque rencontre dans le flux. */
-    const vid = item.data && item.data.remote ? item.data.id : '';
+    const vid = item.data && item.data.remote ? item.data.id : (item.data && item.data.id) || '';
     return '<div class="slide"' + (vid ? ' data-vitem="' + esc(vid) + '"' : '') + '>' + heroItem(item.data) + productPanel(item.data) + '</div>';
   }
 }
 
-
-/* ---------------- liste des catégories de l'accueil ---------------- */
-function catCounts() {
-  const counts = {};
-  [...state.listings, ...LISTINGS].forEach((l) => { counts[l.cat] = (counts[l.cat] || 0) + 1; });
-  return counts;
-}
-
-function catbar(currentCat) {
-  const counts = catCounts();
-  const chip = (id, emoji, name, count) =>
-    '<button class="catchip' + (currentCat === id ? ' on' : '') + '" data-catbar="' + id + '" aria-label="' + esc(name) + '">' +
-      '<span class="e">' + emoji + '</span><span>' + esc(name) + '</span>' +
-      (count != null ? '<span class="c">' + count + '</span>' : '') +
+/* ---------------- bandeau « fin de flux » ---------------- */
+/* Une annonce sort du flux au bout de 48 h (lifecycle.js). Elle n'y revient
+ * que par une décision du propriétaire : republier, ou laisser en veille. Une
+ * annonce vendue ne revient jamais. */
+function offlineBar() {
+  const dormant = state.listings
+    .map((l) => ensureLifecycle(l))
+    .filter((l) => !isLive(l) && l.status !== 'sold');
+  if (!dormant.length) return '';
+  return '<button class="offlinebar" data-offline-open>' +
+    '<span class="off-ic">⏳</span>' +
+    '<span class="off-txt"><b>' + dormant.length + (dormant.length > 1 ? ' annonces sorties' : ' annonce sortie') + ' du flux</b>' +
+    '<span>48 h écoulées · republier ou laisser en veille</span></span>' +
+    '<span class="off-go">›</span>' +
     '</button>';
-  return '<div class="catbar" aria-label="Catégories">' +
-    chip('all', '✨', 'Tout le flux', null) +
-    chip('system-shops', '🛍️', 'Boutiques système', SHOPS.length) +
-    CATEGORIES.map((c) => chip(c.id, c.emoji, c.name, counts[c.id] || 0)).join('') +
-  '</div>';
 }
 
 /* ---------------- rendu ---------------- */
 export function render(ctx) {
   const cat = ctx.params.get('cat') || 'all';
   const items = feedItems(cat);
-  const label = cat === 'all' ? '' : cat === 'system-shops' ? 'Boutiques système' : (CATEGORIES.find((c) => c.id === cat) || {}).name;
+  const label = cat === 'all' ? '' : (CATEGORIES.find((c) => c.id === cat) || {}).name;
   const body = items.length
     ? '<div class="feed" id="feed">' + items.map(slide).join('') + '</div>'
     : '<div class="screen" style="display:grid;place-items:center;padding:0 24px 120px">' +
         '<div class="empty"><span class="e">🧭</span>Aucune annonce dans « ' + esc(label) + ' ».<br/>' +
         'Le flux revient sur tout, et tu peux publier une demande anonyme.<br/><br/>' +
         '<button class="btn" data-empty-ask>Ce que je cherche</button></div></div>';
-  return topbar() + '<div class="feedwrap">' + catbar(cat) + body + '</div>';
+  return topbar() + offlineBar() + body;
 }
 
 /* ---------------- montage ---------------- */
@@ -183,7 +189,6 @@ export function mount(root, ctx) {
   });
 
   qs('[data-act="cats"]', root)?.addEventListener('click', (e) => openCats(e.currentTarget, cat));
-  on(root, '[data-catbar]', 'click', (el) => { const c = el.dataset.catbar; go(c === 'all' ? '/feed' : '/feed?cat=' + c); });
   qs('[data-act="bell"]', root)?.addEventListener('click', (e) => openBell(e.currentTarget));
   qs('[data-act="tune"]', root)?.addEventListener('click', (e) => openRecherche(e.currentTarget));
   qs('[data-empty-ask]', root)?.addEventListener('click', (e) => openRecherche(qs('[data-act="tune"]', root), cat));
@@ -229,7 +234,7 @@ export function mount(root, ctx) {
 
   on(root, '[data-profile]', 'click', (el) => go('/u/' + encodeURIComponent(el.dataset.profile)));
   on(root, '[data-shop]', 'click', (el) => go('/b/' + el.dataset.shop));
-  on(root, '[data-open]', 'click', (el) => go('/listing/' + el.dataset.open));
+  on(root, '[data-open]', 'click', (el) => { marquerRecherche(el.dataset.open); go('/listing/' + el.dataset.open); });
   on(root, '[data-owner]', 'click', () => go('/me/uqplays'));
   on(root, '[data-admins]', 'click', (el) => openAdmins(el.dataset.admins));
   on(root, '[data-share]', 'click', (el) => {
@@ -257,6 +262,7 @@ export function mount(root, ctx) {
   on(root, '[data-shop-open]', 'click', (el) => go('/s/' + el.dataset.shopOpen));
   on(root, '[data-shop-comments]', 'click', (el) => openShopComments(el.dataset.shopComments));
   on(root, '[data-watch-ad]', 'click', () => toast('Publicité · Lecteur UQ — ouvre la boutique pour publier'));
+  on(root, '[data-offline-open]', 'click', () => openOffline());
 
   /* restaure la position quand on change de catégorie */
   const feedEl = qs('#feed', root);
@@ -273,6 +279,9 @@ export function mount(root, ctx) {
         const id = el.dataset.vitem;
         if (!id) return;
         if (en.isIntersecting) {
+          /* Cache 90 éléments (modèle TikTok) : l'élément devient le plus
+           * récent VU ; la purge vise le plus ancien vu. */
+          try { vu(id); } catch {}
           if (pending.has(el)) return;
           const t = setTimeout(() => {
             pending.delete(el);
@@ -287,6 +296,15 @@ export function mount(root, ctx) {
     }, { threshold: 0.5 });
     root.querySelectorAll('[data-vitem]').forEach((el) => io.observe(el));
   }
+
+  /* CACHE MÉDIA (90 éléments, comme le flux TikTok) : chaque carte visible
+   * entre dans le cache avec son ordre de visionnage ; en glissant vers le
+   * haut la plus ancienne sort, et un élément RECHERCHÉ y reste. */
+  root.querySelectorAll('[data-vitem]').forEach((el) => {
+    const id = el.dataset.vitem;
+    const item = feedItems().find((x) => String(x.id) === String(id));
+    if (item) { try { enregistrer(item, { flux: true }); } catch {} }
+  });
 }
 
 /* ---------------- popovers ---------------- */
@@ -384,11 +402,11 @@ function fmtAgo(v) {
 }
 
 function openCats(anchor, currentCat) {
-  const counts = catCounts();
+  const counts = {};
+  [...state.listings, ...LISTINGS].forEach((l) => { counts[l.cat] = (counts[l.cat] || 0) + 1; });
   const html =
     '<div class="ph"><b>Catégories</b><button class="x" data-close aria-label="Fermer">' + icon('close') + '</button></div>' +
     '<button class="cat ' + (currentCat === 'all' ? 'on' : '') + '" data-cat="all"><span class="e">✨</span><span class="t">Tout le flux</span></button>' +
-    '<button class="cat ' + (currentCat === 'system-shops' ? 'on' : '') + '" data-cat="system-shops"><span class="e">' + icon('bag') + '</span><span class="t">Boutiques système</span><span class="c">' + SHOPS.length + '</span></button>' +
     CATEGORIES.map((c) =>
       '<button class="cat ' + (currentCat === c.id ? 'on' : '') + '" data-cat="' + c.id + '">' +
         '<span class="e">' + c.emoji + '</span><span class="t">' + c.name + '</span>' +
@@ -600,6 +618,48 @@ function openAdmins(slug) {
       '<span class="txt"><b>' + a.n + ' · N' + a.lvl + '</b><span>' + a.role + '</span></span></div>'
     ).join('') + '</div>'
   });
+}
+
+/* ---------------- annonces sorties du flux ---------------- */
+function openOffline() {
+  const dormant = state.listings
+    .map((l) => ensureLifecycle(l))
+    .filter((l) => !isLive(l) && l.status !== 'sold');
+  if (!dormant.length) { toast('Aucune annonce sortie du flux'); return; }
+  const m = modal(
+    '<div class="shead2"><h2>Sorties du flux</h2><button class="x">' + icon('close') + '</button></div>' +
+    '<p class="tiny" style="margin:0 0 10px">Une annonce reste 48 h dans le flux. Après, elle attend ta décision : ' +
+    'republier (nouveau cycle de 48 h) ou laisser en veille. Une annonce vendue sort définitivement.</p>' +
+    '<div class="list" style="margin:0 -16px">' + dormant.map((l) =>
+      '<div class="li" style="cursor:default"><span class="ico">' + (l.emoji || '📦') + '</span>' +
+      '<span class="txt"><b>' + esc(l.title || 'Annonce') + '</b>' +
+      '<span>' + (l.status === 'offline' ? 'en veille' : 'fin des 48 h') + ' · ' + (l.place ? esc(l.place) : 'UQ') + '</span></span>' +
+      '<button class="btn sm" data-repub="' + esc(l.id) + '">Republier</button></div>'
+    ).join('') + '</div>',
+    { actions: '' }
+  );
+  m.card.querySelectorAll('[data-repub]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const l = state.listings.find((x) => x.id === b.dataset.repub);
+      const r = republish(l);
+      if (!r.ok) { toast(r.error); return; }
+      save();
+      toast('Republiée · nouveau cycle de ' + labelLeft(l));
+      closePop();
+      try { window.__uqRender?.(); } catch {}
+    });
+  });
+}
+
+/* Marque un élément comme RECHERCHÉ : il reste dans le cache des 90 et c'est
+ * le suivant (le plus ancien vu) qui est purgé — règle TikTok. */
+function marquerRecherche(id) {
+  if (!id) return;
+  try {
+    const el = itemFlux(id);
+    if (el) enregistrer(el, { flux: false });
+    recherche(id);
+  } catch {}
 }
 
 /* lecteur à la seconde */
